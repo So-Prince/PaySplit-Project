@@ -4,72 +4,52 @@ from sqlalchemy import select
 
 from app.models.user import User
 from app.models.auth import RefreshSession
-
 from tests.conftest import TestingSessionLocal
 
 
 def extract_token_from_logs(log_text: str, token_type: str) -> str:
-
     if token_type == "verification":
-        pattern = (
-            r"DEVELOPMENT EMAIL VERIFICATION: "
-            r"recipient=.*? token=(\S+)"
-        )
-
+        pattern = r"DEVELOPMENT EMAIL VERIFICATION: recipient=.*? token=(\S+)"
     elif token_type == "reset":
-        pattern = (
-            r"DEVELOPMENT PASSWORD RESET: "
-            r"recipient=.*? token=(\S+)"
-        )
-
+        pattern = r"DEVELOPMENT PASSWORD RESET: recipient=.*? token=(\S+)"
     else:
         raise ValueError("Unsupported token type.")
 
     match = re.search(pattern, log_text)
-
-    assert match is not None, (
-        f"{token_type} token was not found in development logs."
-    )
-
+    assert match is not None, f"{token_type} token was not found in development logs."
     return match.group(1)
 
 
-def test_registration_verification_and_login(client, caplog):
+def registration_payload(email: str) -> dict:
+    return {
+        "first_name": "Prince",
+        "last_name": "Solomon",
+        "email": email,
+        "password": "StrongPassword123!",
+        "confirm_password": "StrongPassword123!",
+    }
 
+
+def test_registration_verification_and_login(client, caplog):
     registration_response = client.post(
         "/api/v1/auth/register",
-        json={
-            "email": "prince@example.com",
-            "password": "StrongPassword123!",
-        },
+        json=registration_payload("prince@example.com"),
     )
-
     assert registration_response.status_code == 201
 
-    token = extract_token_from_logs(
-        caplog.text,
-        "verification",
-    )
+    token = extract_token_from_logs(caplog.text, "verification")
 
     db = TestingSessionLocal()
-
     try:
-        user = db.scalar(
-            select(User).where(
-                User.email == "prince@example.com"
-            )
-        )
-
+        user = db.scalar(select(User).where(User.email == "prince@example.com"))
         assert user is not None
         assert user.is_email_verified is False
-
-        # Password must not be stored in plaintext.
+        assert user.first_name == "Prince"
+        assert user.last_name == "Solomon"
         assert user.password_hash != "StrongPassword123!"
-
     finally:
         db.close()
 
-    # An unverified user must not be able to log in.
     unverified_login = client.post(
         "/api/v1/auth/login",
         json={
@@ -77,22 +57,18 @@ def test_registration_verification_and_login(client, caplog):
             "password": "StrongPassword123!",
         },
     )
-
     assert unverified_login.status_code == 403
 
     verification_response = client.post(
         "/api/v1/auth/verify-email",
         json={"token": token},
     )
-
     assert verification_response.status_code == 200
 
-    # The verification token must not work twice.
     second_verification = client.post(
         "/api/v1/auth/verify-email",
         json={"token": token},
     )
-
     assert second_verification.status_code == 400
 
     login_response = client.post(
@@ -102,46 +78,30 @@ def test_registration_verification_and_login(client, caplog):
             "password": "StrongPassword123!",
         },
     )
-
     assert login_response.status_code == 200
 
     data = login_response.json()
-
     assert data["access_token"]
     assert data["refresh_token"]
     assert data["token_type"] == "bearer"
+    assert data["user"]["first_name"] == "Prince"
 
-    # Access a protected endpoint.
     me_response = client.get(
         "/api/v1/auth/me",
-        headers={
-            "Authorization": f"Bearer {data['access_token']}"
-        },
+        headers={"Authorization": f"Bearer {data['access_token']}"},
     )
-
     assert me_response.status_code == 200
     assert me_response.json()["email"] == "prince@example.com"
 
 
 def test_refresh_rotation_and_logout(client, caplog):
-
     client.post(
         "/api/v1/auth/register",
-        json={
-            "email": "refresh@example.com",
-            "password": "StrongPassword123!",
-        },
+        json=registration_payload("refresh@example.com"),
     )
+    verification_token = extract_token_from_logs(caplog.text, "verification")
 
-    verification_token = extract_token_from_logs(
-        caplog.text,
-        "verification",
-    )
-
-    client.post(
-        "/api/v1/auth/verify-email",
-        json={"token": verification_token},
-    )
+    client.post("/api/v1/auth/verify-email", json={"token": verification_token})
 
     login_response = client.post(
         "/api/v1/auth/login",
@@ -150,79 +110,48 @@ def test_refresh_rotation_and_logout(client, caplog):
             "password": "StrongPassword123!",
         },
     )
-
     original_refresh_token = login_response.json()["refresh_token"]
 
     refresh_response = client.post(
         "/api/v1/auth/refresh",
-        json={
-            "refresh_token": original_refresh_token,
-        },
+        json={"refresh_token": original_refresh_token},
     )
-
     assert refresh_response.status_code == 200
 
     new_refresh_token = refresh_response.json()["refresh_token"]
-
     assert new_refresh_token != original_refresh_token
 
-    # The old refresh token must no longer work.
     old_refresh_response = client.post(
         "/api/v1/auth/refresh",
-        json={
-            "refresh_token": original_refresh_token,
-        },
+        json={"refresh_token": original_refresh_token},
     )
-
     assert old_refresh_response.status_code == 401
 
     logout_response = client.post(
         "/api/v1/auth/logout",
-        json={
-            "refresh_token": new_refresh_token,
-        },
+        json={"refresh_token": new_refresh_token},
     )
-
     assert logout_response.status_code == 200
 
     db = TestingSessionLocal()
-
     try:
         active_sessions = db.scalars(
-            select(RefreshSession).where(
-                RefreshSession.revoked_at.is_(None)
-            )
+            select(RefreshSession).where(RefreshSession.revoked_at.is_(None))
         ).all()
-
         assert len(active_sessions) == 0
-
     finally:
         db.close()
 
 
 def test_duplicate_registration_is_rejected(client):
-
-    payload = {
-        "email": "duplicate@example.com",
-        "password": "StrongPassword123!",
-    }
-
-    first_response = client.post(
-        "/api/v1/auth/register",
-        json=payload,
-    )
-
-    second_response = client.post(
-        "/api/v1/auth/register",
-        json=payload,
-    )
-
+    payload = registration_payload("duplicate@example.com")
+    first_response = client.post("/api/v1/auth/register", json=payload)
+    second_response = client.post("/api/v1/auth/register", json=payload)
     assert first_response.status_code == 201
     assert second_response.status_code == 409
 
 
 def test_invalid_login_is_rejected(client):
-
     response = client.post(
         "/api/v1/auth/login",
         json={
@@ -230,5 +159,21 @@ def test_invalid_login_is_rejected(client):
             "password": "WrongPassword123!",
         },
     )
-
     assert response.status_code == 401
+
+
+def test_registration_requires_matching_password_confirmation(client):
+    payload = registration_payload("mismatch@example.com")
+    payload["confirm_password"] = "DifferentPassword123!"
+    response = client.post("/api/v1/auth/register", json=payload)
+    assert response.status_code == 422
+
+
+def test_registration_requires_names(client):
+    payload = {
+        "email": "noname@example.com",
+        "password": "StrongPassword123!",
+        "confirm_password": "StrongPassword123!",
+    }
+    response = client.post("/api/v1/auth/register", json=payload)
+    assert response.status_code == 422
