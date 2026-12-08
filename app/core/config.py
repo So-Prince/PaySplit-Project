@@ -1,15 +1,10 @@
 from functools import lru_cache
+
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """
-    Central application configuration.
-
-    Values are loaded from the .env file or environment variables.
-    """
-
     app_name: str = "PaySplit API"
     app_env: str = "development"
     debug: bool = False
@@ -21,6 +16,15 @@ class Settings(BaseSettings):
 
     log_level: str = "INFO"
 
+    # Authentication
+    access_token_expire_minutes: int = 15
+    refresh_token_expire_days: int = 7
+    email_verification_expire_minutes: int = 30
+    password_reset_expire_minutes: int = 15
+
+    # Development email links
+    frontend_base_url: str = "http://localhost:3000"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
@@ -31,9 +35,6 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    """
-    Cache application settings so they are loaded once.
-    """
     return Settings()
 
 
