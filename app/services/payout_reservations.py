@@ -111,6 +111,7 @@ def reserve_beneficiary_payout(
         or beneficiary.account_validation_status != "verified"
         or beneficiary.account_verified_at is None
         or beneficiary.payout_provider != "paystack"
+        or beneficiary.provider_recipient_status != "provisioned"
         or not beneficiary.provider_recipient_code
         or not beneficiary.bank_code
     ):
