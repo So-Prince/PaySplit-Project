@@ -7,6 +7,7 @@ from app.models.destinations import Beneficiary, BeneficiaryCategory
 from app.models.journal import (
     JournalTransaction,
     JournalTransactionStatus,
+    JournalTransactionType,
     LedgerEntry,
     LedgerEntryDirection,
 )
@@ -196,7 +197,7 @@ def test_reservation_rejects_insufficient_salary_balance(client):
         assert db.query(OutboxEvent).count() == 0
         assert db.query(JournalTransaction).filter(
             JournalTransaction.transaction_type
-            == JournalTransaction.transaction_type.ADJUSTMENT
+            == JournalTransactionType.ADJUSTMENT
         ).count() == 0
     finally:
         db.close()
