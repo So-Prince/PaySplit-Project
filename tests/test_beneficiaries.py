@@ -1,28 +1,21 @@
-import re
-
 from sqlalchemy import select
 
 from tests.test_auth import registration_payload
-from tests.conftest import TestingSessionLocal
+from tests.conftest import TestingSessionLocal, get_auth_email_token
 from app.models.destinations import Beneficiary
 
 
 def create_verified_user(client, caplog, email):
-    client.post(
+    registration = client.post(
         "/api/v1/auth/register",
         json=registration_payload(email),
     )
+    assert registration.status_code == 201
 
-    pattern = (
-        rf"DEVELOPMENT EMAIL VERIFICATION: "
-        rf"recipient={re.escape(email)} token=(\S+)"
-    )
-    match = re.search(pattern, caplog.text)
-    assert match is not None
-
+    token = get_auth_email_token(email, "email_verification")
     verification = client.post(
         "/api/v1/auth/verify-email",
-        json={"token": match.group(1)},
+        json={"token": token},
     )
     assert verification.status_code == 200
 
@@ -34,10 +27,7 @@ def create_verified_user(client, caplog, email):
         },
     )
     assert login.status_code == 200
-
-    return {
-        "Authorization": f"Bearer {login.json()['access_token']}"
-    }
+    return {"Authorization": f"Bearer {login.json()['access_token']}"}
 
 
 def beneficiary_payload():
