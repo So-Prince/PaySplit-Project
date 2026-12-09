@@ -1,0 +1,398 @@
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.journal import (
+    JournalTransaction,
+    JournalTransactionStatus,
+    JournalTransactionType,
+    LedgerEntry,
+    LedgerEntryDirection,
+)
+from app.models.ledger import (
+    LedgerAccount,
+    LedgerAccountScope,
+    LedgerAccountStatus,
+    LedgerAccountType,
+    LedgerNormalBalance,
+)
+from app.models.payout import PayoutTransfer, PayoutTransferStatus
+from app.models.split_execution import SplitAllocation, SplitAllocationStatus
+from app.services.ledger_posting import post_journal_transaction
+
+
+class PayoutAccountingError(Exception):
+    """Raised when a payout accounting transition is invalid."""
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _platform_account(
+    db: Session,
+    *,
+    account_code: str,
+    name: str,
+    account_type: LedgerAccountType,
+    normal_balance: LedgerNormalBalance,
+    currency_code: str,
+) -> LedgerAccount:
+    account = db.scalar(
+        select(LedgerAccount)
+        .where(LedgerAccount.account_code == account_code)
+        .with_for_update()
+    )
+    if account is not None:
+        if (
+            account.scope != LedgerAccountScope.PLATFORM
+            or account.user_id is not None
+            or account.account_type != account_type
+            or account.normal_balance != normal_balance
+            or account.currency_code != currency_code
+            or account.status != LedgerAccountStatus.ACTIVE
+        ):
+            raise PayoutAccountingError(
+                "The payout control ledger account is inconsistent or inactive."
+            )
+        return account
+
+    account = LedgerAccount(
+        account_code=account_code,
+        name=name,
+        scope=LedgerAccountScope.PLATFORM,
+        account_type=account_type,
+        normal_balance=normal_balance,
+        currency_code=currency_code,
+        user_id=None,
+        status=LedgerAccountStatus.ACTIVE,
+    )
+    db.add(account)
+    db.flush()
+    return account
+
+
+def _post_two_line_journal(
+    db: Session,
+    *,
+    reference: str,
+    transaction_type: JournalTransactionType,
+    currency_code: str,
+    description: str,
+    idempotency_scope: str,
+    idempotency_key: str,
+    user_id: int,
+    debit_account: LedgerAccount,
+    credit_account: LedgerAccount,
+    amount_minor: int,
+    reversal_of_id: int | None = None,
+) -> JournalTransaction:
+    existing = db.scalar(
+        select(JournalTransaction).where(
+            JournalTransaction.idempotency_scope == idempotency_scope,
+            JournalTransaction.idempotency_key == idempotency_key,
+        ).with_for_update()
+    )
+    if existing is not None:
+        if existing.status != JournalTransactionStatus.POSTED:
+            raise PayoutAccountingError(
+                "An earlier payout journal exists but is not posted."
+            )
+        return existing
+
+    transaction = JournalTransaction(
+        transaction_reference=reference,
+        transaction_type=transaction_type,
+        status=JournalTransactionStatus.PENDING,
+        currency_code=currency_code,
+        description=description,
+        idempotency_scope=idempotency_scope,
+        idempotency_key=idempotency_key,
+        user_id=user_id,
+        reversal_of_id=reversal_of_id,
+    )
+    db.add(transaction)
+    db.flush()
+    db.add_all([
+        LedgerEntry(
+            journal_transaction_id=transaction.id,
+            ledger_account_id=debit_account.id,
+            line_number=1,
+            direction=LedgerEntryDirection.DEBIT,
+            amount_minor=amount_minor,
+            currency_code=currency_code,
+        ),
+        LedgerEntry(
+            journal_transaction_id=transaction.id,
+            ledger_account_id=credit_account.id,
+            line_number=2,
+            direction=LedgerEntryDirection.CREDIT,
+            amount_minor=amount_minor,
+            currency_code=currency_code,
+        ),
+    ])
+    db.flush()
+    return post_journal_transaction(db, transaction.id)
+
+
+def _load_payout(db: Session, payout_transfer_id: int) -> PayoutTransfer:
+    payout = db.scalar(
+        select(PayoutTransfer)
+        .where(PayoutTransfer.id == payout_transfer_id)
+        .with_for_update()
+    )
+    if payout is None:
+        raise PayoutAccountingError("Payout transfer was not found.")
+    return payout
+
+
+def _load_reservation(
+    db: Session,
+    payout: PayoutTransfer,
+) -> tuple[JournalTransaction, LedgerAccount, LedgerAccount]:
+    if payout.reservation_journal_transaction_id is None:
+        raise PayoutAccountingError("Payout has no reservation journal.")
+
+    reservation = db.scalar(
+        select(JournalTransaction)
+        .where(
+            JournalTransaction.id == payout.reservation_journal_transaction_id
+        )
+        .with_for_update()
+    )
+    if reservation is None or reservation.status != JournalTransactionStatus.POSTED:
+        raise PayoutAccountingError("Payout reservation is not posted.")
+
+    entries = db.scalars(
+        select(LedgerEntry)
+        .where(LedgerEntry.journal_transaction_id == reservation.id)
+        .order_by(LedgerEntry.line_number)
+        .with_for_update()
+    ).all()
+    if len(entries) != 2:
+        raise PayoutAccountingError("Payout reservation journal is malformed.")
+
+    debit = next(
+        (entry for entry in entries if entry.direction == LedgerEntryDirection.DEBIT),
+        None,
+    )
+    credit = next(
+        (entry for entry in entries if entry.direction == LedgerEntryDirection.CREDIT),
+        None,
+    )
+    if debit is None or credit is None or debit.amount_minor != payout.amount_minor or credit.amount_minor != payout.amount_minor:
+        raise PayoutAccountingError("Payout reservation amounts do not match.")
+
+    salary = db.get(LedgerAccount, debit.ledger_account_id)
+    payable = db.get(LedgerAccount, credit.ledger_account_id)
+    if (
+        salary is None
+        or payable is None
+        or salary.account_type != LedgerAccountType.CUSTOMER_SALARY
+        or salary.user_id != payout.user_id
+        or payable.account_type != LedgerAccountType.BENEFICIARY_PAYABLE
+        or payable.scope != LedgerAccountScope.PLATFORM
+        or payable.currency_code != payout.currency_code
+    ):
+        raise PayoutAccountingError("Payout reservation accounts are inconsistent.")
+    return reservation, salary, payable
+
+
+def settle_successful_payout(
+    db: Session,
+    *,
+    payout_transfer_id: int,
+    provider_transfer_code: str | None = None,
+) -> PayoutTransfer:
+    """Clear Beneficiary Payable only after authoritative provider success.
+
+    The caller owns the transaction and must commit or roll back.
+    """
+    payout = _load_payout(db, payout_transfer_id)
+    if payout.status in {PayoutTransferStatus.FAILED, PayoutTransferStatus.REVERSED}:
+        raise PayoutAccountingError("A failed or reversed payout cannot be settled.")
+    if payout.journal_transaction_id is not None:
+        existing = db.get(JournalTransaction, payout.journal_transaction_id)
+        if existing is None or existing.status != JournalTransactionStatus.POSTED:
+            raise PayoutAccountingError("Existing payout settlement is inconsistent.")
+        payout.status = PayoutTransferStatus.SUCCESSFUL
+        return payout
+
+    _, _, payable = _load_reservation(db, payout)
+    provider_clearing = _platform_account(
+        db,
+        account_code=f"paystack-clearing:{payout.currency_code.lower()}",
+        name=f"Paystack payout clearing ({payout.currency_code})",
+        account_type=LedgerAccountType.PROVIDER_CLEARING,
+        normal_balance=LedgerNormalBalance.DEBIT,
+        currency_code=payout.currency_code,
+    )
+    digest = f"payout-settlement:{payout.id}"
+    settlement = _post_two_line_journal(
+        db,
+        reference=f"pss_{payout.id}_{payout.transfer_reference[-24:]}",
+        transaction_type=JournalTransactionType.BENEFICIARY_TRANSFER,
+        currency_code=payout.currency_code,
+        description="Confirmed beneficiary payout settlement",
+        idempotency_scope="beneficiary_payout_settlement",
+        idempotency_key=digest,
+        user_id=payout.user_id,
+        debit_account=payable,
+        credit_account=provider_clearing,
+        amount_minor=payout.amount_minor,
+    )
+    payout.journal_transaction_id = settlement.id
+    payout.provider_transfer_code = provider_transfer_code or payout.provider_transfer_code
+    payout.status = PayoutTransferStatus.SUCCESSFUL
+    payout.confirmed_at = utc_now()
+    payout.failure_code = None
+    payout.failure_message = None
+
+    allocation = db.scalar(
+        select(SplitAllocation)
+        .where(SplitAllocation.id == payout.split_allocation_id)
+        .with_for_update()
+    )
+    if allocation is None:
+        raise PayoutAccountingError("Payout split allocation was not found.")
+    allocation.status = SplitAllocationStatus.ALLOCATED
+    allocation.allocated_minor = payout.amount_minor
+    allocation.skip_reason = None
+    allocation.journal_transaction_id = settlement.id
+    db.flush()
+    return payout
+
+
+def fail_reserved_payout(
+    db: Session,
+    *,
+    payout_transfer_id: int,
+    failure_code: str,
+    failure_message: str,
+) -> PayoutTransfer:
+    """Reverse the reservation after a definitive provider failure."""
+    payout = _load_payout(db, payout_transfer_id)
+    if payout.status == PayoutTransferStatus.SUCCESSFUL:
+        raise PayoutAccountingError("A successful payout cannot be failed.")
+    if payout.status == PayoutTransferStatus.REVERSED:
+        raise PayoutAccountingError("A reversed payout cannot be failed.")
+    if payout.status == PayoutTransferStatus.FAILED:
+        return payout
+    if payout.journal_transaction_id is not None:
+        raise PayoutAccountingError("A settled payout must use reversal processing.")
+
+    reservation, salary, payable = _load_reservation(db, payout)
+    reversal = _post_two_line_journal(
+        db,
+        reference=f"psf_{payout.id}_{reservation.id}",
+        transaction_type=JournalTransactionType.REVERSAL,
+        currency_code=payout.currency_code,
+        description="Restore salary funds after definitive beneficiary payout failure",
+        idempotency_scope="beneficiary_payout_failure_reversal",
+        idempotency_key=f"payout-failure-reversal:{payout.id}",
+        user_id=payout.user_id,
+        debit_account=payable,
+        credit_account=salary,
+        amount_minor=payout.amount_minor,
+        reversal_of_id=reservation.id,
+    )
+    payout.status = PayoutTransferStatus.FAILED
+    payout.failure_code = failure_code[:100]
+    payout.failure_message = failure_message[:500]
+    allocation = db.scalar(
+        select(SplitAllocation)
+        .where(SplitAllocation.id == payout.split_allocation_id)
+        .with_for_update()
+    )
+    if allocation is None:
+        raise PayoutAccountingError("Payout split allocation was not found.")
+    allocation.status = SplitAllocationStatus.FAILED
+    allocation.allocated_minor = 0
+    allocation.skip_reason = "beneficiary_transfer_failed"
+    allocation.journal_transaction_id = reversal.id
+    db.flush()
+    return payout
+
+
+def reverse_successful_payout(
+    db: Session,
+    *,
+    payout_transfer_id: int,
+    provider_reversal_reference: str,
+) -> PayoutTransfer:
+    """Record a provider reversal and restore the customer's salary allocation."""
+    payout = _load_payout(db, payout_transfer_id)
+    if payout.status == PayoutTransferStatus.REVERSED:
+        return payout
+    if payout.status != PayoutTransferStatus.SUCCESSFUL or payout.journal_transaction_id is None:
+        raise PayoutAccountingError("Only a settled payout can be reversed.")
+
+    settlement = db.scalar(
+        select(JournalTransaction)
+        .where(JournalTransaction.id == payout.journal_transaction_id)
+        .with_for_update()
+    )
+    if settlement is None or settlement.status != JournalTransactionStatus.POSTED:
+        raise PayoutAccountingError("Payout settlement journal is not posted.")
+    settlement_entries = db.scalars(
+        select(LedgerEntry)
+        .where(LedgerEntry.journal_transaction_id == settlement.id)
+        .order_by(LedgerEntry.line_number)
+        .with_for_update()
+    ).all()
+    if len(settlement_entries) != 2:
+        raise PayoutAccountingError("Payout settlement journal is malformed.")
+    debit = next((e for e in settlement_entries if e.direction == LedgerEntryDirection.DEBIT), None)
+    credit = next((e for e in settlement_entries if e.direction == LedgerEntryDirection.CREDIT), None)
+    if debit is None or credit is None or debit.amount_minor != payout.amount_minor or credit.amount_minor != payout.amount_minor:
+        raise PayoutAccountingError("Payout settlement amounts do not match.")
+    payable = db.get(LedgerAccount, debit.ledger_account_id)
+    provider_clearing = db.get(LedgerAccount, credit.ledger_account_id)
+    if payable is None or provider_clearing is None or payable.account_type != LedgerAccountType.BENEFICIARY_PAYABLE or provider_clearing.account_type != LedgerAccountType.PROVIDER_CLEARING:
+        raise PayoutAccountingError("Payout settlement accounts are inconsistent.")
+
+    reservation, salary, _ = _load_reservation(db, payout)
+    _post_two_line_journal(
+        db,
+        reference=f"pspr_{payout.id}_{settlement.id}",
+        transaction_type=JournalTransactionType.REVERSAL,
+        currency_code=payout.currency_code,
+        description="Reverse provider-cleared beneficiary payout",
+        idempotency_scope="beneficiary_payout_provider_reversal",
+        idempotency_key=f"payout-provider-reversal:{payout.id}:{provider_reversal_reference[:40]}",
+        user_id=payout.user_id,
+        debit_account=provider_clearing,
+        credit_account=payable,
+        amount_minor=payout.amount_minor,
+        reversal_of_id=settlement.id,
+    )
+    _post_two_line_journal(
+        db,
+        reference=f"psrr_{payout.id}_{reservation.id}",
+        transaction_type=JournalTransactionType.REVERSAL,
+        currency_code=payout.currency_code,
+        description="Restore salary funds after provider payout reversal",
+        idempotency_scope="beneficiary_payout_reversal_release",
+        idempotency_key=f"payout-reversal-release:{payout.id}",
+        user_id=payout.user_id,
+        debit_account=payable,
+        credit_account=salary,
+        amount_minor=payout.amount_minor,
+        reversal_of_id=reservation.id,
+    )
+    payout.status = PayoutTransferStatus.REVERSED
+    payout.failure_code = "provider_transfer_reversed"
+    payout.failure_message = "The provider reversed the beneficiary transfer."
+    allocation = db.scalar(
+        select(SplitAllocation)
+        .where(SplitAllocation.id == payout.split_allocation_id)
+        .with_for_update()
+    )
+    if allocation is None:
+        raise PayoutAccountingError("Payout split allocation was not found.")
+    allocation.status = SplitAllocationStatus.FAILED
+    allocation.allocated_minor = 0
+    allocation.skip_reason = "beneficiary_transfer_reversed"
+    db.flush()
+    return payout
