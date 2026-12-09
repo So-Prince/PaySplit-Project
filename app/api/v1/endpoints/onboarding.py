@@ -16,6 +16,10 @@ from app.schemas.onboarding import (
     SalaryAccountReadiness,
 )
 from app.services.eligibility import get_latest_verification
+from app.services.salary_accounts import (
+    get_current_salary_account,
+    salary_account_response_data,
+)
 
 router = APIRouter(
     prefix="/onboarding",
@@ -159,16 +163,22 @@ def build_onboarding_status(
     # 4. Salary account readiness
     # ---------------------------------------------------------
 
-    # No salary-account provider has been selected or integrated.
-    # KYC approval alone must not be represented as provisioning.
+    # Salary-account readiness is derived from the user's actual
+    # account record. KYC approval alone does not mean an account
+    # has been provisioned.
+    salary_account_record = get_current_salary_account(
+        db=db,
+        user_id=user.id,
+    )
+
+    salary_account_data = salary_account_response_data(
+        salary_account_record
+    )
+
     salary_account = SalaryAccountReadiness(
-        status="not_integrated",
-        provisionable=False,
-        message=(
-            "Salary-account provisioning is not yet available. "
-            "A provider integration and its eligibility requirements "
-            "must be implemented first."
-        ),
+        status=salary_account_data["status"],
+        provisionable=salary_account_data["provisionable"],
+        message=salary_account_data["message"],
     )
 
     # ---------------------------------------------------------
@@ -229,12 +239,33 @@ def build_onboarding_status(
         onboarding_status = "liveness_verification_pending"
         next_step = "Complete mandatory liveness verification."
 
+    elif salary_account.status == "active":
+        onboarding_status = "salary_account_active"
+        next_step = (
+            "Your salary collection account is active. "
+            "Share its details with your employer or payroll team."
+        )
+
+    elif salary_account.status == "pending":
+        onboarding_status = "salary_account_provisioning_pending"
+        next_step = (
+            "Your salary-account provisioning is pending. "
+            "Wait for confirmation."
+        )
+
+    elif salary_account.status == "failed":
+        onboarding_status = "salary_account_provisioning_failed"
+        next_step = (
+            "Salary-account provisioning was unsuccessful. "
+            "Follow the next step provided by support."
+        )
+
     else:
         onboarding_status = "kyc_approved_salary_account_pending"
         next_step = (
             "Identity verification is approved. "
-            "Salary-account provisioning will become available "
-            "after provider integration."
+            "Salary-account provisioning is not yet available "
+            "because a banking provider has not been integrated."
         )
 
     return OnboardingStatusResponse(

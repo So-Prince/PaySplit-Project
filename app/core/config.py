@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     database_url: str
     secret_key: SecretStr
     beneficiary_encryption_key: SecretStr | None = None
+    salary_account_encryption_key: SecretStr | None = None
 
     log_level: str = "INFO"
 

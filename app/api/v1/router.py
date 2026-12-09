@@ -5,6 +5,7 @@ from app.api.v1.endpoints import (
     beneficiaries,
     health,
     onboarding,
+    salary_accounts,
     split_rules,
     users,
     verification,
@@ -26,3 +27,6 @@ api_router.include_router(beneficiaries.router)
 
 # Phase 4.3: Split Rule management
 api_router.include_router(split_rules.router)
+
+# Phase 5.1: Salary account and salary settings
+api_router.include_router(salary_accounts.router)

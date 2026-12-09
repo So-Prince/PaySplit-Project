@@ -11,17 +11,28 @@ class EncryptionError(Exception):
     """Raised when sensitive data cannot be encrypted or decrypted."""
 
 
+def _derive_cipher(domain: bytes) -> Fernet:
+    """
+    Derive a domain-separated Fernet key from SECRET_KEY.
+
+    This fallback supports development. Production deployments
+    should configure dedicated encryption keys.
+    """
+
+    secret = settings.secret_key.get_secret_value().encode("utf-8")
+
+    derived_key = hmac.new(
+        secret,
+        domain,
+        hashlib.sha256,
+    ).digest()
+
+    return Fernet(base64.urlsafe_b64encode(derived_key))
+
+
 def get_encryption_cipher() -> Fernet:
     """
-    Return the Fernet encryption cipher.
-
-    A dedicated BENEFICIARY_ENCRYPTION_KEY is preferred.
-
-    During development, the application can derive a separate
-    encryption key from SECRET_KEY using domain separation.
-
-    Production deployments should configure a dedicated,
-    securely managed encryption key.
+    Return the beneficiary encryption cipher.
     """
 
     configured_key = settings.beneficiary_encryption_key
@@ -30,22 +41,31 @@ def get_encryption_cipher() -> Fernet:
         key = configured_key.get_secret_value().encode("utf-8")
         return Fernet(key)
 
-    secret = settings.secret_key.get_secret_value().encode("utf-8")
-
-    derived_key = hmac.new(
-        secret,
-        b"paysplit:beneficiary-account-number:v1",
-        hashlib.sha256,
-    ).digest()
-
-    return Fernet(base64.urlsafe_b64encode(derived_key))
+    return _derive_cipher(
+        b"paysplit:beneficiary-account-number:v1"
+    )
 
 
-def encrypt_value(value: str) -> str:
-    """Encrypt a sensitive string before database storage."""
+def get_salary_account_encryption_cipher() -> Fernet:
+    """
+    Return the salary-account encryption cipher.
 
+    A dedicated SALARY_ACCOUNT_ENCRYPTION_KEY is preferred.
+    """
+
+    configured_key = settings.salary_account_encryption_key
+
+    if configured_key:
+        key = configured_key.get_secret_value().encode("utf-8")
+        return Fernet(key)
+
+    return _derive_cipher(
+        b"paysplit:salary-account-number:v1"
+    )
+
+
+def _encrypt(value: str, cipher: Fernet) -> str:
     try:
-        cipher = get_encryption_cipher()
         encrypted = cipher.encrypt(value.encode("utf-8"))
         return encrypted.decode("utf-8")
 
@@ -55,17 +75,8 @@ def encrypt_value(value: str) -> str:
         ) from exc
 
 
-def decrypt_value(encrypted_value: str) -> str:
-    """
-    Decrypt a stored value for trusted internal processing.
-
-    Never return decrypted beneficiary account numbers
-    through ordinary API response schemas.
-    """
-
+def _decrypt(encrypted_value: str, cipher: Fernet) -> str:
     try:
-        cipher = get_encryption_cipher()
-
         decrypted = cipher.decrypt(
             encrypted_value.encode("utf-8")
         )
@@ -76,6 +87,39 @@ def decrypt_value(encrypted_value: str) -> str:
         raise EncryptionError(
             "Unable to decrypt the stored information."
         ) from exc
+
+
+def encrypt_value(value: str) -> str:
+    """Encrypt a beneficiary account number."""
+
+    return _encrypt(value, get_encryption_cipher())
+
+
+def decrypt_value(encrypted_value: str) -> str:
+    """Decrypt a beneficiary account number internally."""
+
+    return _decrypt(
+        encrypted_value,
+        get_encryption_cipher(),
+    )
+
+
+def encrypt_salary_account_number(value: str) -> str:
+    """Encrypt a salary-account number."""
+
+    return _encrypt(
+        value,
+        get_salary_account_encryption_cipher(),
+    )
+
+
+def decrypt_salary_account_number(encrypted_value: str) -> str:
+    """Decrypt a salary-account number for trusted internal use."""
+
+    return _decrypt(
+        encrypted_value,
+        get_salary_account_encryption_cipher(),
+    )
 
 
 def mask_account_number(last_four_digits: str) -> str:

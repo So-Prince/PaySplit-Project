@@ -22,6 +22,12 @@ from app.models.split_rule import (
     SplitRuleStatus,
 )
 
+from app.models.salary_account import (
+    SalaryAccount,
+    SalaryAccountStatus,
+    SalarySettings,
+)
+
 __all__ = [
     "Base",
     "User",
@@ -38,4 +44,7 @@ __all__ = [
     "SplitRule",
     "AllocationType",
     "SplitRuleStatus",
+    "SalaryAccount",
+    "SalaryAccountStatus",
+    "SalarySettings",
 ]
