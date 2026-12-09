@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from decimal import Decimal
 from uuid import uuid4
 
 from app.models.destinations import Wallet, WalletCategory
@@ -16,6 +17,14 @@ from app.models.ledger import (
     LedgerNormalBalance,
 )
 from app.models.user import User
+from app.models.salary_account import SalaryAccount, SalaryAccountStatus
+from app.models.split_execution import (
+    SplitAllocation,
+    SplitAllocationStatus,
+    SplitExecution,
+    SplitExecutionStatus,
+    SplitExecutionType,
+)
 from tests.conftest import TestingSessionLocal
 from tests.test_wallets import create_verified_user
 
@@ -461,5 +470,89 @@ def test_transaction_csv_export_is_user_scoped(client, caplog):
         assert response.status_code == 200
         assert "PS-CSV-OWNER-ONLY" in response.text
         assert "PS-CSV-PRIVATE-OTHER" not in response.text
+    finally:
+        db.close()
+
+
+
+def test_salary_receipt_contains_split_execution_snapshots(client, caplog):
+    headers = create_verified_user(
+        client, caplog, "salary-receipt-split-snapshot@example.com"
+    )
+    db = TestingSessionLocal()
+    user = db.query(User).filter(
+        User.email == "salary-receipt-split-snapshot@example.com"
+    ).one()
+    try:
+        salary_account = SalaryAccount(
+            user_id=user.id,
+            status=SalaryAccountStatus.PENDING,
+            currency_code="NGN",
+        )
+        db.add(salary_account)
+        db.flush()
+
+        receipt = JournalTransaction(
+            transaction_reference="PS-SALARY-RECEIPT-SNAPSHOT",
+            transaction_type=JournalTransactionType.SALARY_RECEIPT,
+            status=JournalTransactionStatus.POSTED,
+            currency_code="NGN",
+            description="Monthly salary",
+            idempotency_scope="salary-receipt-snapshot",
+            idempotency_key="salary-receipt-snapshot",
+            user_id=user.id,
+            posted_at=datetime.now(timezone.utc),
+        )
+        db.add(receipt)
+        db.flush()
+
+        execution = SplitExecution(
+            user_id=user.id,
+            salary_account_id=salary_account.id,
+            salary_receipt_transaction_id=receipt.id,
+            execution_type=SplitExecutionType.AUTOMATIC,
+            status=SplitExecutionStatus.PARTIALLY_COMPLETED,
+            idempotency_key="salary-receipt-split-snapshot",
+            currency_code="NGN",
+            original_salary_minor=100000,
+            available_minor=100000,
+            allocated_minor=25000,
+            remaining_minor=75000,
+        )
+        db.add(execution)
+        db.flush()
+
+        allocation = SplitAllocation(
+            split_execution_id=execution.id,
+            rule_name_snapshot="Emergency savings",
+            allocation_type_snapshot="fixed",
+            allocation_value_snapshot=Decimal("25000"),
+            priority_snapshot=1,
+            destination_type="wallet",
+            destination_id_snapshot=88,
+            destination_name_snapshot="Emergency Wallet",
+            destination_category_snapshot="savings",
+            requested_minor=25000,
+            available_minor=100000,
+            allocated_minor=25000,
+            status=SplitAllocationStatus.ALLOCATED,
+        )
+        db.add(allocation)
+        db.commit()
+
+        response = client.get(
+            f"/api/v1/transactions/{receipt.id}/receipt",
+            headers=headers,
+        )
+        assert response.status_code == 200
+        data = response.json()
+        split = data["split_execution"]
+        assert split["status"] == "partially_completed"
+        assert split["original_salary_minor"] == 100000
+        assert split["allocated_minor"] == 25000
+        assert split["remaining_minor"] == 75000
+        assert split["allocations"][0]["rule_name"] == "Emergency savings"
+        assert split["allocations"][0]["destination_name"] == "Emergency Wallet"
+        assert split["allocations"][0]["status"] == "allocated"
     finally:
         db.close()
