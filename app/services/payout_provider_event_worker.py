@@ -159,3 +159,67 @@ def verified_at():
     from datetime import datetime, timezone
 
     return datetime.now(timezone.utc)
+
+
+def run_payout_provider_event_batch(
+    db: Session,
+    *,
+    provider: PayoutProvider,
+    limit: int = 20,
+    stale_after_seconds: int = 300,
+    max_attempts: int = 8,
+    config=None,
+) -> dict[str, int]:
+    """
+    Claim and process one bounded batch of provider events.
+
+    The claim is committed before any provider API calls. Each item is
+    processed in its own transaction by process_provider_event_outbox_item.
+    Malformed/unmatched event messages are failed rather than retried forever.
+    This runner performs read-only provider verification; it never initiates
+    a transfer and does not depend on live-dispatch funding gates.
+    """
+    from app.core.config import settings
+    from app.services.payout_worker import claim_payout_provider_event_batch
+
+    active_config = config or settings
+    claimed_ids = claim_payout_provider_event_batch(
+        db,
+        limit=limit,
+        stale_after_seconds=stale_after_seconds,
+        max_attempts=max_attempts,
+        config=active_config,
+    )
+    db.commit()
+
+    counts = {
+        "claimed": len(claimed_ids),
+        "processed": 0,
+        "needs_review": 0,
+        "retry_scheduled": 0,
+        "failed": 0,
+    }
+
+    for outbox_event_id in claimed_ids:
+        try:
+            outcome = process_provider_event_outbox_item(
+                db,
+                outbox_event_id=outbox_event_id,
+                provider=provider,
+                max_attempts=max_attempts,
+            )
+        except PayoutProviderEventWorkerError as exc:
+            db.rollback()
+            retry_outbox_event(
+                db,
+                event_id=outbox_event_id,
+                error=str(exc),
+                retryable=False,
+                max_attempts=max_attempts,
+            )
+            db.commit()
+            counts["failed"] += 1
+        else:
+            counts[outcome] += 1
+
+    return counts
