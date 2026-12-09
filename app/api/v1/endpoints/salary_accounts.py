@@ -1,3 +1,5 @@
+from datetime import date
+
 from sqlalchemy import func, select
 from fastapi import (
     APIRouter,
@@ -7,6 +9,8 @@ from fastapi import (
     status,
 )
 from sqlalchemy.orm import Session
+from fastapi import Query
+from fastapi.responses import StreamingResponse
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
@@ -19,6 +23,7 @@ from app.models.journal import (
     LedgerEntryDirection,
 )
 from app.models.ledger import LedgerAccount, LedgerAccountType
+from app.services.statements import create_account_statement_pdf
 from app.schemas.salary_account import (
     SalaryAccountResponse,
     SalaryAccountFinancialSummaryResponse,
@@ -327,3 +332,47 @@ def get_provisioning_request_status(
         )
 
     return provisioning_request_response_data(request_record)
+
+@router.get("/statement.pdf")
+def download_salary_account_statement(
+    start_date: date = Query(...),
+    end_date: date = Query(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Download a PDF statement for the authenticated user's salary account."""
+    salary_account = get_current_salary_account(db, current_user.id)
+    if salary_account is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Salary account not found.",
+        )
+
+    ledger_account = db.scalar(
+        select(LedgerAccount).where(
+            LedgerAccount.salary_account_id == salary_account.id,
+            LedgerAccount.user_id == current_user.id,
+            LedgerAccount.account_type == LedgerAccountType.CUSTOMER_SALARY,
+        )
+    )
+    if ledger_account is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Salary ledger account is not initialized.",
+        )
+
+    pdf_content = create_account_statement_pdf(
+        db,
+        ledger_account,
+        start_date=start_date,
+        end_date=end_date,
+    )
+    filename = (
+        f"paysplit-salary-statement-{start_date.isoformat()}-"
+        f"{end_date.isoformat()}.pdf"
+    )
+    return StreamingResponse(
+        iter([pdf_content]),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
