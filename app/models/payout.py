@@ -100,6 +100,7 @@ class PayoutTransfer(Base):
     provider: Mapped[str] = mapped_column(String(30), nullable=False)
     transfer_reference: Mapped[str] = mapped_column(String(100), nullable=False)
     provider_transfer_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    provider_reversal_reference: Mapped[str | None] = mapped_column(String(150), nullable=True)
     provider_recipient_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
