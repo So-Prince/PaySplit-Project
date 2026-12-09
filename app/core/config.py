@@ -139,7 +139,11 @@ class Settings(BaseSettings):
             raise ValueError("SMTP_PORT must be between 1 and 65535.")
         if self.smtp_timeout_seconds < 1 or self.smtp_timeout_seconds > 60:
             raise ValueError("SMTP_TIMEOUT_SECONDS must be between 1 and 60.")
-        if bool(self.smtp_username) != bool(self.smtp_password):
+        smtp_username_configured = bool((self.smtp_username or "").strip())
+        smtp_password_configured = bool(
+            self.smtp_password and self.smtp_password.get_secret_value()
+        )
+        if smtp_username_configured != smtp_password_configured:
             raise ValueError("SMTP_USERNAME and SMTP_PASSWORD must be configured together.")
         if environment in {"production", "prod"} and (
             not self.smtp_host or not self.smtp_from_email or not self.smtp_use_starttls
