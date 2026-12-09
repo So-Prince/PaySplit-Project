@@ -152,7 +152,7 @@ class PaystackProvider:
             )
 
         data = payload.get("data")
-        if not isinstance(data, dict) and path != "/bank":
+        if not isinstance(data, dict) and path not in {"/bank", "/balance"}:
             raise PayoutProviderError(
                 "Paystack response did not contain the expected data.",
                 code="provider_invalid_response",
