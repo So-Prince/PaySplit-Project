@@ -210,6 +210,19 @@ class Beneficiary(Base):
         nullable=True,
     )
 
+    # Recipient provisioning is separate from bank-account verification.
+    # "unknown" blocks blind retries after an ambiguous provider response.
+    provider_recipient_status: Mapped[str] = mapped_column(
+        String(30),
+        default="not_created",
+        nullable=False,
+    )
+
+    provider_recipient_attempted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
     account_verified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
