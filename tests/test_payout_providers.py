@@ -123,3 +123,48 @@ def test_paystack_rejects_non_ngn_and_zero_amount():
             currency_code="NGN",
         )
     provider.close()
+
+
+def test_paystack_transfer_rejects_invalid_reference_before_network_call():
+    def handler(request):
+        raise AssertionError("Invalid reference must be rejected before HTTP.")
+
+    provider = PaystackProvider(
+        secret_key="sk_test_example",
+        base_url="https://api.paystack.co",
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(PayoutProviderError) as exc:
+        provider.initiate_transfer(
+            amount_minor=10000,
+            recipient_code="RCP_test",
+            reference="Invalid Reference",
+            reason="PaySplit beneficiary payout",
+            currency_code="NGN",
+        )
+    provider.close()
+    assert exc.value.code == "invalid_reference"
+
+
+def test_paystack_reads_ngn_balance_in_minor_units():
+    def handler(request):
+        assert request.url.path == "/balance"
+        return httpx.Response(
+            200,
+            json={
+                "status": True,
+                "data": [
+                    {"currency": "USD", "balance": 900000},
+                    {"currency": "NGN", "balance": 450000},
+                ],
+            },
+        )
+
+    provider = PaystackProvider(
+        secret_key="sk_test_example",
+        base_url="https://api.paystack.co",
+        transport=httpx.MockTransport(handler),
+    )
+    balance = provider.get_balance_minor(currency_code="NGN")
+    provider.close()
+    assert balance == 450000
