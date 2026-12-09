@@ -91,7 +91,8 @@ def _record(db, **overrides):
 def test_confirmed_funding_posts_pooled_asset_movement_once(client):
     db = TestingSessionLocal()
     try:
-        _seed_source_balance(db)\n        transfer = _record(db)
+        _seed_source_balance(db)
+        transfer = _record(db)
         db.commit()
 
         assert transfer.id is not None
@@ -135,7 +136,8 @@ def test_confirmed_funding_posts_pooled_asset_movement_once(client):
 def test_funding_idempotency_key_cannot_be_reused_with_different_amount(client):
     db = TestingSessionLocal()
     try:
-        _seed_source_balance(db)\n        _record(db)
+        _seed_source_balance(db)
+        _record(db)
         db.commit()
         with pytest.raises(ProviderFundingError, match="conflicting"):
             _record(db, amount_minor=999_999)
