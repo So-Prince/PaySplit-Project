@@ -9,6 +9,9 @@ from sqlalchemy.pool import StaticPool
 from app.main import app
 from app.core.database import get_db
 from app.models import Base
+from app.core.encryption import decrypt_auth_email_token
+from app.models.payout import OutboxEvent
+from app.services.email_outbox import AUTH_EMAIL_EVENT
 
 
 TEST_DATABASE_URL = "sqlite://"
@@ -48,3 +51,24 @@ def client():
     app.dependency_overrides.clear()
 
     Base.metadata.drop_all(bind=test_engine)
+
+
+def get_auth_email_token(email: str, purpose: str) -> str:
+    """Read a test auth token from its encrypted transactional outbox event."""
+    db = TestingSessionLocal()
+    try:
+        events = (
+            db.query(OutboxEvent)
+            .filter(OutboxEvent.event_type == AUTH_EMAIL_EVENT)
+            .order_by(OutboxEvent.id.desc())
+            .all()
+        )
+        for event in events:
+            payload = event.payload or {}
+            if payload.get("recipient") == email and payload.get("purpose") == purpose:
+                return decrypt_auth_email_token(payload["encrypted_token"])
+        raise AssertionError(
+            f"No queued {purpose} email was found for {email}."
+        )
+    finally:
+        db.close()
