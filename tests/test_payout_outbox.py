@@ -7,7 +7,7 @@ from app.services.payout_outbox import (
     complete_outbox_event,
     retry_outbox_event,
 )
-from app.services.payout_worker import claim_payout_dispatch_batch
+from app.services.payout_worker import (\n    claim_payout_dispatch_batch,\n    claim_payout_provider_event_batch,\n)
 from types import SimpleNamespace
 from tests.conftest import TestingSessionLocal
 
@@ -257,5 +257,67 @@ def test_dispatch_batch_claims_only_dispatch_events_when_gates_are_enabled(clien
         assert claimed == [dispatch.id]
         assert dispatch.status == OutboxEventStatus.PROCESSING
         assert other.status == OutboxEventStatus.PENDING
+    finally:
+        db.close()
+
+
+def test_provider_event_batch_can_be_claimed_without_live_dispatch_gate(client):
+    db = TestingSessionLocal()
+    try:
+        event = OutboxEvent(
+            event_type="payout.provider_event_received",
+            aggregate_type="payout_transfer",
+            aggregate_id="provider-ref-001",
+            deduplication_key="test-provider-event-reconcile-only",
+            payload={"event_id": "evt-reconcile-001"},
+            status=OutboxEventStatus.PENDING,
+            available_at=datetime.now(timezone.utc) - timedelta(seconds=1),
+        )
+        db.add(event)
+        db.commit()
+
+        configured_but_live_disabled = SimpleNamespace(
+            payout_provider="paystack",
+            paystack_secret_key=object(),
+            payout_live_enabled=False,
+            payout_funding_confirmed=False,
+            paystack_webhook_secret=None,
+        )
+        claimed = claim_payout_provider_event_batch(
+            db, config=configured_but_live_disabled
+        )
+        db.commit()
+        db.refresh(event)
+
+        assert claimed == [event.id]
+        assert event.status == OutboxEventStatus.PROCESSING
+        assert event.attempts == 1
+    finally:
+        db.close()
+
+
+def test_provider_event_batch_stays_unclaimed_without_paystack_credentials(client):
+    db = TestingSessionLocal()
+    try:
+        event = OutboxEvent(
+            event_type="payout.provider_event_received",
+            aggregate_type="payout_transfer",
+            aggregate_id="provider-ref-002",
+            deduplication_key="test-provider-event-no-credentials",
+            payload={"event_id": "evt-reconcile-002"},
+            status=OutboxEventStatus.PENDING,
+            available_at=datetime.now(timezone.utc) - timedelta(seconds=1),
+        )
+        db.add(event)
+        db.commit()
+
+        disabled_config = SimpleNamespace(
+            payout_provider="disabled",
+            paystack_secret_key=None,
+        )
+        assert claim_payout_provider_event_batch(db, config=disabled_config) == []
+        db.refresh(event)
+        assert event.status == OutboxEventStatus.PENDING
+        assert event.attempts == 0
     finally:
         db.close()
