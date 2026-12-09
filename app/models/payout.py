@@ -87,6 +87,12 @@ class PayoutTransfer(Base):
     salary_receipt_transaction_id: Mapped[int] = mapped_column(
         ForeignKey("journal_transactions.id", ondelete="RESTRICT"), nullable=False
     )
+    # Reservation journal is recorded when salary funds are moved into
+    # Beneficiary Payable. The settlement journal is separate and is set
+    # only after the provider confirms the transfer.
+    reservation_journal_transaction_id: Mapped[int | None] = mapped_column(
+        ForeignKey("journal_transactions.id", ondelete="RESTRICT"), nullable=True
+    )
     journal_transaction_id: Mapped[int | None] = mapped_column(
         ForeignKey("journal_transactions.id", ondelete="RESTRICT"), nullable=True
     )
