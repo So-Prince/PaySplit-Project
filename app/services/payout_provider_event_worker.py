@@ -88,6 +88,7 @@ def process_provider_event_outbox_item(
         provider_event.processing_error = (
             "No local payout matches the provider transfer reference."
         )
+        provider_event.processed_at = verified_at()
         complete_outbox_event(db, event_id=outbox.id)
         db.commit()
         return "needs_review"
