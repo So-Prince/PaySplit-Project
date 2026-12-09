@@ -41,3 +41,23 @@ class SalaryProvisioningRequestResponse(BaseModel):
     requested_at: datetime
     completed_at: datetime | None
     message: str
+
+
+class SalaryAccountFinancialSummaryResponse(BaseModel):
+    account_status: str
+    currency_code: str | None
+    balance_minor: int
+    balance_status: str
+    total_received_minor: int
+    receipt_count: int
+
+
+class SalaryReceiptListItem(BaseModel):
+    id: int
+    transaction_reference: str
+    status: str
+    currency_code: str
+    amount_minor: int
+    description: str | None
+    created_at: datetime
+    posted_at: datetime | None
