@@ -168,3 +168,27 @@ def test_paystack_reads_ngn_balance_in_minor_units():
     balance = provider.get_balance_minor(currency_code="NGN")
     provider.close()
     assert balance == 450000
+
+
+def test_paystack_transfer_server_error_is_unknown_and_not_retryable():
+    provider = PaystackProvider(
+        secret_key="sk_test_example",
+        base_url="https://api.paystack.co",
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(
+                500,
+                json={"status": False, "message": "Internal server error"},
+            )
+        ),
+    )
+    with pytest.raises(PayoutProviderError) as exc:
+        provider.initiate_transfer(
+            amount_minor=10000,
+            recipient_code="RCP_test",
+            reference="paysplit_test_reference_005",
+            reason="PaySplit beneficiary payout",
+            currency_code="NGN",
+        )
+    provider.close()
+    assert exc.value.code == "provider_outcome_unknown"
+    assert exc.value.retryable is False
