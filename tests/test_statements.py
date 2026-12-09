@@ -155,6 +155,7 @@ def test_wallet_statement_endpoint_returns_pdf_and_validates_dates(client, caplo
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("application/pdf")
         assert "attachment;" in response.headers["content-disposition"]
+        assert response.headers["cache-control"] == "private, no-store"
         assert response.content.startswith(b"%PDF-")
 
         invalid = client.get(
@@ -251,7 +252,20 @@ def test_salary_account_statement_endpoint_returns_pdf(client, caplog):
         )
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("application/pdf")
+        assert response.headers["cache-control"] == "private, no-store"
         assert response.content.startswith(b"%PDF-")
+
+        historical = client.get(
+            "/api/v1/salary-account/statement.pdf",
+            headers=headers,
+            params={
+                "salary_account_id": salary_account.id,
+                "start_date": today.isoformat(),
+                "end_date": today.isoformat(),
+            },
+        )
+        assert historical.status_code == 200
+        assert historical.content.startswith(b"%PDF-")
     finally:
         db.close()
 
