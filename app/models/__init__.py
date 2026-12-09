@@ -131,3 +131,6 @@ __all__ += [
     "OutboxEvent",
     "OutboxEventStatus",
 ]
+
+from app.models.provider_funding import ProviderFundingTransfer
+__all__ += ["ProviderFundingTransfer"]
