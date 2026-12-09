@@ -17,6 +17,7 @@ from app.models.payment_event import (
 )
 from app.models.salary_account import SalaryAccount, SalaryAccountStatus
 from app.models.user import User
+from app.models.notification import Notification
 from app.models.verification import (
     IdentityType, VerificationRecord, VerificationStatus,
 )
@@ -147,6 +148,17 @@ def test_settled_salary_posts_balanced_double_entry(client):
             for x in entries
         )
         assert clearing is not None
+
+        notifications = db.scalars(
+            select(Notification)
+            .where(Notification.user_id == user.id)
+            .order_by(Notification.id.asc())
+        ).all()
+        assert [item.notification_type for item in notifications] == [
+            "split_execution_completed",
+            "salary_received",
+        ]
+        assert all(item.read_at is None for item in notifications)
     finally:
         db.close()
 
