@@ -4,6 +4,7 @@ from app.api.v1.endpoints import (
     auth,
     beneficiaries,
     health,
+    notifications,
     onboarding,
     payment_webhooks,
     salary_accounts,
@@ -34,3 +35,6 @@ api_router.include_router(transactions.router)
 # Salary account and incoming salary payments
 api_router.include_router(salary_accounts.router)
 api_router.include_router(payment_webhooks.router)
+
+# In-app financial activity notifications
+api_router.include_router(notifications.router)
