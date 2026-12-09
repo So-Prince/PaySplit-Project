@@ -458,3 +458,34 @@ def test_changing_verified_bank_details_invalidates_verification(
     assert data["account_name"] is None
     assert data["account_verified_at"] is None
     assert data["bank_code"] == "058"
+
+
+def test_changing_verified_account_name_invalidates_verification(
+    client, caplog, monkeypatch
+):
+    headers = create_verified_user(
+        client, caplog, "beneficiary-account-name-reset@example.com"
+    )
+    provider = FakePayoutProvider()
+    monkeypatch.setattr(
+        "app.api.v1.endpoints.beneficiaries.get_payout_provider",
+        lambda: provider,
+    )
+    payload = beneficiary_payload()
+    payload["bank_code"] = "058"
+    created = client.post(
+        "/api/v1/beneficiaries", headers=headers, json=payload
+    )
+    assert created.status_code == 201
+
+    response = client.patch(
+        f"/api/v1/beneficiaries/{created.json()['id']}",
+        headers=headers,
+        json={"account_name": "A different name"},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["account_validation_status"] == "not_integrated"
+    assert data["account_verified_at"] is None
+    assert data["account_name_source"] == "user_provided"
