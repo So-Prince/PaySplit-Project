@@ -776,12 +776,15 @@ def preview_split_for_salary_receipt(
     already_allocated_rule_ids = set()
 
     if previous:
+        # A rule is processed once an outcome has been recorded,
+        # whether allocated or skipped. Preview must match execution:
+        # otherwise it can advertise a second attempt for a rule that
+        # execution will correctly refuse to process.
         allocations = db.scalars(
             select(SplitAllocation).where(
                 SplitAllocation.split_execution_id.in_(
                     [item.id for item in previous]
-                ),
-                SplitAllocation.status == SplitAllocationStatus.ALLOCATED,
+                )
             )
         ).all()
 
