@@ -51,6 +51,11 @@ def upgrade() -> None:
             "line_count >= 0",
             name="ck_provider_funding_statements_line_count",
         ),
+        sa.CheckConstraint("matched_count >= 0", name="ck_provider_funding_statements_matched_count"),
+        sa.CheckConstraint("pending_count >= 0", name="ck_provider_funding_statements_pending_count"),
+        sa.CheckConstraint("unmatched_count >= 0", name="ck_provider_funding_statements_unmatched_count"),
+        sa.CheckConstraint("mismatch_count >= 0", name="ck_provider_funding_statements_mismatch_count"),
+        sa.CheckConstraint("duplicate_count >= 0", name="ck_provider_funding_statements_duplicate_count"),
         sa.UniqueConstraint(
             "provider",
             "statement_reference",
@@ -93,6 +98,14 @@ def upgrade() -> None:
         sa.CheckConstraint(
             "amount_minor > 0",
             name="ck_provider_funding_statement_line_amount",
+        ),
+        sa.CheckConstraint(
+            "direction IN ('debit', 'credit')",
+            name="ck_provider_funding_statement_line_direction",
+        ),
+        sa.CheckConstraint(
+            "settlement_status IN ('pending', 'settled')",
+            name="ck_provider_funding_statement_line_settlement_status",
         ),
         sa.CheckConstraint(
             "length(currency_code) = 3",
