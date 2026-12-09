@@ -134,6 +134,12 @@ def test_transaction_history_filters_status_type_search_and_pagination(
         )
         _create_transaction(
             db, user, wallet_account, platform_account,
+            status=JournalTransactionStatus.POSTED,
+            description="Monthly savings second allocation",
+            reference="PS-HISTORY-POSTED-SECOND",
+        )
+        _create_transaction(
+            db, user, wallet_account, platform_account,
             status=JournalTransactionStatus.PENDING,
             description="Pending savings allocation",
             reference="PS-HISTORY-PENDING",
@@ -150,10 +156,10 @@ def test_transaction_history_filters_status_type_search_and_pagination(
             headers=headers,
             params={
                 "status": "posted",
-                "type": "wallet_allocation",
+                "transaction_type": "wallet_allocation",
                 "search": "Monthly",
                 "limit": 1,
-                "offset": 0,
+                "offset": 1,
             },
         )
         assert response.status_code == 200
@@ -280,6 +286,7 @@ def test_user_cannot_view_another_users_wallet_transaction_history(
         db.add(other_wallet)
         db.flush()
 
+        db.commit()
         response = client.get(
             f"/api/v1/wallets/{other_wallet.id}/transactions",
             headers=headers,
