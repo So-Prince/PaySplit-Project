@@ -142,10 +142,10 @@ class Settings(BaseSettings):
         if bool(self.smtp_username) != bool(self.smtp_password):
             raise ValueError("SMTP_USERNAME and SMTP_PASSWORD must be configured together.")
         if environment in {"production", "prod"} and (
-            not self.smtp_host or not self.smtp_from_email
+            not self.smtp_host or not self.smtp_from_email or not self.smtp_use_starttls
         ):
             raise ValueError(
-                "SMTP_HOST and SMTP_FROM_EMAIL are required in production."
+                "SMTP_HOST, SMTP_FROM_EMAIL and SMTP_USE_STARTTLS=true are required in production."
             )
 
         return self
