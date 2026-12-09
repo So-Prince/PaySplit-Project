@@ -151,3 +151,44 @@ Notifications are private to the authenticated user. Event deduplication keys
 prevent duplicate notification records. This release implements the in-app
 inbox; email, SMS, and push delivery require separately configured providers
 and are not represented as delivered by this feature.
+
+
+## Paystack payout outbox worker
+
+The backend includes an executable worker for the durable payout outbox. It processes verified Paystack transfer notifications first, then attempts to dispatch eligible reserved payouts. Provider webhook payloads are not treated as settlement evidence: the worker retrieves the transfer from Paystack before applying a settlement, failure, or review outcome.
+
+Configure the worker with the Paystack provider and secret key:
+
+```env
+PAYOUT_PROVIDER=paystack
+PAYSTACK_SECRET_KEY=your_paystack_secret_key
+
+# Keep live transfer dispatch disabled until the funding and settlement
+# arrangement, fees, clearing and reconciliation have been operationally
+# verified.
+PAYOUT_LIVE_ENABLED=false
+PAYOUT_FUNDING_CONFIRMED=false
+```
+
+Run one bounded processing cycle:
+
+```bash
+python -m app.workers.payouts --once
+```
+
+Run continuously, polling every five seconds with batches of up to 20 events per pipeline:
+
+```bash
+python -m app.workers.payouts --poll-interval 5 --batch-size 20
+```
+
+The worker accepts batch sizes from 1 to 100 and a poll interval of at least one second. It uses separate database sessions for provider-event reconciliation and transfer dispatch. SIGINT and SIGTERM request a graceful stop after the current cycle.
+
+Important operational controls:
+
+- The worker fails closed unless `PAYOUT_PROVIDER=paystack` and `PAYSTACK_SECRET_KEY` are configured.
+- Provider-event reconciliation is read-only at the provider boundary and can run while live payout dispatch is disabled.
+- Transfer dispatch independently requires `PAYOUT_LIVE_ENABLED=true`, `PAYOUT_FUNDING_CONFIRMED=true`, and both Paystack secrets. Starting the worker does not bypass these gates.
+- An ambiguous transfer outcome remains subject to reconciliation; the worker does not blindly repeat a transfer POST.
+- The worker does not schedule salary receipts or infer salary dates. Automatic split execution remains triggered by a confirmed salary receipt, as required by the PRD.
+- Run the worker as a separately supervised backend process, not inside the FastAPI request lifecycle.
