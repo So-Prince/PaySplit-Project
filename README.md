@@ -162,6 +162,7 @@ Configure the worker with the Paystack provider and secret key:
 ```env
 PAYOUT_PROVIDER=paystack
 PAYSTACK_SECRET_KEY=your_paystack_secret_key
+PAYSTACK_WEBHOOK_SECRET=your_paystack_webhook_secret
 
 # Keep live transfer dispatch disabled until the funding and settlement
 # arrangement, fees, clearing and reconciliation have been operationally
