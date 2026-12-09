@@ -68,9 +68,10 @@ def test_user_can_create_and_retrieve_wallet(client, caplog):
     assert data["category"] == "emergency"
     assert data["target_amount"] == "500000.00"
     assert data["currency_code"] == "NGN"
-    assert data["balance"] is None
-    assert data["balance_status"] == "ledger_not_integrated"
-    assert data["target_progress"] is None
+    assert data["balance"] == "0.00"
+    assert data["balance_status"] == "not_initialized"
+    assert data["target_progress"] == "0.00"
+    assert data["split_rule_status"] == "not_configured"
 
     wallet_id = data["id"]
 
