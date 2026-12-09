@@ -25,7 +25,7 @@ def validate_email_worker_configuration(config=settings) -> None:
         raise RuntimeError("Email worker requires SMTP_HOST and SMTP_FROM_EMAIL.")
     if bool(config.smtp_username) != bool(config.smtp_password):
         raise RuntimeError("SMTP_USERNAME and SMTP_PASSWORD must be configured together.")
-    if config.app_env.lower() in {"production", "prod"} and not config.smtp_use_starttls:
+    if getattr(config, "app_env", "development").lower() in {"production", "prod"} and not config.smtp_use_starttls:
         raise RuntimeError("Production email delivery requires SMTP STARTTLS.")
 
 
@@ -94,16 +94,18 @@ def run_email_worker_once(*, config=settings, session_factory=SessionLocal, limi
 
     sent = failed = 0
     for event_id in event_ids:
-        read_db = session_factory()
         try:
-            event = read_db.scalar(select(OutboxEvent).where(OutboxEvent.id == event_id))
-            if event is None:
-                raise RuntimeError("Claimed email outbox event disappeared.")
-            message = _build_message(event, config)
-        finally:
-            read_db.close()
+            read_db = session_factory()
+            try:
+                event = read_db.scalar(
+                    select(OutboxEvent).where(OutboxEvent.id == event_id)
+                )
+                if event is None:
+                    raise RuntimeError("Claimed email outbox event disappeared.")
+                message = _build_message(event, config)
+            finally:
+                read_db.close()
 
-        try:
             _send_message(message, config)
         except Exception as exc:
             state_db = session_factory()
@@ -111,7 +113,7 @@ def run_email_worker_once(*, config=settings, session_factory=SessionLocal, limi
                 retry_outbox_event(
                     state_db,
                     event_id=event_id,
-                    error=f"SMTP delivery failed: {type(exc).__name__}",
+                    error=f"Email delivery failed: {type(exc).__name__}",
                     retryable=True,
                 )
                 state_db.commit()
