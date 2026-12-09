@@ -7,7 +7,10 @@ from app.services.payout_outbox import (
     complete_outbox_event,
     retry_outbox_event,
 )
-from app.services.payout_worker import (\n    claim_payout_dispatch_batch,\n    claim_payout_provider_event_batch,\n)
+from app.services.payout_worker import (
+    claim_payout_dispatch_batch,
+    claim_payout_provider_event_batch,
+)
 from types import SimpleNamespace
 from tests.conftest import TestingSessionLocal
 
