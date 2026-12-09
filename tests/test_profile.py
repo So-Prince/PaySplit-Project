@@ -1,19 +1,10 @@
-import re
-
 from sqlalchemy import select
 
 from app.core.security import create_access_token, hash_password
 from app.models.user import User
-from tests.conftest import TestingSessionLocal
+from tests.conftest import TestingSessionLocal, get_auth_email_token
 
 
-def _token_from_logs(log_text: str) -> str:
-    match = re.search(
-        r"DEVELOPMENT EMAIL VERIFICATION: recipient=.*? token=(\S+)",
-        log_text,
-    )
-    assert match is not None
-    return match.group(1)
 
 
 def _register_and_login(client, caplog, email: str):
@@ -29,7 +20,7 @@ def _register_and_login(client, caplog, email: str):
     )
     assert response.status_code == 201
 
-    token = _token_from_logs(caplog.text)
+    token = get_auth_email_token(email, "email_verification")
 
     verified = client.post(
         "/api/v1/auth/verify-email",
