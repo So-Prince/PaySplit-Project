@@ -1,12 +1,21 @@
 from app.models.base import Base
 from app.models.user import User
 from app.models.auth import AuthToken, RefreshSession
+
 from app.models.verification import (
     VerificationRecord,
     VerificationStatus,
     IdentityType,
     LivenessStatus,
 )
+
+from app.models.destinations import (
+    Wallet,
+    WalletCategory,
+    Beneficiary,
+    BeneficiaryCategory,
+)
+
 
 __all__ = [
     "Base",
@@ -17,4 +26,8 @@ __all__ = [
     "VerificationStatus",
     "IdentityType",
     "LivenessStatus",
+    "Wallet",
+    "WalletCategory",
+    "Beneficiary",
+    "BeneficiaryCategory",
 ]

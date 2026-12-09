@@ -2,10 +2,12 @@ from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
     auth,
+    beneficiaries,
     health,
     onboarding,
     users,
     verification,
+    wallets,
 )
 
 
@@ -16,3 +18,7 @@ api_router.include_router(auth.router)
 api_router.include_router(users.router)
 api_router.include_router(verification.router)
 api_router.include_router(onboarding.router)
+
+# Phase 4: Destination management
+api_router.include_router(wallets.router)
+api_router.include_router(beneficiaries.router)
