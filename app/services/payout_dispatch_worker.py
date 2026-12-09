@@ -123,16 +123,24 @@ def process_payout_dispatch_outbox_item(
 
     attempt = start_payout_attempt(db, payout_transfer_id=payout.id)
     attempt_id = attempt.id
+    # Capture the immutable instruction snapshot before committing the
+    # attempt; the provider request must use exactly the reserved values.
+    amount_minor = payout.amount_minor
+    recipient_code = payout.provider_recipient_code
+    transfer_reference = payout.transfer_reference
+    currency_code = payout.currency_code
+    reason = payout.narration_snapshot or "PaySplit beneficiary payout"
+
     # Persist STARTED before any provider network request.
     db.commit()
 
     try:
         transfer = provider.initiate_transfer(
-            amount_minor=payout.amount_minor,
-            recipient_code=payout.provider_recipient_code,
-            reference=payout.transfer_reference,
-            reason=(payout.narration_snapshot or "PaySplit beneficiary payout"),
-            currency_code=payout.currency_code,
+            amount_minor=amount_minor,
+            recipient_code=recipient_code,
+            reference=transfer_reference,
+            reason=reason,
+            currency_code=currency_code,
         )
     except PayoutProviderError as exc:
         if exc.code == "provider_outcome_unknown":
@@ -166,9 +174,9 @@ def process_payout_dispatch_outbox_item(
         outcome = "needs_reconciliation"
     else:
         if (
-            transfer.reference != payout.transfer_reference
-            or transfer.amount_minor != payout.amount_minor
-            or transfer.currency_code.upper() != payout.currency_code.upper()
+            transfer.reference != transfer_reference
+            or transfer.amount_minor != amount_minor
+            or transfer.currency_code.upper() != currency_code.upper()
         ):
             record_payout_attempt_unknown(
                 db,
