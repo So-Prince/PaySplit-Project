@@ -31,7 +31,7 @@ from app.schemas.auth import (
     UserResponse,
     VerifyEmailRequest,
 )
-from app.services.email import get_email_service
+from app.services.email_outbox import queue_auth_email
 
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -125,8 +125,11 @@ def register(request: RegisterRequest, db: Session = Depends(get_db)):
             expires_minutes=settings.email_verification_expire_minutes,
         )
 
-        get_email_service().send_verification_email(
+        queue_auth_email(
+            db,
+            user_id=user.id,
             email=user.email,
+            purpose="email_verification",
             token=token,
         )
 
@@ -326,8 +329,11 @@ def forgot_password(
             purpose="password_reset",
             expires_minutes=settings.password_reset_expire_minutes,
         )
-        get_email_service().send_password_reset_email(
+        queue_auth_email(
+            db,
+            user_id=user.id,
             email=user.email,
+            purpose="password_reset",
             token=token,
         )
         db.commit()
