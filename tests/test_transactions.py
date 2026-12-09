@@ -295,3 +295,171 @@ def test_user_cannot_view_another_users_wallet_transaction_history(
         assert response.status_code == 404
     finally:
         db.close()
+
+
+
+def test_transaction_receipt_returns_user_scoped_receipt_data(client, caplog):
+    db, headers, user, wallet, wallet_account, platform_account = (
+        _create_wallet_and_ledger(
+            client, caplog, "transaction-receipt@example.com"
+        )
+    )
+    try:
+        transaction = _create_transaction(
+            db,
+            user,
+            wallet_account,
+            platform_account,
+            description="Monthly Wallet allocation",
+            reference="PS-RECEIPT-001",
+            amount_minor=45000,
+        )
+        response = client.get(
+            f"/api/v1/transactions/{transaction.id}/receipt",
+            headers=headers,
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["transaction_reference"] == "PS-RECEIPT-001"
+        assert data["amount_minor"] == 45000
+        assert data["receipt_issued_at"] is not None
+        assert data["split_execution"] is None
+        assert len(data["entries"]) == 1
+        assert data["entries"][0]["account_type"] == "customer_wallet"
+    finally:
+        db.close()
+
+
+def test_user_cannot_view_another_users_transaction_receipt(client, caplog):
+    db, headers, user, wallet, wallet_account, platform_account = (
+        _create_wallet_and_ledger(
+            client, caplog, "transaction-receipt-owner@example.com"
+        )
+    )
+    try:
+        other_user = User(
+            email=f"{uuid4().hex}@example.com",
+            password_hash="test-password-hash",
+            first_name="Receipt",
+            last_name="Owner",
+            country_code="NG",
+            is_email_verified=True,
+        )
+        db.add(other_user)
+        db.flush()
+        transaction = JournalTransaction(
+            transaction_reference=f"RECEIPT-PRIVATE-{uuid4().hex}",
+            transaction_type=JournalTransactionType.SALARY_RECEIPT,
+            status=JournalTransactionStatus.POSTED,
+            currency_code="NGN",
+            idempotency_scope=f"receipt-private-{uuid4().hex}",
+            idempotency_key=uuid4().hex,
+            user_id=other_user.id,
+            posted_at=datetime.now(timezone.utc),
+        )
+        db.add(transaction)
+        db.commit()
+
+        response = client.get(
+            f"/api/v1/transactions/{transaction.id}/receipt",
+            headers=headers,
+        )
+        assert response.status_code == 404
+    finally:
+        db.close()
+
+
+def test_transaction_csv_export_respects_filters_and_sanitizes_text(
+    client, caplog
+):
+    db, headers, user, wallet, wallet_account, platform_account = (
+        _create_wallet_and_ledger(
+            client, caplog, "transaction-csv-export@example.com"
+        )
+    )
+    try:
+        transaction = _create_transaction(
+            db,
+            user,
+            wallet_account,
+            platform_account,
+            description="=HYPERLINK(\"https://malicious.example\")",
+            reference="PS-CSV-SAFE-001",
+            amount_minor=87500,
+        )
+        _create_transaction(
+            db,
+            user,
+            wallet_account,
+            platform_account,
+            description="Different transaction",
+            reference="PS-CSV-OTHER-002",
+            amount_minor=10000,
+        )
+
+        response = client.get(
+            "/api/v1/transactions/export.csv",
+            headers=headers,
+            params={
+                "status": "posted",
+                "transaction_type": "wallet_allocation",
+                "search": "PS-CSV-SAFE-001",
+            },
+        )
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/csv")
+        assert "attachment;" in response.headers["content-disposition"]
+        assert "PS-CSV-SAFE-001" in response.text
+        assert "PS-CSV-OTHER-002" not in response.text
+        assert "'=HYPERLINK(" in response.text
+        assert "87500" in response.text
+    finally:
+        db.close()
+
+
+def test_transaction_csv_export_is_user_scoped(client, caplog):
+    db, headers, user, wallet, wallet_account, platform_account = (
+        _create_wallet_and_ledger(
+            client, caplog, "transaction-csv-owner@example.com"
+        )
+    )
+    try:
+        _create_transaction(
+            db,
+            user,
+            wallet_account,
+            platform_account,
+            reference="PS-CSV-OWNER-ONLY",
+        )
+        other_user = User(
+            email=f"{uuid4().hex}@example.com",
+            password_hash="test-password-hash",
+            first_name="CSV",
+            last_name="Other",
+            country_code="NG",
+            is_email_verified=True,
+        )
+        db.add(other_user)
+        db.flush()
+        other_transaction = JournalTransaction(
+            transaction_reference="PS-CSV-PRIVATE-OTHER",
+            transaction_type=JournalTransactionType.SALARY_RECEIPT,
+            status=JournalTransactionStatus.POSTED,
+            currency_code="NGN",
+            idempotency_scope=f"csv-private-{uuid4().hex}",
+            idempotency_key=uuid4().hex,
+            user_id=other_user.id,
+            posted_at=datetime.now(timezone.utc),
+        )
+        db.add(other_transaction)
+        db.commit()
+
+        response = client.get(
+            "/api/v1/transactions/export.csv",
+            headers=headers,
+        )
+        assert response.status_code == 200
+        assert "PS-CSV-OWNER-ONLY" in response.text
+        assert "PS-CSV-PRIVATE-OTHER" not in response.text
+    finally:
+        db.close()
