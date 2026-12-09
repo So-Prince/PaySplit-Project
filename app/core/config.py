@@ -27,6 +27,15 @@ class Settings(BaseSettings):
     payment_webhook_provider: str = "disabled"
     payment_webhook_secret: SecretStr | None = None
 
+    # External beneficiary payout configuration. Live payouts are opt-in
+    # and require a separately confirmed funding/settlement arrangement.
+    payout_provider: str = "disabled"
+    payout_live_enabled: bool = False
+    payout_funding_confirmed: bool = False
+    paystack_secret_key: SecretStr | None = None
+    paystack_webhook_secret: SecretStr | None = None
+    paystack_base_url: str = "https://api.paystack.co"
+
     log_level: str = "INFO"
 
     # Authentication
@@ -96,6 +105,25 @@ class Settings(BaseSettings):
             if len(webhook_secret_value) < 32:
                 raise ValueError(
                     "Payment webhook secret must contain at least 32 characters."
+                )
+
+        payout_provider = self.payout_provider.strip().lower()
+        if payout_provider not in {"disabled", "paystack"}:
+            raise ValueError("PAYOUT_PROVIDER must be 'disabled' or 'paystack'.")
+        self.payout_provider = payout_provider
+        self.paystack_base_url = self.paystack_base_url.rstrip("/")
+
+        if self.payout_live_enabled:
+            if payout_provider != "paystack":
+                raise ValueError("Live payouts require PAYOUT_PROVIDER=paystack.")
+            if self.paystack_secret_key is None:
+                raise ValueError("PAYSTACK_SECRET_KEY is required for live payouts.")
+            if self.paystack_webhook_secret is None:
+                raise ValueError("PAYSTACK_WEBHOOK_SECRET is required for live payouts.")
+            if not self.payout_funding_confirmed:
+                raise ValueError(
+                    "Live payouts are blocked until the Paystack funding and "
+                    "settlement path has been explicitly confirmed."
                 )
 
         return self
