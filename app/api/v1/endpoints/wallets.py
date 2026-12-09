@@ -7,20 +7,14 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.dependencies import require_eligibility
 from app.models.destinations import Wallet
+from app.models.journal import JournalTransaction, LedgerEntry
+from app.models.ledger import LedgerAccount, LedgerAccountScope
 from app.models.user import User
-from app.schemas.destinations import (
-    WalletCreateRequest,
-    WalletResponse,
-    WalletUpdateRequest,
-)
-from app.services.destinations import (
-    get_owned_wallet,
-    wallet_response_data,
-)
+from app.schemas.destinations import WalletCreateRequest, WalletResponse, WalletUpdateRequest
+from app.services.destinations import get_owned_wallet, wallet_response_data
 from app.services.eligibility import FinancialOperation
-from app.services.split_rules import (
-    ensure_destination_has_no_split_rule,
-)
+from app.services.financial_visibility import ensure_wallet_can_be_archived
+from app.services.split_rules import ensure_destination_has_no_split_rule
 
 router = APIRouter(prefix="/wallets", tags=["Wallets"])
 
@@ -29,16 +23,10 @@ def utc_now():
     return datetime.now(timezone.utc)
 
 
-@router.post(
-    "",
-    response_model=WalletResponse,
-    status_code=status.HTTP_201_CREATED,
-)
+@router.post("", response_model=WalletResponse, status_code=status.HTTP_201_CREATED)
 def create_wallet(
     request: WalletCreateRequest,
-    current_user: User = Depends(
-        require_eligibility(FinancialOperation.MANAGE_WALLETS)
-    ),
+    current_user: User = Depends(require_eligibility(FinancialOperation.MANAGE_WALLETS)),
     db: Session = Depends(get_db),
 ):
     wallet = Wallet(
@@ -49,123 +37,123 @@ def create_wallet(
         description=request.description,
         currency_code="NGN",
     )
-
     db.add(wallet)
     db.commit()
     db.refresh(wallet)
-
-    return wallet_response_data(wallet)
+    return wallet_response_data(db, wallet)
 
 
 @router.get("", response_model=list[WalletResponse])
 def list_wallets(
-    current_user: User = Depends(
-        require_eligibility(FinancialOperation.MANAGE_WALLETS)
-    ),
+    current_user: User = Depends(require_eligibility(FinancialOperation.MANAGE_WALLETS)),
     db: Session = Depends(get_db),
 ):
-    statement = (
-        select(Wallet)
-        .where(
+    wallets = db.scalars(
+        select(Wallet).where(
             Wallet.user_id == current_user.id,
             Wallet.archived_at.is_(None),
-        )
-        .order_by(Wallet.created_at.desc(), Wallet.id.desc())
-    )
-
-    wallets = db.scalars(statement).all()
-
-    return [wallet_response_data(wallet) for wallet in wallets]
+        ).order_by(Wallet.created_at.desc(), Wallet.id.desc())
+    ).all()
+    return [wallet_response_data(db, wallet) for wallet in wallets]
 
 
 @router.get("/{wallet_id}", response_model=WalletResponse)
 def get_wallet(
     wallet_id: int,
-    current_user: User = Depends(
-        require_eligibility(FinancialOperation.MANAGE_WALLETS)
-    ),
+    current_user: User = Depends(require_eligibility(FinancialOperation.MANAGE_WALLETS)),
     db: Session = Depends(get_db),
 ):
-    wallet = get_owned_wallet(
-        db=db,
-        wallet_id=wallet_id,
-        user_id=current_user.id,
-    )
+    wallet = get_owned_wallet(db=db, wallet_id=wallet_id, user_id=current_user.id)
+    return wallet_response_data(db, wallet)
 
-    return wallet_response_data(wallet)
+
+@router.get("/{wallet_id}/transactions")
+def get_wallet_transactions(
+    wallet_id: int,
+    limit: int = 30,
+    offset: int = 0,
+    current_user: User = Depends(require_eligibility(FinancialOperation.VIEW_DASHBOARD)),
+    db: Session = Depends(get_db),
+):
+    if limit < 1 or limit > 100 or offset < 0:
+        raise HTTPException(status_code=422, detail="Invalid pagination values.")
+    wallet = get_owned_wallet(db=db, wallet_id=wallet_id, user_id=current_user.id)
+    account = db.scalar(
+        select(LedgerAccount).where(
+            LedgerAccount.wallet_id == wallet.id,
+            LedgerAccount.user_id == current_user.id,
+            LedgerAccount.scope == LedgerAccountScope.USER,
+        )
+    )
+    if account is None:
+        return []
+    transactions = db.scalars(
+        select(JournalTransaction)
+        .join(LedgerEntry, LedgerEntry.journal_transaction_id == JournalTransaction.id)
+        .where(
+            JournalTransaction.user_id == current_user.id,
+            LedgerEntry.ledger_account_id == account.id,
+        )
+        .distinct()
+        .order_by(JournalTransaction.created_at.desc(), JournalTransaction.id.desc())
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    return [
+        {
+            "id": tx.id,
+            "transaction_reference": tx.transaction_reference,
+            "transaction_type": tx.transaction_type.value,
+            "status": tx.status.value,
+            "currency_code": tx.currency_code,
+            "description": tx.description,
+            "created_at": tx.created_at,
+            "posted_at": tx.posted_at,
+        }
+        for tx in transactions
+    ]
 
 
 @router.patch("/{wallet_id}", response_model=WalletResponse)
 def update_wallet(
     wallet_id: int,
     request: WalletUpdateRequest,
-    current_user: User = Depends(
-        require_eligibility(FinancialOperation.MANAGE_WALLETS)
-    ),
+    current_user: User = Depends(require_eligibility(FinancialOperation.MANAGE_WALLETS)),
     db: Session = Depends(get_db),
 ):
-    wallet = get_owned_wallet(
-        db=db,
-        wallet_id=wallet_id,
-        user_id=current_user.id,
-    )
-
+    wallet = get_owned_wallet(db=db, wallet_id=wallet_id, user_id=current_user.id)
     changes = request.model_dump(exclude_unset=True)
-
     if not changes:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No update fields were provided.",
-        )
-
+        raise HTTPException(status_code=400, detail="No update fields were provided.")
     for field, value in changes.items():
         if field == "target_amount" and value is None:
             wallet.target_amount = None
         elif field == "description" and value is None:
             wallet.description = None
         elif value is None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=f"{field} cannot be null.",
-            )
+            raise HTTPException(status_code=422, detail=f"{field} cannot be null.")
         else:
             setattr(wallet, field, value)
-
     wallet.updated_at = utc_now()
-
     db.commit()
     db.refresh(wallet)
-
-    return wallet_response_data(wallet)
+    return wallet_response_data(db, wallet)
 
 
 @router.delete("/{wallet_id}", status_code=status.HTTP_200_OK)
 def archive_wallet(
     wallet_id: int,
-    current_user: User = Depends(
-        require_eligibility(FinancialOperation.MANAGE_WALLETS)
-    ),
+    current_user: User = Depends(require_eligibility(FinancialOperation.MANAGE_WALLETS)),
     db: Session = Depends(get_db),
 ):
-    wallet = get_owned_wallet(
-        db=db,
-        wallet_id=wallet_id,
-        user_id=current_user.id,
-    )
+    wallet = get_owned_wallet(db=db, wallet_id=wallet_id, user_id=current_user.id)
     ensure_destination_has_no_split_rule(
-    db,
-    destination_type="wallet",
-    destination_id=wallet.id,
-)
-    # The current release has no ledger, allocation or pending-payment
-    # module. Once those modules exist, archival must first verify that
-    # the Wallet has no balance and no pending transactions.
+        db,
+        destination_type="wallet",
+        destination_id=wallet.id,
+    )
+    ensure_wallet_can_be_archived(db, wallet)
     wallet.archived_at = utc_now()
     wallet.updated_at = utc_now()
-
     db.commit()
-
-    return {
-        "message": "Wallet archived successfully.",
-        "wallet_id": wallet.id,
-    }
+    return {"message": "Wallet archived successfully.", "wallet_id": wallet.id}
