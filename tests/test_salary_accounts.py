@@ -492,6 +492,29 @@ def test_salary_financial_summary_uses_posted_ledger_entries_only(client):
             amount_minor=100000,
             status=JournalTransactionStatus.POSTED,
         )
+        allocation = JournalTransaction(
+            transaction_reference="SALARY-SUMMARY-ALLOCATION",
+            transaction_type=JournalTransactionType.WALLET_ALLOCATION,
+            status=JournalTransactionStatus.POSTED,
+            currency_code="NGN",
+            description="Salary allocation to Wallet",
+            idempotency_scope="salary-summary-allocation",
+            idempotency_key="salary-summary-allocation",
+            user_id=user_id,
+            posted_at=datetime.now(timezone.utc),
+        )
+        db.add(allocation)
+        db.flush()
+        db.add(
+            LedgerEntry(
+                journal_transaction_id=allocation.id,
+                ledger_account_id=salary_ledger.id,
+                line_number=1,
+                direction=LedgerEntryDirection.DEBIT,
+                amount_minor=25000,
+                currency_code="NGN",
+            )
+        )
         _add_salary_receipt(
             db,
             user_id=user_id,
@@ -513,7 +536,7 @@ def test_salary_financial_summary_uses_posted_ledger_entries_only(client):
     data = response.json()
     assert data["account_status"] == "active"
     assert data["currency_code"] == "NGN"
-    assert data["balance_minor"] == 100000
+    assert data["balance_minor"] == 75000
     assert data["balance_status"] == "available"
     assert data["total_received_minor"] == 100000
     assert data["receipt_count"] == 1
