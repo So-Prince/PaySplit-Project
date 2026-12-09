@@ -7,6 +7,7 @@ from app.api.v1.endpoints import (
     notifications,
     onboarding,
     payment_webhooks,
+    payout_webhooks,
     salary_accounts,
     split_executions,
     split_rules,
@@ -38,3 +39,6 @@ api_router.include_router(payment_webhooks.router)
 
 # In-app financial activity notifications
 api_router.include_router(notifications.router)
+
+# External beneficiary payout provider webhooks
+api_router.include_router(payout_webhooks.router)
