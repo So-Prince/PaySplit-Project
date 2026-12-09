@@ -218,6 +218,13 @@ def login(request: LoginRequest, db: Session = Depends(get_db)):
         )
 
     response = create_token_response(db, user)
+    record_product_event(
+        db,
+        event_name="user_login",
+        user_id=user.id,
+        entity_type="user",
+        entity_id=user.id,
+    )
     db.commit()
     return response
 

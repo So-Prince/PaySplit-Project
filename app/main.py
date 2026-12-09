@@ -5,6 +5,10 @@ from fastapi import FastAPI
 from app.api.v1.router import api_router
 from app.core.config import settings
 
+# Importing the service registers SQLAlchemy lifecycle listeners. Product
+# events are written in the same database transaction as the source change.
+from app.services import product_analytics as _product_analytics  # noqa: F401
+
 
 # Configure application logging.
 logging.basicConfig(

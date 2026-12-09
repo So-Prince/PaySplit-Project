@@ -26,6 +26,7 @@ from app.schemas.transactions import (
     TransactionReceipt,
 )
 from app.services.eligibility import FinancialOperation
+from app.services.product_analytics import record_product_event
 
 
 router = APIRouter(prefix="/transactions", tags=["Transactions"])
@@ -347,6 +348,15 @@ def get_transaction_receipt(
                     for allocation in allocations
                 ],
             }
+    record_product_event(
+        db,
+        event_name="receipt_delivery_attempt",
+        user_id=current_user.id,
+        entity_type="journal_transaction",
+        entity_id=transaction_id,
+        properties={"outcome": "success"},
+    )
+    db.commit()
     return data
 
 

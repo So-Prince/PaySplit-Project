@@ -21,6 +21,7 @@ from app.services.eligibility import FinancialOperation
 from app.services.financial_visibility import ensure_wallet_can_be_archived
 from app.services.split_rules import ensure_destination_has_no_split_rule
 from app.services.statements import create_account_statement_pdf
+from app.services.product_analytics import record_product_event
 
 router = APIRouter(prefix="/wallets", tags=["Wallets"])
 
@@ -213,6 +214,15 @@ def download_wallet_statement(
         f"paysplit-wallet-{wallet.id}-statement-{start_date.isoformat()}-"
         f"{end_date.isoformat()}.pdf"
     )
+    record_product_event(
+        db,
+        event_name="statement_delivery_attempt",
+        user_id=current_user.id,
+        entity_type="wallet_statement",
+        entity_id=wallet.id,
+        properties={"outcome": "success"},
+    )
+    db.commit()
     return StreamingResponse(
         iter([pdf_content]),
         media_type="application/pdf",

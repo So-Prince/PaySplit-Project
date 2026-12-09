@@ -79,8 +79,8 @@ __all__ = [
     "LedgerNormalBalance",
     "LedgerAccountStatus",
     "JournalTransaction",
-    "JournalTransactionType",
     "JournalTransactionStatus",
+    "JournalTransactionType",
     "LedgerEntry",
     "LedgerEntryDirection",
     "SplitExecution",
@@ -108,7 +108,6 @@ __all__ += [
     "PaymentSettlementStatus",
     "PaymentCategory",
 ]
-
 
 from app.models.notification import Notification
 __all__ += ["Notification"]
@@ -147,3 +146,6 @@ __all__ += [
     "ProviderFundingReconciliationStatus",
     "ProviderFundingStatementLineStatus",
 ]
+
+from app.models.product_event import ProductEvent
+__all__ += ["ProductEvent"]

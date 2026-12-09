@@ -43,6 +43,7 @@ from app.services.salary_accounts import (
 from app.services.financial_visibility import (
     get_salary_account_financial_summary,
 )
+from app.services.product_analytics import record_product_event
 from app.services.salary_provisioning import (
     create_salary_provisioning_request,
     get_provisioning_request,
@@ -381,6 +382,15 @@ def download_salary_account_statement(
         f"paysplit-salary-statement-{start_date.isoformat()}-"
         f"{end_date.isoformat()}.pdf"
     )
+    record_product_event(
+        db,
+        event_name="statement_delivery_attempt",
+        user_id=current_user.id,
+        entity_type="salary_account_statement",
+        entity_id=salary_account.id,
+        properties={"outcome": "success"},
+    )
+    db.commit()
     return StreamingResponse(
         iter([pdf_content]),
         media_type="application/pdf",

@@ -226,3 +226,39 @@ Delivery is at-least-once: a worker crash after SMTP accepts a message but
 before the outbox completion commit can cause a duplicate email. The worker
 uses a stable Message-ID to aid downstream deduplication. Configure SMTP
 credentials through the deployment secret manager; never place them in Git.
+
+
+## PRD success-metric reporting
+
+Product lifecycle events are captured server-side in the same database
+transaction as the underlying action. The event store excludes raw identity
+numbers, account numbers, email addresses, authentication tokens and provider
+payloads.
+
+Apply the migration and generate a reporting-period baseline:
+
+```bash
+alembic upgrade head
+python -m app.analytics.report \
+  --start-date 2026-12-01 \
+  --end-date 2026-12-31 \
+  --retention-day 30
+```
+
+The report follows PRD v1.2 metric definitions and reports observed
+numerators/denominators without inventing launch targets. Metrics that lack
+authoritative source data are explicitly marked as partial or unavailable.
+See `docs/PRD_SUCCESS_METRICS.md` for event sources, formulas and limitations.
+
+## Read-only Paystack payout preflight
+
+Before any payout sandbox exercise, verify provider connectivity without
+moving funds:
+
+```bash
+python -m app.workers.payout_preflight
+```
+
+This checks the Paystack bank directory and NGN balance endpoint only. It does
+not initiate a transfer or prove settlement, fees, funding or reconciliation.
+Existing live-dispatch gates remain unchanged.
