@@ -1,0 +1,289 @@
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from app.models.destinations import Wallet, WalletCategory
+from app.models.journal import (
+    JournalTransaction,
+    JournalTransactionStatus,
+    JournalTransactionType,
+    LedgerEntry,
+    LedgerEntryDirection,
+)
+from app.models.ledger import (
+    LedgerAccount,
+    LedgerAccountScope,
+    LedgerAccountType,
+    LedgerNormalBalance,
+)
+from app.models.user import User
+from tests.conftest import TestingSessionLocal
+from tests.test_wallets import create_verified_user
+
+
+def _create_wallet_and_ledger(client, caplog, email):
+    headers = create_verified_user(client, caplog, email)
+    response = client.post(
+        "/api/v1/wallets",
+        headers=headers,
+        json={"name": "History Wallet", "category": "savings"},
+    )
+    assert response.status_code == 201
+
+    db = TestingSessionLocal()
+    user = db.query(User).filter(User.email == email).one()
+    wallet = db.get(Wallet, response.json()["id"])
+    unique = uuid4().hex
+    account = LedgerAccount(
+        account_code=f"WALLET-{unique[:20]}",
+        name=wallet.name,
+        scope=LedgerAccountScope.USER,
+        account_type=LedgerAccountType.CUSTOMER_WALLET,
+        normal_balance=LedgerNormalBalance.CREDIT,
+        currency_code="NGN",
+        user_id=user.id,
+        wallet_id=wallet.id,
+    )
+    db.add(account)
+    db.flush()
+
+    platform_account = LedgerAccount(
+        account_code=f"SETTLE-{unique[:20]}",
+        name="Settlement Control",
+        scope=LedgerAccountScope.PLATFORM,
+        account_type=LedgerAccountType.SETTLEMENT_CASH,
+        normal_balance=LedgerNormalBalance.DEBIT,
+        currency_code="NGN",
+        user_id=None,
+    )
+    db.add(platform_account)
+    db.commit()
+    db.refresh(user)
+    db.refresh(wallet)
+    db.refresh(account)
+    db.refresh(platform_account)
+    return db, headers, user, wallet, account, platform_account
+
+
+def _create_transaction(
+    db,
+    user,
+    wallet_account,
+    platform_account,
+    *,
+    status=JournalTransactionStatus.POSTED,
+    transaction_type=JournalTransactionType.WALLET_ALLOCATION,
+    description="Wallet allocation",
+    reference=None,
+    amount_minor=12500,
+):
+    unique = uuid4().hex
+    transaction = JournalTransaction(
+        transaction_reference=reference or f"TX-{unique}",
+        transaction_type=transaction_type,
+        status=status,
+        currency_code="NGN",
+        description=description,
+        idempotency_scope=f"history-{unique}",
+        idempotency_key=unique,
+        user_id=user.id,
+        posted_at=(
+            datetime.now(timezone.utc)
+            if status == JournalTransactionStatus.POSTED
+            else None
+        ),
+    )
+    db.add(transaction)
+    db.flush()
+    db.add_all([
+        LedgerEntry(
+            journal_transaction_id=transaction.id,
+            ledger_account_id=wallet_account.id,
+            line_number=1,
+            direction=LedgerEntryDirection.DEBIT,
+            amount_minor=amount_minor,
+            currency_code="NGN",
+        ),
+        LedgerEntry(
+            journal_transaction_id=transaction.id,
+            ledger_account_id=platform_account.id,
+            line_number=2,
+            direction=LedgerEntryDirection.CREDIT,
+            amount_minor=amount_minor,
+            currency_code="NGN",
+        ),
+    ])
+    db.commit()
+    db.refresh(transaction)
+    return transaction
+
+
+def test_transaction_history_filters_status_type_search_and_pagination(
+    client, caplog
+):
+    db, headers, user, wallet, wallet_account, platform_account = (
+        _create_wallet_and_ledger(
+            client, caplog, "transaction-history@example.com"
+        )
+    )
+    try:
+        posted = _create_transaction(
+            db, user, wallet_account, platform_account,
+            status=JournalTransactionStatus.POSTED,
+            description="Monthly savings allocation",
+            reference="PS-HISTORY-POSTED",
+        )
+        _create_transaction(
+            db, user, wallet_account, platform_account,
+            status=JournalTransactionStatus.PENDING,
+            description="Pending savings allocation",
+            reference="PS-HISTORY-PENDING",
+        )
+        _create_transaction(
+            db, user, wallet_account, platform_account,
+            status=JournalTransactionStatus.FAILED,
+            description="Failed savings allocation",
+            reference="PS-HISTORY-FAILED",
+        )
+
+        response = client.get(
+            "/api/v1/transactions",
+            headers=headers,
+            params={
+                "status": "posted",
+                "type": "wallet_allocation",
+                "search": "Monthly",
+                "limit": 1,
+                "offset": 0,
+            },
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data) == 1
+        assert data[0]["id"] == posted.id
+        assert data[0]["amount_minor"] == 12500
+        assert data[0]["status"] == "posted"
+    finally:
+        db.close()
+
+
+def test_transaction_detail_exposes_only_user_ledger_entries(client, caplog):
+    db, headers, user, wallet, wallet_account, platform_account = (
+        _create_wallet_and_ledger(
+            client, caplog, "transaction-detail@example.com"
+        )
+    )
+    try:
+        transaction = _create_transaction(
+            db, user, wallet_account, platform_account
+        )
+        response = client.get(
+            f"/api/v1/transactions/{transaction.id}",
+            headers=headers,
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["id"] == transaction.id
+        assert len(data["entries"]) == 1
+        assert data["entries"][0]["account_type"] == "customer_wallet"
+        assert data["entries"][0]["amount_minor"] == 12500
+    finally:
+        db.close()
+
+
+def test_user_cannot_retrieve_another_users_transaction(client, caplog):
+    db, headers, user, wallet, wallet_account, platform_account = (
+        _create_wallet_and_ledger(
+            client, caplog, "transaction-owner@example.com"
+        )
+    )
+    try:
+        other = User(
+            email=f"{uuid4().hex}@example.com",
+            password_hash="test-password-hash",
+            first_name="Other",
+            last_name="User",
+            country_code="NG",
+            is_email_verified=True,
+        )
+        db.add(other)
+        db.flush()
+        transaction = JournalTransaction(
+            transaction_reference=f"OTHER-{uuid4().hex}",
+            transaction_type=JournalTransactionType.SALARY_RECEIPT,
+            status=JournalTransactionStatus.POSTED,
+            currency_code="NGN",
+            idempotency_scope=f"other-{uuid4().hex}",
+            idempotency_key=uuid4().hex,
+            user_id=other.id,
+            posted_at=datetime.now(timezone.utc),
+        )
+        db.add(transaction)
+        db.commit()
+
+        response = client.get(
+            f"/api/v1/transactions/{transaction.id}",
+            headers=headers,
+        )
+        assert response.status_code == 404
+    finally:
+        db.close()
+
+
+def test_wallet_transaction_history_is_scoped_to_owned_wallet(client, caplog):
+    db, headers, user, wallet, wallet_account, platform_account = (
+        _create_wallet_and_ledger(
+            client, caplog, "wallet-transaction-history@example.com"
+        )
+    )
+    try:
+        transaction = _create_transaction(
+            db, user, wallet_account, platform_account,
+            description="Wallet-only history item",
+        )
+        response = client.get(
+            f"/api/v1/wallets/{wallet.id}/transactions",
+            headers=headers,
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data) == 1
+        assert data[0]["id"] == transaction.id
+    finally:
+        db.close()
+
+
+def test_user_cannot_view_another_users_wallet_transaction_history(
+    client, caplog
+):
+    db, headers, user, wallet, wallet_account, platform_account = (
+        _create_wallet_and_ledger(
+            client, caplog, "wallet-history-owner@example.com"
+        )
+    )
+    try:
+        other_user = User(
+            email=f"{uuid4().hex}@example.com",
+            password_hash="test-password-hash",
+            first_name="Other",
+            last_name="Owner",
+            country_code="NG",
+            is_email_verified=True,
+        )
+        db.add(other_user)
+        db.flush()
+        other_wallet = Wallet(
+            user_id=other_user.id,
+            name="Private Wallet",
+            category=WalletCategory.SAVINGS,
+            currency_code="NGN",
+        )
+        db.add(other_wallet)
+        db.flush()
+
+        response = client.get(
+            f"/api/v1/wallets/{other_wallet.id}/transactions",
+            headers=headers,
+        )
+        assert response.status_code == 404
+    finally:
+        db.close()
