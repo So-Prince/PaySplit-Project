@@ -10,6 +10,7 @@ from app.models.journal import (
     JournalTransactionStatus,
     JournalTransactionType,
     LedgerEntry,
+    LedgerEntryDirection,
 )
 from app.models.ledger import LedgerAccount, LedgerAccountScope
 from app.models.user import User
@@ -33,7 +34,7 @@ def _transaction_amount(db: Session, transaction_id: int) -> int:
     amount = db.scalar(
         select(func.coalesce(func.sum(LedgerEntry.amount_minor), 0)).where(
             LedgerEntry.journal_transaction_id == transaction_id,
-            LedgerEntry.direction == "debit",
+            LedgerEntry.direction == LedgerEntryDirection.DEBIT,
         )
     )
     return int(amount or 0)
