@@ -23,7 +23,11 @@ logger = logging.getLogger("paysplit.workers.emails")
 def validate_email_worker_configuration(config=settings) -> None:
     if not config.smtp_host or not config.smtp_from_email:
         raise RuntimeError("Email worker requires SMTP_HOST and SMTP_FROM_EMAIL.")
-    if bool(config.smtp_username) != bool(config.smtp_password):
+    smtp_username_configured = bool((config.smtp_username or "").strip())
+    smtp_password_configured = bool(
+        config.smtp_password and config.smtp_password.get_secret_value()
+    )
+    if smtp_username_configured != smtp_password_configured:
         raise RuntimeError("SMTP_USERNAME and SMTP_PASSWORD must be configured together.")
     if getattr(config, "app_env", "development").lower() in {"production", "prod"} and not config.smtp_use_starttls:
         raise RuntimeError("Production email delivery requires SMTP STARTTLS.")
@@ -110,12 +114,14 @@ def run_email_worker_once(*, config=settings, session_factory=SessionLocal, limi
         except Exception as exc:
             state_db = session_factory()
             try:
-                retry_outbox_event(
+                failed_event = retry_outbox_event(
                     state_db,
                     event_id=event_id,
                     error=f"Email delivery failed: {type(exc).__name__}",
                     retryable=True,
                 )
+                if failed_event.status.value == "failed":
+                    failed_event.payload = {"delivery": "failed"}
                 state_db.commit()
             except Exception:
                 state_db.rollback()
@@ -128,7 +134,9 @@ def run_email_worker_once(*, config=settings, session_factory=SessionLocal, limi
 
         state_db = session_factory()
         try:
-            complete_outbox_event(state_db, event_id=event_id)
+            completed_event = complete_outbox_event(state_db, event_id=event_id)
+            # Remove encrypted one-time tokens immediately after successful delivery.
+            completed_event.payload = {"delivery": "sent"}
             state_db.commit()
         except Exception:
             state_db.rollback()
