@@ -62,7 +62,7 @@ class ProviderFundingTransfer(Base):
     amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
     currency_code: Mapped[str] = mapped_column(String(3), nullable=False)
     journal_transaction_id: Mapped[int] = mapped_column(
-        ForeignKey("journal_transactions.id", ondelete="RESTRICT"),
+        ForeignKey("journal_transactions.id", name="fk_provider_funding_journal", ondelete="RESTRICT"),
         nullable=False,
     )
     confirmed_at: Mapped[datetime] = mapped_column(
