@@ -37,3 +37,9 @@ class TransactionListItem(BaseModel):
 class TransactionDetail(TransactionListItem):
     model_config = ConfigDict(from_attributes=True)
     entries: list[dict]
+
+
+
+class TransactionReceipt(TransactionDetail):
+    receipt_issued_at: datetime
+    split_execution: dict | None = None
