@@ -527,12 +527,17 @@ def execute_split_for_salary_receipt(
 
     already_allocated_rule_ids = set()
     if previous_executions:
+        # A rule is considered processed once an allocation outcome has
+        # been recorded, not only when funds were successfully allocated.
+        # This prevents manual Run Now from retrying rules that were already
+        # skipped automatically (for example, insufficient funds or an
+        # unavailable destination) and preserves the one-outcome-per-rule
+        # history for a salary receipt.
         prior_allocations = db.scalars(
             select(SplitAllocation).where(
                 SplitAllocation.split_execution_id.in_(
                     [item.id for item in previous_executions]
-                ),
-                SplitAllocation.status == SplitAllocationStatus.ALLOCATED,
+                )
             )
         ).all()
 
