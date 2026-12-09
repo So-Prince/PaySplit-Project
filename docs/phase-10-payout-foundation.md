@@ -58,3 +58,19 @@ Only transfer outcome events (transfer.success, transfer.failed, transfer.revers
 The current branch can provision a Paystack recipient on an explicit beneficiary endpoint, but it does not yet dispatch payout outbox events, initiate transfers, reconcile uncertain transfer outcomes, post payout settlement/refund journals, or expose completed beneficiary transfer history. These remain subsequent implementation steps and must be tested before any live transfer is enabled.
 
 A Paystack transfer draws from the Paystack integration's available balance. It does not directly debit an individual user's salary virtual account. The business must establish and reconcile the movement of collected salary funds into the Paystack payout balance before external payouts can be activated.
+
+
+## Provider reversal audit reference
+
+Payout records persist the provider reversal reference separately from the
+original transfer reference and provider transfer code. A reversal is
+idempotent only for the same provider reversal reference; a second, different
+reference for an already reversed payout is rejected. The database enforces
+uniqueness for non-null reversal references within a provider.
+
+The accounting operation still requires an authoritative provider reversal
+event/status before it is called. This field does not itself verify a webhook
+or prove that the provider has returned funds. Provider event consumption,
+outbox dispatch/recovery, and provider-to-ledger funding reconciliation remain
+separate work items. Live payout dispatch remains disabled until the funding
+and settlement path is confirmed.
