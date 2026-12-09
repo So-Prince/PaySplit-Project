@@ -193,3 +193,36 @@ Important operational controls:
 - An ambiguous transfer outcome remains subject to reconciliation; the worker does not blindly repeat a transfer POST.
 - The worker does not schedule salary receipts or infer salary dates. Automatic split execution remains triggered by a confirmed salary receipt, as required by the PRD.
 - Run the worker as a separately supervised backend process, not inside the FastAPI request lifecycle.
+
+
+## Transactional authentication email worker
+
+Registration verification and password-reset requests are written to the
+transactional outbox in the same database transaction as their auth-token
+records. Raw one-time tokens are encrypted at rest in the outbox; the auth
+token table continues to store only token hashes.
+
+Configure SMTP without committing credentials:
+
+```env
+SMTP_HOST=
+SMTP_PORT=587
+SMTP_USERNAME=
+SMTP_PASSWORD=
+SMTP_FROM_EMAIL=
+SMTP_USE_STARTTLS=true
+SMTP_TIMEOUT_SECONDS=10
+FRONTEND_BASE_URL=https://your-application-domain
+```
+
+Run one bounded delivery cycle or a continuously supervised worker:
+
+```bash
+python -m app.workers.emails --once
+python -m app.workers.emails --poll-interval 5 --batch-size 20
+```
+
+Delivery is at-least-once: a worker crash after SMTP accepts a message but
+before the outbox completion commit can cause a duplicate email. The worker
+uses a stable Message-ID to aid downstream deduplication. Configure SMTP
+credentials through the deployment secret manager; never place them in Git.
