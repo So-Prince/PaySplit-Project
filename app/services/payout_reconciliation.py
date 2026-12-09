@@ -69,6 +69,14 @@ def apply_verified_transfer(
             f"Provider returned an unsupported transfer status: {provider_status or 'empty'}."
         )
 
+    # Reversals require a separate, authoritative reversal reference and
+    # funding evidence. Do not mutate attempt or payout state on this path.
+    if provider_status == "reversed":
+        raise PayoutReconciliationError(
+            "Provider reports a reversal; authoritative reversal evidence and "
+            "the provider funding reconciliation must be reviewed before posting."
+        )
+
     _reconcile_latest_attempt(
         db,
         payout=payout,
@@ -112,13 +120,6 @@ def apply_verified_transfer(
         except PayoutAccountingError as exc:
             raise PayoutReconciliationError(str(exc)) from exc
 
-    # Paystack's transfer.reversed event is a distinct post-settlement
-    # accounting event. The ordinary transfer reference is not a reversal
-    # reference. Do not fabricate one or automatically reverse the ledger.
-    raise PayoutReconciliationError(
-        "Provider reports a reversal; authoritative reversal evidence and "
-        "the provider funding reconciliation must be reviewed before posting."
-    )
 
 
 def _reconcile_latest_attempt(
