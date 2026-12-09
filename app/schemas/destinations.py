@@ -1,6 +1,5 @@
 from datetime import datetime
 from decimal import Decimal
-import re
 
 from pydantic import (
     BaseModel,
@@ -17,19 +16,10 @@ from app.models.destinations import (
 
 class WalletCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
     name: str = Field(min_length=1, max_length=100)
     category: WalletCategory
-    target_amount: Decimal | None = Field(
-        default=None,
-        gt=0,
-        max_digits=18,
-        decimal_places=2,
-    )
-    description: str | None = Field(
-        default=None,
-        max_length=500,
-    )
+    target_amount: Decimal | None = Field(default=None, gt=0, max_digits=18, decimal_places=2)
+    description: str | None = Field(default=None, max_length=500)
 
     @field_validator("name")
     @classmethod
@@ -44,21 +34,14 @@ class WalletCreateRequest(BaseModel):
     def normalize_description(cls, value: str | None):
         if value is None:
             return None
-        value = value.strip()
-        return value or None
+        return value.strip() or None
 
 
 class WalletUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
     name: str | None = Field(default=None, min_length=1, max_length=100)
     category: WalletCategory | None = None
-    target_amount: Decimal | None = Field(
-        default=None,
-        gt=0,
-        max_digits=18,
-        decimal_places=2,
-    )
+    target_amount: Decimal | None = Field(default=None, gt=0, max_digits=18, decimal_places=2)
     description: str | None = Field(default=None, max_length=500)
 
     @field_validator("name")
@@ -76,13 +59,11 @@ class WalletUpdateRequest(BaseModel):
     def normalize_description(cls, value: str | None):
         if value is None:
             return None
-        value = value.strip()
-        return value or None
+        return value.strip() or None
 
 
 class WalletResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-
     id: int
     name: str
     category: WalletCategory
@@ -91,33 +72,20 @@ class WalletResponse(BaseModel):
     currency_code: str
     created_at: datetime
     updated_at: datetime
-
-    # Balances are deliberately unavailable until the ledger is integrated.
-    balance: Decimal | None = None
-    balance_status: str = "ledger_not_integrated"
-    target_progress: Decimal | None = None
-    split_rule_status: str = "not_integrated"
+    balance: Decimal
+    balance_status: str
+    target_progress: Decimal | None
+    split_rule_status: str
 
 
 class BeneficiaryCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
     name: str = Field(min_length=1, max_length=150)
     category: BeneficiaryCategory
     bank_name: str = Field(min_length=1, max_length=150)
-    account_number: str = Field(
-        min_length=10,
-        max_length=10,
-        pattern=r"^[0-9]{10}$",
-    )
-    account_name: str | None = Field(
-        default=None,
-        max_length=150,
-    )
-    narration: str | None = Field(
-        default=None,
-        max_length=140,
-    )
+    account_number: str = Field(min_length=10, max_length=10, pattern=r"^[0-9]{10}$")
+    account_name: str | None = Field(default=None, max_length=150)
+    narration: str | None = Field(default=None, max_length=140)
 
     @field_validator("name", "bank_name")
     @classmethod
@@ -132,22 +100,15 @@ class BeneficiaryCreateRequest(BaseModel):
     def normalize_optional_text(cls, value: str | None):
         if value is None:
             return None
-        value = value.strip()
-        return value or None
+        return value.strip() or None
 
 
 class BeneficiaryUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
     name: str | None = Field(default=None, min_length=1, max_length=150)
     category: BeneficiaryCategory | None = None
     bank_name: str | None = Field(default=None, min_length=1, max_length=150)
-    account_number: str | None = Field(
-        default=None,
-        min_length=10,
-        max_length=10,
-        pattern=r"^[0-9]{10}$",
-    )
+    account_number: str | None = Field(default=None, min_length=10, max_length=10, pattern=r"^[0-9]{10}$")
     account_name: str | None = Field(default=None, max_length=150)
     narration: str | None = Field(default=None, max_length=140)
 
@@ -166,13 +127,11 @@ class BeneficiaryUpdateRequest(BaseModel):
     def normalize_optional_text(cls, value: str | None):
         if value is None:
             return None
-        value = value.strip()
-        return value or None
+        return value.strip() or None
 
 
 class BeneficiaryResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-
     id: int
     name: str
     category: BeneficiaryCategory
@@ -184,7 +143,5 @@ class BeneficiaryResponse(BaseModel):
     account_validation_status: str
     created_at: datetime
     updated_at: datetime
-
-    # These features depend on future integrations.
     split_rule_status: str = "not_integrated"
     transfer_history_status: str = "not_integrated"
