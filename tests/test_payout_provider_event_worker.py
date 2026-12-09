@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 from app.models.payout import (
     OutboxEvent,
@@ -8,7 +9,10 @@ from app.models.payout import (
     PayoutTransferStatus,
 )
 from app.services.payout_providers import ProviderTransfer, PayoutProviderError
-from app.services.payout_provider_event_worker import process_provider_event_outbox_item
+from app.services.payout_provider_event_worker import (
+    process_provider_event_outbox_item,
+    run_payout_provider_event_batch,
+)
 from tests.conftest import TestingSessionLocal
 from tests.test_payout_accounting import _reserve
 
@@ -147,5 +151,108 @@ def test_provider_event_verification_error_is_safely_retried(client):
         assert event.processing_status == "received"
         assert outbox.status == OutboxEventStatus.PENDING
         assert outbox.locked_at is None
+    finally:
+        db.close()
+
+
+
+def _pending_provider_event(db, payout, *, event_id):
+    provider_event = PayoutProviderEvent(
+        provider="paystack",
+        provider_event_id=event_id,
+        event_type="transfer.success",
+        transfer_reference=payout.transfer_reference,
+        payload_sha256="b" * 64,
+        processing_status="received",
+    )
+    outbox = OutboxEvent(
+        event_type="payout.provider_event_received",
+        aggregate_type="payout_transfer",
+        aggregate_id=payout.transfer_reference,
+        deduplication_key=f"test:batch:{event_id}",
+        payload={"event_id": event_id, "event_type": "transfer.success"},
+        status=OutboxEventStatus.PENDING,
+        attempts=0,
+        locked_at=None,
+    )
+    db.add_all([provider_event, outbox])
+    db.commit()
+    return outbox
+
+
+def test_provider_event_batch_claims_and_processes_events(client):
+    db = TestingSessionLocal()
+    try:
+        payout_id, _, _ = _reserve(db)
+        payout = db.get(PayoutTransfer, payout_id)
+        _pending_provider_event(db, payout, event_id="evt-batch-success")
+        provider = _VerifiedProvider(
+            transfer=ProviderTransfer(
+                reference=payout.transfer_reference,
+                provider_code="TRF_batch_success",
+                status="success",
+                amount_minor=payout.amount_minor,
+                currency_code=payout.currency_code,
+            )
+        )
+        config = SimpleNamespace(
+            payout_provider="paystack",
+            paystack_secret_key=object(),
+        )
+
+        result = run_payout_provider_event_batch(
+            db, provider=provider, config=config
+        )
+
+        db.refresh(payout)
+        assert result == {
+            "claimed": 1,
+            "processed": 1,
+            "needs_review": 0,
+            "retry_scheduled": 0,
+            "failed": 0,
+        }
+        assert payout.status == PayoutTransferStatus.SUCCESSFUL
+        assert provider.references == [payout.transfer_reference]
+    finally:
+        db.close()
+
+
+def test_provider_event_batch_fails_malformed_message_without_retry_loop(client):
+    db = TestingSessionLocal()
+    try:
+        outbox = OutboxEvent(
+            event_type="payout.provider_event_received",
+            aggregate_type="payout_transfer",
+            aggregate_id="unknown",
+            deduplication_key="test:batch:malformed",
+            payload={},
+            status=OutboxEventStatus.PENDING,
+            attempts=0,
+            available_at=datetime.now(timezone.utc),
+        )
+        db.add(outbox)
+        db.commit()
+        provider = _VerifiedProvider()
+        config = SimpleNamespace(
+            payout_provider="paystack",
+            paystack_secret_key=object(),
+        )
+
+        result = run_payout_provider_event_batch(
+            db, provider=provider, config=config
+        )
+
+        db.refresh(outbox)
+        assert result == {
+            "claimed": 1,
+            "processed": 0,
+            "needs_review": 0,
+            "retry_scheduled": 0,
+            "failed": 1,
+        }
+        assert outbox.status == OutboxEventStatus.FAILED
+        assert outbox.locked_at is None
+        assert provider.references == []
     finally:
         db.close()
