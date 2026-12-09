@@ -44,6 +44,7 @@ def test_registration_verification_and_login(client, caplog):
     assert registration_response.status_code == 201
 
     token = extract_token_from_logs(caplog.text, "verification")
+    assert token not in caplog.text
 
     db = TestingSessionLocal()
     try:
