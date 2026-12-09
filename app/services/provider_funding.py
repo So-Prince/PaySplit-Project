@@ -19,6 +19,7 @@ from app.models.ledger import (
     LedgerNormalBalance,
 )
 from app.models.provider_funding import ProviderFundingTransfer
+from app.services.ledger_balances import get_ledger_account_balance
 from app.services.ledger_posting import post_journal_transaction
 
 
@@ -171,6 +172,12 @@ def record_verified_provider_funding(
     destination_clearing = _provider_clearing_account(
         db, provider=destination, currency_code=currency
     )
+
+    source_balance = get_ledger_account_balance(db, source_clearing.id)
+    if source_balance.balance_minor < amount_minor:
+        raise ProviderFundingError(
+            "Confirmed funding amount exceeds the source provider clearing balance."
+        )
 
     digest = hashlib.sha256(
         f"{source}:{destination}:{source_ref}".encode("utf-8")
