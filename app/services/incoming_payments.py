@@ -1,4 +1,5 @@
 import hashlib
+from decimal import Decimal
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
@@ -309,7 +310,7 @@ def _process_verified_event(
         execution_type=SplitExecutionType.AUTOMATIC,
     )
 
-    amount = event.amount_minor / 100
+    amount = Decimal(event.amount_minor) / Decimal(100)
     create_notification(
         db,
         user_id=salary_account.user_id,
