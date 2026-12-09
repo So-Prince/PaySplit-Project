@@ -122,3 +122,32 @@ Install the PDF rendering dependency with the rest of the backend requirements:
 ```bash
 pip install -r requirements.txt
 ```
+
+
+### In-app notifications
+
+PaySplit stores financial activity notifications in the database and exposes
+a user-scoped inbox. Notifications are written in the same database
+transaction as the financial event that creates them, so a rolled-back salary
+receipt or split execution cannot leave behind a success notification.
+
+Current notification events:
+
+- `salary_received`: a qualifying, settled salary payment was posted to the
+  user's Salary Account.
+- `split_execution_completed`: an automatic or manual split execution
+  completed, including its status, allocated amount, and remaining amount.
+
+Inbox endpoints:
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/notifications` | List notifications; supports `unread_only`, `limit`, and `offset` |
+| GET | `/api/v1/notifications/unread-count` | Return unread notification count |
+| PATCH | `/api/v1/notifications/{notification_id}/read` | Mark one notification as read |
+| POST | `/api/v1/notifications/read-all` | Mark all current user's notifications as read |
+
+Notifications are private to the authenticated user. Event deduplication keys
+prevent duplicate notification records. This release implements the in-app
+inbox; email, SMS, and push delivery require separately configured providers
+and are not represented as delivered by this feature.
