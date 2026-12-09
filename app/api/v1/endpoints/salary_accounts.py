@@ -6,10 +6,10 @@ from fastapi import (
     Depends,
     Header,
     HTTPException,
+    Query,
     status,
 )
 from sqlalchemy.orm import Session
-from fastapi import Query
 from fastapi.responses import StreamingResponse
 
 from app.core.database import get_db
@@ -23,6 +23,7 @@ from app.models.journal import (
     LedgerEntryDirection,
 )
 from app.models.ledger import LedgerAccount, LedgerAccountType
+from app.models.salary_account import SalaryAccount
 from app.services.statements import create_account_statement_pdf
 from app.schemas.salary_account import (
     SalaryAccountResponse,
@@ -337,11 +338,20 @@ def get_provisioning_request_status(
 def download_salary_account_statement(
     start_date: date = Query(...),
     end_date: date = Query(...),
+    salary_account_id: int | None = Query(default=None, ge=1),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Download a PDF statement for the authenticated user's salary account."""
-    salary_account = get_current_salary_account(db, current_user.id)
+    """Download a PDF statement for one of the authenticated user's salary accounts."""
+    if salary_account_id is None:
+        salary_account = get_current_salary_account(db, current_user.id)
+    else:
+        salary_account = db.scalar(
+            select(SalaryAccount).where(
+                SalaryAccount.id == salary_account_id,
+                SalaryAccount.user_id == current_user.id,
+            )
+        )
     if salary_account is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -374,5 +384,9 @@ def download_salary_account_statement(
     return StreamingResponse(
         iter([pdf_content]),
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
