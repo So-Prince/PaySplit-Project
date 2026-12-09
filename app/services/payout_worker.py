@@ -48,3 +48,33 @@ def claim_payout_dispatch_batch(
         max_attempts=max_attempts,
         event_types=(DISPATCH_EVENT_TYPE,),
     )
+
+
+PROVIDER_EVENT_TYPE = "payout.provider_event_received"
+
+
+def claim_payout_provider_event_batch(
+    db: Session,
+    *,
+    limit: int = 20,
+    stale_after_seconds: int = 300,
+    max_attempts: int = 8,
+    config=settings,
+) -> list[int]:
+    """
+    Claim provider webhook events for read-only verification/reconciliation.
+
+    Unlike transfer dispatch, reconciliation does not require the live
+    dispatch/funding flags. It requires only the Paystack adapter to be
+    configured so an already-received event can be verified safely.
+    """
+    if config.payout_provider != "paystack" or config.paystack_secret_key is None:
+        return []
+
+    return claim_outbox_events(
+        db,
+        limit=limit,
+        stale_after_seconds=stale_after_seconds,
+        max_attempts=max_attempts,
+        event_types=(PROVIDER_EVENT_TYPE,),
+    )
