@@ -7,6 +7,8 @@ from app.services.payout_outbox import (
     complete_outbox_event,
     retry_outbox_event,
 )
+from app.services.payout_worker import claim_payout_dispatch_batch
+from types import SimpleNamespace
 from tests.conftest import TestingSessionLocal
 
 
@@ -166,5 +168,94 @@ def test_completion_rejects_pending_event(client):
             assert False, "Expected OutboxError"
         except OutboxError:
             db.rollback()
+    finally:
+        db.close()
+
+
+
+def test_claim_can_filter_to_specific_event_types(client):
+    db = TestingSessionLocal()
+    try:
+        dispatch = _event(db)
+        other = OutboxEvent(
+            event_type="payout.provider_event_received",
+            aggregate_type="payout_transfer",
+            aggregate_id="456",
+            deduplication_key="test-outbox-provider-event",
+            payload={"provider_event_id": "evt-1"},
+            status=OutboxEventStatus.PENDING,
+            available_at=datetime.now(timezone.utc) - timedelta(seconds=1),
+        )
+        db.add(other)
+        db.commit()
+
+        claimed = claim_outbox_events(
+            db,
+            event_types=("payout.dispatch_requested",),
+        )
+        db.commit()
+
+        db.refresh(dispatch)
+        db.refresh(other)
+        assert claimed == [dispatch.id]
+        assert dispatch.status == OutboxEventStatus.PROCESSING
+        assert other.status == OutboxEventStatus.PENDING
+    finally:
+        db.close()
+
+
+def test_dispatch_batch_remains_unclaimed_when_live_gates_are_disabled(client):
+    db = TestingSessionLocal()
+    try:
+        event = _event(db)
+        db.commit()
+
+        disabled_config = SimpleNamespace(
+            payout_provider="disabled",
+            payout_live_enabled=False,
+            payout_funding_confirmed=False,
+            paystack_secret_key=None,
+            paystack_webhook_secret=None,
+        )
+        assert claim_payout_dispatch_batch(db, config=disabled_config) == []
+
+        db.refresh(event)
+        assert event.status == OutboxEventStatus.PENDING
+        assert event.attempts == 0
+    finally:
+        db.close()
+
+
+def test_dispatch_batch_claims_only_dispatch_events_when_gates_are_enabled(client):
+    db = TestingSessionLocal()
+    try:
+        dispatch = _event(db)
+        other = OutboxEvent(
+            event_type="payout.provider_event_received",
+            aggregate_type="payout_transfer",
+            aggregate_id="456",
+            deduplication_key="test-outbox-provider-event-enabled",
+            payload={"provider_event_id": "evt-2"},
+            status=OutboxEventStatus.PENDING,
+            available_at=datetime.now(timezone.utc) - timedelta(seconds=1),
+        )
+        db.add(other)
+        db.commit()
+
+        enabled_config = SimpleNamespace(
+            payout_provider="paystack",
+            payout_live_enabled=True,
+            payout_funding_confirmed=True,
+            paystack_secret_key=object(),
+            paystack_webhook_secret=object(),
+        )
+        claimed = claim_payout_dispatch_batch(db, config=enabled_config)
+        db.commit()
+
+        db.refresh(dispatch)
+        db.refresh(other)
+        assert claimed == [dispatch.id]
+        assert dispatch.status == OutboxEventStatus.PROCESSING
+        assert other.status == OutboxEventStatus.PENDING
     finally:
         db.close()
