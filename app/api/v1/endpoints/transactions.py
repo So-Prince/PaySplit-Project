@@ -1,5 +1,6 @@
+from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -25,9 +26,8 @@ router = APIRouter(prefix="/transactions", tags=["Transactions"])
 
 
 def _transaction_amount(db: Session, transaction_id: int) -> int:
-    # Every current customer transaction has balanced ledger lines.
-    # MAX returns the single transaction amount without double-counting
-    # the debit and credit sides of the same journal.
+    # Journal entries are balanced; MAX returns the transaction amount
+    # once rather than summing both sides and double-counting it.
     amount = db.scalar(
         select(func.max(LedgerEntry.amount_minor)).where(
             LedgerEntry.journal_transaction_id == transaction_id
@@ -56,6 +56,9 @@ def _list_item(db: Session, transaction: JournalTransaction) -> dict:
 def list_transactions(
     transaction_type: TransactionTypeFilter | None = Query(default=None),
     transaction_status: TransactionStatusFilter | None = Query(default=None, alias="status"),
+    search: str | None = Query(default=None, min_length=1, max_length=100),
+    from_date: datetime | None = Query(default=None),
+    to_date: datetime | None = Query(default=None),
     limit: int = Query(default=30, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     current_user: User = Depends(
@@ -63,22 +66,33 @@ def list_transactions(
     ),
     db: Session = Depends(get_db),
 ):
+    if from_date is not None and to_date is not None and from_date > to_date:
+        raise HTTPException(status_code=422, detail="from_date must not be later than to_date.")
+
     statement = select(JournalTransaction).where(
         JournalTransaction.user_id == current_user.id
     )
 
     if transaction_type is not None:
         statement = statement.where(
-            JournalTransaction.transaction_type == JournalTransactionType(
-                transaction_type.value
-            )
+            JournalTransaction.transaction_type == JournalTransactionType(transaction_type.value)
         )
     if transaction_status is not None:
         statement = statement.where(
-            JournalTransaction.status == JournalTransactionStatus(
-                transaction_status.value
+            JournalTransaction.status == JournalTransactionStatus(transaction_status.value)
+        )
+    if search:
+        term = f"%{search.strip()}%"
+        statement = statement.where(
+            or_(
+                JournalTransaction.transaction_reference.ilike(term),
+                JournalTransaction.description.ilike(term),
             )
         )
+    if from_date is not None:
+        statement = statement.where(JournalTransaction.created_at >= from_date)
+    if to_date is not None:
+        statement = statement.where(JournalTransaction.created_at <= to_date)
 
     transactions = db.scalars(
         statement.order_by(
@@ -86,7 +100,6 @@ def list_transactions(
             JournalTransaction.id.desc(),
         ).limit(limit).offset(offset)
     ).all()
-
     return [_list_item(db, item) for item in transactions]
 
 
@@ -107,8 +120,8 @@ def get_transaction(
     if transaction is None:
         raise HTTPException(status_code=404, detail="Transaction not found.")
 
-    # Expose only the authenticated user's ledger lines. Platform
-    # balancing accounts and their internal identifiers stay private.
+    # Return only the user's own ledger lines. Platform balancing
+    # accounts and their internal identifiers are never exposed.
     entries = db.execute(
         select(
             LedgerEntry.line_number,
@@ -117,10 +130,7 @@ def get_transaction(
             LedgerEntry.currency_code,
             LedgerAccount.account_type,
         )
-        .join(
-            LedgerAccount,
-            LedgerAccount.id == LedgerEntry.ledger_account_id,
-        )
+        .join(LedgerAccount, LedgerAccount.id == LedgerEntry.ledger_account_id)
         .where(
             LedgerEntry.journal_transaction_id == transaction.id,
             LedgerAccount.scope == LedgerAccountScope.USER,
