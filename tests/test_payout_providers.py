@@ -256,3 +256,26 @@ def test_paystack_recipient_creation_server_error_is_unknown():
     provider.close()
     assert exc.value.code == "provider_outcome_unknown"
     assert exc.value.retryable is False
+
+
+def test_paystack_recipient_success_response_without_code_is_unknown():
+    provider = PaystackProvider(
+        secret_key="sk_test_example",
+        base_url="https://api.paystack.co",
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(
+                200,
+                json={"status": True, "data": {"name": "Ada Example"}},
+            )
+        ),
+    )
+    with pytest.raises(PayoutProviderError) as exc:
+        provider.create_recipient(
+            name="Ada Example",
+            account_number="0123456789",
+            bank_code="058",
+            currency_code="NGN",
+        )
+    provider.close()
+    assert exc.value.code == "provider_outcome_unknown"
+    assert exc.value.retryable is False
