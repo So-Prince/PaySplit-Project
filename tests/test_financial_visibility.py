@@ -204,3 +204,45 @@ def test_transaction_amount_sums_all_debit_entries(db):
     db.flush()
 
     assert _transaction_amount(db, transaction.id) == 12500
+
+
+
+def test_wallet_target_progress_never_goes_below_zero(db):
+    user, wallet, account = create_wallet_context(db)
+    add_transaction(
+        db,
+        user,
+        account,
+        JournalTransactionStatus.POSTED,
+        100,
+    )
+    # A debit against a credit-normal Wallet produces a negative ledger
+    # balance. Progress is a UI metric and must remain within 0..100.
+    transaction = JournalTransaction(
+        transaction_reference=f"NEG-{uuid4().hex}",
+        transaction_type=JournalTransactionType.WALLET_ALLOCATION,
+        status=JournalTransactionStatus.POSTED,
+        currency_code="NGN",
+        idempotency_scope=f"negative-{uuid4().hex}",
+        idempotency_key=uuid4().hex,
+        user_id=user.id,
+        posted_at=datetime.now(timezone.utc),
+    )
+    db.add(transaction)
+    db.flush()
+    db.add(
+        LedgerEntry(
+            journal_transaction_id=transaction.id,
+            ledger_account_id=account.id,
+            line_number=1,
+            direction=LedgerEntryDirection.DEBIT,
+            amount_minor=500,
+            currency_code="NGN",
+        )
+    )
+    db.flush()
+
+    summary = get_wallet_financial_summary(db, wallet)
+
+    assert summary["balance"] == -4
+    assert summary["target_progress"] == 0
