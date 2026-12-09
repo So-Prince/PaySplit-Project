@@ -245,3 +245,60 @@ def test_same_settled_provider_entry_cannot_be_reconciled_twice(client):
         assert duplicate.status == ProviderFundingStatementLineStatus.DUPLICATE
     finally:
         db.close()
+
+
+def test_statement_content_hash_is_independent_of_line_order(client):
+    db = TestingSessionLocal()
+    try:
+        _create_funding_transfer(db)
+        line_a = _line("source-settlement-001")
+        line_b = _line("unrelated-settlement")
+        first = reconcile_provider_funding_statement(
+            db,
+            provider="simulation",
+            statement_reference="simulation-statement-order",
+            currency_code="NGN",
+            lines=[line_a, line_b],
+        )
+        db.commit()
+        replay = reconcile_provider_funding_statement(
+            db,
+            provider="simulation",
+            statement_reference="simulation-statement-order",
+            currency_code="NGN",
+            lines=[line_b, line_a],
+        )
+        assert replay.id == first.id
+    finally:
+        db.close()
+
+
+def test_previously_matched_settlement_reported_pending_requires_review(client):
+    db = TestingSessionLocal()
+    try:
+        _create_funding_transfer(db)
+        reconcile_provider_funding_statement(
+            db,
+            provider="simulation",
+            statement_reference="simulation-statement-settled",
+            currency_code="NGN",
+            lines=[_line("source-settlement-001")],
+        )
+        pending_statement = reconcile_provider_funding_statement(
+            db,
+            provider="simulation",
+            statement_reference="simulation-statement-regressed",
+            currency_code="NGN",
+            lines=[_line("source-settlement-001", settlement_status="pending")],
+        )
+        db.commit()
+
+        line = db.query(ProviderFundingStatementLine).filter(
+            ProviderFundingStatementLine.statement_id == pending_statement.id
+        ).one()
+        assert pending_statement.status == ProviderFundingReconciliationStatus.NEEDS_REVIEW
+        assert pending_statement.mismatch_count == 1
+        assert line.status == ProviderFundingStatementLineStatus.MISMATCH
+        assert line.discrepancy_code == "previously_settled_entry_reported_pending"
+    finally:
+        db.close()
