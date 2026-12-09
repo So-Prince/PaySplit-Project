@@ -6,13 +6,16 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import require_eligibility
-from app.core.encryption import encrypt_value
+from app.core.encryption import encrypt_value, decrypt_value, mask_account_number
 from app.models.destinations import Beneficiary
 from app.models.user import User
 from app.schemas.destinations import (
     BeneficiaryCreateRequest,
     BeneficiaryResponse,
     BeneficiaryUpdateRequest,
+    BeneficiaryAccountLookupRequest,
+    BeneficiaryAccountLookupResponse,
+    BeneficiaryAccountConfirmationRequest,
 )
 from app.services.destinations import (
     beneficiary_response_data,
@@ -21,6 +24,10 @@ from app.services.destinations import (
 from app.services.eligibility import FinancialOperation
 from app.services.split_rules import (
     ensure_destination_has_no_split_rule,
+)
+from app.services.payout_providers import (
+    get_payout_provider,
+    PayoutProviderError,
 )
 
 router = APIRouter(
@@ -32,6 +39,129 @@ router = APIRouter(
 def utc_now():
     return datetime.now(timezone.utc)
 
+
+
+def _provider_http_error(exc: PayoutProviderError) -> HTTPException:
+    if exc.code in {"provider_not_configured"}:
+        code = status.HTTP_503_SERVICE_UNAVAILABLE
+    elif exc.code == "account_verification_failed":
+        code = status.HTTP_422_UNPROCESSABLE_ENTITY
+    else:
+        code = status.HTTP_502_BAD_GATEWAY
+    return HTTPException(status_code=code, detail=str(exc))
+
+
+def _normalized_account_name(value: str) -> str:
+    return " ".join(value.casefold().split())
+
+
+@router.get("/banks")
+def list_supported_banks(
+    current_user: User = Depends(
+        require_eligibility(FinancialOperation.MANAGE_BENEFICIARIES)
+    ),
+):
+    try:
+        provider = get_payout_provider()
+        try:
+            return provider.list_banks()
+        finally:
+            close = getattr(provider, "close", None)
+            if close:
+                close()
+    except PayoutProviderError as exc:
+        raise _provider_http_error(exc)
+
+
+@router.post(
+    "/resolve-account",
+    response_model=BeneficiaryAccountLookupResponse,
+)
+def resolve_beneficiary_account(
+    request: BeneficiaryAccountLookupRequest,
+    current_user: User = Depends(
+        require_eligibility(FinancialOperation.MANAGE_BENEFICIARIES)
+    ),
+):
+    try:
+        provider = get_payout_provider()
+        try:
+            resolved = provider.resolve_account(
+                account_number=request.account_number,
+                bank_code=request.bank_code,
+            )
+        finally:
+            close = getattr(provider, "close", None)
+            if close:
+                close()
+    except PayoutProviderError as exc:
+        raise _provider_http_error(exc)
+
+    return {
+        "account_name": resolved.account_name,
+        "account_number_masked": mask_account_number(
+            resolved.account_number[-4:]
+        ),
+        "bank_code": resolved.bank_code,
+    }
+
+
+@router.post(
+    "/{beneficiary_id}/verify-account",
+    response_model=BeneficiaryResponse,
+)
+def verify_saved_beneficiary_account(
+    beneficiary_id: int,
+    request: BeneficiaryAccountConfirmationRequest,
+    current_user: User = Depends(
+        require_eligibility(FinancialOperation.MANAGE_BENEFICIARIES)
+    ),
+    db: Session = Depends(get_db),
+):
+    beneficiary = get_owned_beneficiary(
+        db=db,
+        beneficiary_id=beneficiary_id,
+        user_id=current_user.id,
+    )
+    if not beneficiary.bank_code:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A bank routing code is required before account verification.",
+        )
+
+    account_number = decrypt_value(beneficiary.account_number_encrypted)
+    try:
+        provider = get_payout_provider()
+        try:
+            resolved = provider.resolve_account(
+                account_number=account_number,
+                bank_code=beneficiary.bank_code,
+            )
+        finally:
+            close = getattr(provider, "close", None)
+            if close:
+                close()
+    except PayoutProviderError as exc:
+        raise _provider_http_error(exc)
+
+    if _normalized_account_name(request.account_name_confirmation) != _normalized_account_name(
+        resolved.account_name
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="The confirmed account name does not match the verified bank account name.",
+        )
+
+    beneficiary.account_name = resolved.account_name
+    beneficiary.account_name_source = "paystack"
+    beneficiary.account_validation_status = "verified"
+    beneficiary.payout_provider = "paystack"
+    beneficiary.provider_recipient_code = None
+    beneficiary.account_verified_at = utc_now()
+    beneficiary.updated_at = utc_now()
+    db.commit()
+    db.refresh(beneficiary)
+    return beneficiary_response_data(beneficiary)
 
 @router.post(
     "",
@@ -45,21 +175,57 @@ def create_beneficiary(
     ),
     db: Session = Depends(get_db),
 ):
+    verified_account_name = None
+    account_validation_status = "not_integrated"
+    account_name_source = "user_provided" if request.account_name else None
+    payout_provider = None
+
+    if request.bank_code:
+        if not request.account_name:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Resolve the bank account and confirm its account name before saving.",
+            )
+        try:
+            provider = get_payout_provider()
+            try:
+                resolved = provider.resolve_account(
+                    account_number=request.account_number,
+                    bank_code=request.bank_code,
+                )
+            finally:
+                close = getattr(provider, "close", None)
+                if close:
+                    close()
+        except PayoutProviderError as exc:
+            raise _provider_http_error(exc)
+
+        if _normalized_account_name(request.account_name) != _normalized_account_name(
+            resolved.account_name
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="The confirmed account name does not match the verified bank account name.",
+            )
+        verified_account_name = resolved.account_name
+        account_validation_status = "verified"
+        account_name_source = "paystack"
+        payout_provider = "paystack"
+
     beneficiary = Beneficiary(
         user_id=current_user.id,
         name=request.name,
         category=request.category,
         bank_name=request.bank_name,
-        account_number_encrypted=encrypt_value(
-            request.account_number
-        ),
+        bank_code=request.bank_code,
+        account_number_encrypted=encrypt_value(request.account_number),
         account_number_last4=request.account_number[-4:],
-        account_name=request.account_name,
-        account_name_source=(
-            "user_provided" if request.account_name else None
-        ),
+        account_name=verified_account_name or request.account_name,
+        account_name_source=account_name_source,
         narration=request.narration,
-        account_validation_status="not_integrated",
+        account_validation_status=account_validation_status,
+        payout_provider=payout_provider,
+        account_verified_at=utc_now() if verified_account_name else None,
     )
 
     db.add(beneficiary)
@@ -142,6 +308,7 @@ def update_beneficiary(
 
     bank_details_changed = (
         "bank_name" in changes
+        or "bank_code" in changes
         or "account_number" in changes
     )
 
@@ -157,6 +324,9 @@ def update_beneficiary(
         beneficiary.account_name = None
         beneficiary.account_name_source = None
         beneficiary.account_validation_status = "not_integrated"
+        beneficiary.payout_provider = None
+        beneficiary.provider_recipient_code = None
+        beneficiary.account_verified_at = None
 
     for field, value in changes.items():
         if field == "account_number":
@@ -168,6 +338,9 @@ def update_beneficiary(
             beneficiary.account_name_source = (
                 "user_provided" if value else None
             )
+
+        elif field == "bank_code":
+            beneficiary.bank_code = value
 
         elif field == "bank_name":
             if value is None:
