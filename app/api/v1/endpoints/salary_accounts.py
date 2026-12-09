@@ -1,3 +1,4 @@
+from sqlalchemy import func, select
 from fastapi import (
     APIRouter,
     Depends,
@@ -10,8 +11,18 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
 from app.models.user import User
+from app.models.journal import (
+    JournalTransaction,
+    JournalTransactionStatus,
+    JournalTransactionType,
+    LedgerEntry,
+    LedgerEntryDirection,
+)
+from app.models.ledger import LedgerAccount, LedgerAccountType
 from app.schemas.salary_account import (
     SalaryAccountResponse,
+    SalaryAccountFinancialSummaryResponse,
+    SalaryReceiptListItem,
     SalaryProvisioningRequestResponse,
     SalarySettingsResponse,
     SalarySettingsUpdateRequest,
@@ -22,6 +33,9 @@ from app.services.salary_accounts import (
     salary_account_response_data,
     salary_settings_response_data,
     update_salary_settings,
+)
+from app.services.financial_visibility import (
+    get_salary_account_financial_summary,
 )
 from app.services.salary_provisioning import (
     create_salary_provisioning_request,
@@ -117,6 +131,104 @@ def get_salary_account(
     )
 
     return salary_account_response_data(account)
+
+
+@router.get(
+    "/financial-summary",
+    response_model=SalaryAccountFinancialSummaryResponse,
+)
+def get_salary_account_financial_summary_endpoint(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return the user's salary balance and confirmed salary receipt totals."""
+    return get_salary_account_financial_summary(
+        db,
+        user_id=current_user.id,
+    )
+
+
+@router.get(
+    "/receipts",
+    response_model=list[SalaryReceiptListItem],
+)
+def list_salary_receipts(
+    transaction_status: JournalTransactionStatus | None = None,
+    limit: int = 30,
+    offset: int = 0,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """List salary receipts linked to the user's own salary ledger account."""
+    if not 1 <= limit <= 100 or offset < 0:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="limit must be between 1 and 100 and offset cannot be negative.",
+        )
+
+    account = get_current_salary_account(db, current_user.id)
+    if account is None:
+        return []
+
+    ledger_account = db.scalar(
+        select(LedgerAccount).where(
+            LedgerAccount.salary_account_id == account.id,
+            LedgerAccount.user_id == current_user.id,
+            LedgerAccount.account_type == LedgerAccountType.CUSTOMER_SALARY,
+        )
+    )
+    if ledger_account is None:
+        return []
+
+    statement = (
+        select(
+            JournalTransaction,
+            func.coalesce(func.sum(LedgerEntry.amount_minor), 0).label(
+                "amount_minor"
+            ),
+        )
+        .join(
+            LedgerEntry,
+            LedgerEntry.journal_transaction_id == JournalTransaction.id,
+        )
+        .where(
+            JournalTransaction.user_id == current_user.id,
+            JournalTransaction.transaction_type
+            == JournalTransactionType.SALARY_RECEIPT,
+            LedgerEntry.ledger_account_id == ledger_account.id,
+            LedgerEntry.direction == LedgerEntryDirection.CREDIT,
+        )
+        .group_by(JournalTransaction.id)
+    )
+
+    if transaction_status is not None:
+        statement = statement.where(
+            JournalTransaction.status == transaction_status
+        )
+
+    rows = db.execute(
+        statement
+        .order_by(
+            JournalTransaction.created_at.desc(),
+            JournalTransaction.id.desc(),
+        )
+        .limit(limit)
+        .offset(offset)
+    ).all()
+
+    return [
+        {
+            "id": transaction.id,
+            "transaction_reference": transaction.transaction_reference,
+            "status": transaction.status.value,
+            "currency_code": transaction.currency_code,
+            "amount_minor": int(amount_minor),
+            "description": transaction.description,
+            "created_at": transaction.created_at,
+            "posted_at": transaction.posted_at,
+        }
+        for transaction, amount_minor in rows
+    ]
 
 
 @router.get(
