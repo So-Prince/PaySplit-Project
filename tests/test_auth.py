@@ -1,23 +1,29 @@
-import re
-
 from sqlalchemy import select
 
+from app.core.encryption import decrypt_auth_email_token
+from app.models.payout import OutboxEvent
 from app.models.user import User
 from app.models.auth import RefreshSession
 from tests.conftest import TestingSessionLocal
 
 
 def extract_token_from_logs(log_text: str, token_type: str) -> str:
-    if token_type == "verification":
-        pattern = r"DEVELOPMENT EMAIL VERIFICATION: recipient=.*? token=(\S+)"
-    elif token_type == "reset":
-        pattern = r"DEVELOPMENT PASSWORD RESET: recipient=.*? token=(\S+)"
-    else:
-        raise ValueError("Unsupported token type.")
-
-    match = re.search(pattern, log_text)
-    assert match is not None, f"{token_type} token was not found in development logs."
-    return match.group(1)
+    # Compatibility helper name; tokens are encrypted in the DB outbox,
+    # never emitted to application logs.
+    purpose = "email_verification" if token_type == "verification" else "password_reset"
+    db = TestingSessionLocal()
+    try:
+        event = db.scalar(
+            select(OutboxEvent)
+            .where(OutboxEvent.event_type == "auth.email_requested")
+            .order_by(OutboxEvent.id.desc())
+            .limit(1)
+        )
+        assert event is not None
+        assert event.payload["purpose"] == purpose
+        return decrypt_auth_email_token(event.payload["encrypted_token"])
+    finally:
+        db.close()
 
 
 def registration_payload(email: str) -> dict:
