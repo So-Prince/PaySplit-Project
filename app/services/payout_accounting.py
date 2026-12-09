@@ -18,7 +18,12 @@ from app.models.ledger import (
     LedgerNormalBalance,
 )
 from app.models.payout import PayoutTransfer, PayoutTransferStatus
-from app.models.split_execution import SplitAllocation, SplitAllocationStatus
+from app.models.split_execution import (
+    SplitAllocation,
+    SplitAllocationStatus,
+    SplitExecution,
+    SplitExecutionStatus,
+)
 from app.services.ledger_posting import post_journal_transaction
 
 
@@ -28,6 +33,50 @@ class PayoutAccountingError(Exception):
 
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+
+def _refresh_split_execution(db: Session, payout: PayoutTransfer) -> None:
+    """Recalculate execution totals/status after a payout state transition."""
+    execution = db.scalar(
+        select(SplitExecution)
+        .where(SplitExecution.id == payout.split_execution_id)
+        .with_for_update()
+    )
+    if execution is None:
+        raise PayoutAccountingError("Payout split execution was not found.")
+
+    allocations = db.scalars(
+        select(SplitAllocation)
+        .where(SplitAllocation.split_execution_id == execution.id)
+        .with_for_update()
+    ).all()
+    allocated_minor = sum(item.allocated_minor for item in allocations)
+    if allocated_minor > execution.available_minor:
+        raise PayoutAccountingError(
+            "Split allocations exceed the execution's available amount."
+        )
+
+    pending = any(item.status == SplitAllocationStatus.PENDING for item in allocations)
+    unsuccessful = any(
+        item.status in {SplitAllocationStatus.SKIPPED, SplitAllocationStatus.FAILED}
+        for item in allocations
+    )
+    execution.allocated_minor = allocated_minor
+    execution.remaining_minor = execution.available_minor - allocated_minor
+
+    if pending:
+        execution.status = SplitExecutionStatus.PENDING
+        execution.completed_at = None
+    else:
+        if unsuccessful and allocated_minor:
+            execution.status = SplitExecutionStatus.PARTIALLY_COMPLETED
+        elif unsuccessful:
+            execution.status = SplitExecutionStatus.FAILED
+        else:
+            execution.status = SplitExecutionStatus.SUCCESSFUL
+        execution.completed_at = utc_now()
+    db.flush()
 
 
 def _platform_account(
@@ -260,6 +309,7 @@ def settle_successful_payout(
     allocation.allocated_minor = payout.amount_minor
     allocation.skip_reason = None
     allocation.journal_transaction_id = settlement.id
+    _refresh_split_execution(db, payout)
     db.flush()
     return payout
 
@@ -311,6 +361,7 @@ def fail_reserved_payout(
     allocation.allocated_minor = 0
     allocation.skip_reason = "beneficiary_transfer_failed"
     allocation.journal_transaction_id = reversal.id
+    _refresh_split_execution(db, payout)
     db.flush()
     return payout
 
@@ -394,5 +445,6 @@ def reverse_successful_payout(
     allocation.status = SplitAllocationStatus.FAILED
     allocation.allocated_minor = 0
     allocation.skip_reason = "beneficiary_transfer_reversed"
+    _refresh_split_execution(db, payout)
     db.flush()
     return payout
