@@ -159,7 +159,6 @@ def reconcile_provider_funding_statement(
                 discrepancy_code = None
         else:
             transfer_query = select(ProviderFundingTransfer).where(
-                ProviderFundingTransfer.currency_code == currency,
                 (
                     (
                         ProviderFundingTransfer.source_provider == normalized_provider
@@ -180,7 +179,12 @@ def reconcile_provider_funding_statement(
                     )
                 ),
             )
-            transfer = db.scalar(transfer_query)
+            matching_transfers = db.scalars(transfer_query.limit(2)).all()
+            if len(matching_transfers) > 1:
+                status = ProviderFundingStatementLineStatus.MISMATCH
+                discrepancy_code = "ambiguous_provider_reference"
+            else:
+                transfer = matching_transfers[0] if matching_transfers else None
 
             if transfer is not None:
                 expected_direction = (
