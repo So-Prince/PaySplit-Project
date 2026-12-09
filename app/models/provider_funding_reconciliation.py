@@ -50,6 +50,11 @@ class ProviderFundingStatement(Base):
             name="ck_provider_funding_statements_currency_length",
         ),
         CheckConstraint("line_count >= 0", name="ck_provider_funding_statements_line_count"),
+        CheckConstraint("matched_count >= 0", name="ck_provider_funding_statements_matched_count"),
+        CheckConstraint("pending_count >= 0", name="ck_provider_funding_statements_pending_count"),
+        CheckConstraint("unmatched_count >= 0", name="ck_provider_funding_statements_unmatched_count"),
+        CheckConstraint("mismatch_count >= 0", name="ck_provider_funding_statements_mismatch_count"),
+        CheckConstraint("duplicate_count >= 0", name="ck_provider_funding_statements_duplicate_count"),
         Index("ix_provider_funding_statements_provider_created", "provider", "created_at"),
     )
 
@@ -94,6 +99,8 @@ class ProviderFundingStatementLine(Base):
             name="uq_provider_funding_statement_lines_entry",
         ),
         CheckConstraint("amount_minor > 0", name="ck_provider_funding_statement_line_amount"),
+        CheckConstraint("direction IN ('debit', 'credit')", name="ck_provider_funding_statement_line_direction"),
+        CheckConstraint("settlement_status IN ('pending', 'settled')", name="ck_provider_funding_statement_line_settlement_status"),
         CheckConstraint(
             "length(currency_code) = 3",
             name="ck_provider_funding_statement_line_currency",
