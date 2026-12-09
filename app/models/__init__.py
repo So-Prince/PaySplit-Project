@@ -112,3 +112,22 @@ __all__ += [
 
 from app.models.notification import Notification
 __all__ += ["Notification"]
+
+from app.models.payout import (
+    PayoutTransfer,
+    PayoutTransferStatus,
+    PayoutAttempt,
+    PayoutAttemptStatus,
+    PayoutProviderEvent,
+    OutboxEvent,
+    OutboxEventStatus,
+)
+__all__ += [
+    "PayoutTransfer",
+    "PayoutTransferStatus",
+    "PayoutAttempt",
+    "PayoutAttemptStatus",
+    "PayoutProviderEvent",
+    "OutboxEvent",
+    "OutboxEventStatus",
+]
