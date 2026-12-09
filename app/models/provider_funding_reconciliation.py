@@ -112,7 +112,7 @@ class ProviderFundingStatementLine(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     statement_id: Mapped[int] = mapped_column(
-        ForeignKey("provider_funding_statements.id", ondelete="RESTRICT"),
+        ForeignKey("provider_funding_statements.id", name="fk_provider_funding_statement_lines_statement", ondelete="RESTRICT"),
         nullable=False,
     )
     provider: Mapped[str] = mapped_column(String(100), nullable=False)
@@ -122,7 +122,7 @@ class ProviderFundingStatementLine(Base):
     amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
     currency_code: Mapped[str] = mapped_column(String(3), nullable=False)
     funding_transfer_id: Mapped[int | None] = mapped_column(
-        ForeignKey("provider_funding_transfers.id", ondelete="RESTRICT"),
+        ForeignKey("provider_funding_transfers.id", name="fk_provider_funding_statement_lines_transfer", ondelete="RESTRICT"),
         nullable=True,
     )
     status: Mapped[ProviderFundingStatementLineStatus] = mapped_column(
