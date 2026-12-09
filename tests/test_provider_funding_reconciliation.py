@@ -302,3 +302,31 @@ def test_previously_matched_settlement_reported_pending_requires_review(client):
         assert line.discrepancy_code == "previously_settled_entry_reported_pending"
     finally:
         db.close()
+
+
+def test_currency_mismatch_is_detected_against_reference(client):
+    db = TestingSessionLocal()
+    try:
+        _create_funding_transfer(db)
+        statement = reconcile_provider_funding_statement(
+            db,
+            provider="simulation",
+            statement_reference="simulation-statement-currency-mismatch",
+            currency_code="USD",
+            lines=[
+                _line(
+                    "source-settlement-001",
+                    amount_minor=125_000,
+                    currency_code="USD",
+                )
+            ],
+        )
+        db.commit()
+
+        line = db.query(ProviderFundingStatementLine).one()
+        assert statement.status == ProviderFundingReconciliationStatus.NEEDS_REVIEW
+        assert statement.mismatch_count == 1
+        assert line.status == ProviderFundingStatementLineStatus.MISMATCH
+        assert line.discrepancy_code == "funding_transfer_details_mismatch"
+    finally:
+        db.close()
