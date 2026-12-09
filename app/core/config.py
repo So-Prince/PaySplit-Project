@@ -44,7 +44,16 @@ class Settings(BaseSettings):
     email_verification_expire_minutes: int = 30
     password_reset_expire_minutes: int = 15
 
-    # Development email links
+    # Transactional email delivery (SMTP). Credentials are never logged.
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_from_email: str | None = None
+    smtp_use_starttls: bool = True
+    smtp_timeout_seconds: int = 10
+
+    # Email links
     frontend_base_url: str = "http://localhost:3000"
 
     model_config = SettingsConfigDict(
@@ -125,6 +134,19 @@ class Settings(BaseSettings):
                     "Live payouts are blocked until the Paystack funding and "
                     "settlement path has been explicitly confirmed."
                 )
+
+        if self.smtp_port < 1 or self.smtp_port > 65535:
+            raise ValueError("SMTP_PORT must be between 1 and 65535.")
+        if self.smtp_timeout_seconds < 1 or self.smtp_timeout_seconds > 60:
+            raise ValueError("SMTP_TIMEOUT_SECONDS must be between 1 and 60.")
+        if bool(self.smtp_username) != bool(self.smtp_password):
+            raise ValueError("SMTP_USERNAME and SMTP_PASSWORD must be configured together.")
+        if environment in {"production", "prod"} and (
+            not self.smtp_host or not self.smtp_from_email
+        ):
+            raise ValueError(
+                "SMTP_HOST and SMTP_FROM_EMAIL are required in production."
+            )
 
         return self
 
