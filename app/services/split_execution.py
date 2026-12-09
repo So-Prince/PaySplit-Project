@@ -654,8 +654,8 @@ def execute_split_for_salary_receipt(
     execution.completed_at = utc_now()
     db.flush()
 
-    allocated_amount = execution.allocated_minor / 100
-    remaining_amount = execution.remaining_minor / 100
+    allocated_amount = Decimal(execution.allocated_minor) / Decimal(100)
+    remaining_amount = Decimal(execution.remaining_minor) / Decimal(100)
     status_label = execution.status.value.replace("_", " ").title()
     create_notification(
         db,
