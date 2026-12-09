@@ -157,6 +157,8 @@ def verify_saved_beneficiary_account(
     beneficiary.account_validation_status = "verified"
     beneficiary.payout_provider = "paystack"
     beneficiary.provider_recipient_code = None
+    beneficiary.provider_recipient_status = "not_created"
+    beneficiary.provider_recipient_attempted_at = None
     beneficiary.account_verified_at = utc_now()
     beneficiary.updated_at = utc_now()
     db.commit()
@@ -175,13 +177,7 @@ def provision_beneficiary_recipient(
     ),
     db: Session = Depends(get_db),
 ):
-    """Create and persist the Paystack recipient reference for a verified beneficiary.
-
-    This endpoint never initiates a transfer. A provider timeout can leave an
-    orphaned recipient at Paystack; because Paystack does not document an
-    idempotency key for recipient creation, callers must not blindly loop
-    retries after an ambiguous provider outcome.
-    """
+    """Create and persist a Paystack recipient without initiating a transfer."""
     beneficiary = db.scalar(
         select(Beneficiary)
         .where(
@@ -212,14 +208,37 @@ def provision_beneficiary_recipient(
     if beneficiary.provider_recipient_code:
         return beneficiary_response_data(beneficiary)
 
-    account_number = decrypt_value(beneficiary.account_number_encrypted)
+    if beneficiary.provider_recipient_status in {"creating", "unknown"}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "The previous recipient-creation outcome is unresolved. "
+                "Do not retry automatically; reconcile the Paystack recipient first."
+            ),
+        )
+
+    # Persist the in-flight state before making the external request. A
+    # process crash or timeout must not make the next request blindly create
+    # another provider recipient.
+    account_number_encrypted = beneficiary.account_number_encrypted
+    account_number_last4 = beneficiary.account_number_last4
+    bank_code = beneficiary.bank_code
+    account_name = beneficiary.account_name
+    account_verified_at = beneficiary.account_verified_at
+
+    beneficiary.provider_recipient_status = "creating"
+    beneficiary.provider_recipient_attempted_at = utc_now()
+    beneficiary.updated_at = utc_now()
+    db.commit()
+
+    account_number = decrypt_value(account_number_encrypted)
     try:
         provider = get_payout_provider()
         try:
             recipient = provider.create_recipient(
-                name=beneficiary.account_name,
+                name=account_name,
                 account_number=account_number,
-                bank_code=beneficiary.bank_code,
+                bank_code=bank_code,
                 currency_code="NGN",
             )
         finally:
@@ -227,25 +246,63 @@ def provision_beneficiary_recipient(
             if close:
                 close()
     except PayoutProviderError as exc:
-        db.rollback()
+        beneficiary = db.scalar(
+            select(Beneficiary)
+            .where(
+                Beneficiary.id == beneficiary_id,
+                Beneficiary.user_id == current_user.id,
+            )
+            .with_for_update()
+        )
+        if beneficiary is not None and beneficiary.provider_recipient_status == "creating":
+            beneficiary.provider_recipient_status = (
+                "unknown" if exc.code == "provider_outcome_unknown" else "failed"
+            )
+            beneficiary.updated_at = utc_now()
+            db.commit()
         raise _provider_http_error(exc)
 
-    # Confirm the details have not changed while the provider request ran.
-    db.refresh(beneficiary)
+    beneficiary = db.scalar(
+        select(Beneficiary)
+        .where(
+            Beneficiary.id == beneficiary_id,
+            Beneficiary.user_id == current_user.id,
+        )
+        .with_for_update()
+    )
+    if beneficiary is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Beneficiary not found.",
+        )
+
+    # Never attach a recipient created for stale bank details to a changed
+    # beneficiary. The provider-side record may need manual cleanup.
     if (
         beneficiary.archived_at is not None
+        or beneficiary.provider_recipient_status != "creating"
         or beneficiary.account_validation_status != "verified"
-        or beneficiary.payout_provider != "paystack"
-        or beneficiary.bank_code != recipient.bank_code
-        or beneficiary.account_number_last4 != recipient.account_number_last4
+        or beneficiary.account_verified_at != account_verified_at
+        or beneficiary.account_number_encrypted != account_number_encrypted
+        or beneficiary.account_number_last4 != account_number_last4
+        or beneficiary.bank_code != bank_code
+        or beneficiary.account_name != account_name
+        or recipient.bank_code != bank_code
+        or recipient.account_number_last4 != account_number_last4
     ):
-        db.rollback()
+        beneficiary.provider_recipient_status = "unknown"
+        beneficiary.updated_at = utc_now()
+        db.commit()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Beneficiary details changed during recipient provisioning. Verify the account again.",
+            detail=(
+                "Beneficiary details changed during recipient provisioning. "
+                "The provider recipient requires reconciliation before another attempt."
+            ),
         )
 
     beneficiary.provider_recipient_code = recipient.recipient_code
+    beneficiary.provider_recipient_status = "provisioned"
     beneficiary.updated_at = utc_now()
     db.commit()
     db.refresh(beneficiary)
@@ -415,6 +472,8 @@ def update_beneficiary(
         beneficiary.account_validation_status = "not_integrated"
         beneficiary.payout_provider = None
         beneficiary.provider_recipient_code = None
+        beneficiary.provider_recipient_status = "invalidated"
+        beneficiary.provider_recipient_attempted_at = None
         beneficiary.account_verified_at = None
 
     for field, value in changes.items():
