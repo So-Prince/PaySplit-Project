@@ -78,3 +78,47 @@ settlement finality, status lookup/reconciliation API, and operational
 procedures. The simulation provider must not be used in production. Phase 7
 posts confirmed salary receipts only; it does not execute split rules or
 external transfers.
+
+
+## Phase 9 — Financial visibility and statements
+
+Financial balances are derived from posted double-entry ledger entries. The
+application does not maintain separate cached Wallet or Salary Account
+balances.
+
+### Financial visibility endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/wallets` | List the authenticated user's active Wallets and ledger-backed balances |
+| GET | `/api/v1/wallets/{wallet_id}/transactions` | List activity for one owned Wallet |
+| GET | `/api/v1/salary-account/financial-summary` | Salary balance and confirmed salary-receipt totals |
+| GET | `/api/v1/salary-account/receipts` | Salary receipt history |
+| GET | `/api/v1/split-executions` | Split execution history, with status and date filters |
+| GET | `/api/v1/transactions` | Unified transaction history with filters and pagination |
+| GET | `/api/v1/transactions/{transaction_id}` | User-scoped transaction details |
+| GET | `/api/v1/transactions/{transaction_id}/receipt` | Receipt details and salary split snapshots |
+| GET | `/api/v1/transactions/export.csv` | CSV export of filtered transaction history |
+
+### PDF account statements
+
+Statements are account-specific so each statement has a meaningful opening,
+running, and closing balance. A Salary Account statement is never combined
+with a Wallet statement.
+
+- `GET /api/v1/salary-account/statement.pdf?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
+- `GET /api/v1/salary-account/statement.pdf?salary_account_id=123&start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
+- `GET /api/v1/wallets/{wallet_id}/statement.pdf?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
+
+Statement date boundaries are inclusive and interpreted in UTC. The maximum
+period is 366 calendar days and each PDF is limited to 10,000 posted
+transactions. Opening balance includes posted ledger activity before the
+period; period rows include only posted transactions with a posting timestamp.
+Pending and failed transactions are excluded. PDFs are returned as downloads
+with private, no-store cache headers.
+
+Install the PDF rendering dependency with the rest of the backend requirements:
+
+```bash
+pip install -r requirements.txt
+```
