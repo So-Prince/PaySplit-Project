@@ -1,7 +1,6 @@
 import hashlib
 from datetime import datetime, timezone
 
-from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -160,6 +159,24 @@ def reserve_beneficiary_payout(
     )
     if locked_salary_ledger is None:
         raise PayoutReservationError("Salary ledger account is unavailable.")
+
+    # Re-check after taking the source-account lock. This closes the race
+    # where two concurrent requests both pass the first existence check.
+    existing = db.scalar(
+        select(PayoutTransfer)
+        .where(PayoutTransfer.split_allocation_id == allocation.id)
+        .with_for_update()
+    )
+    if existing is not None:
+        if (
+            existing.user_id != execution.user_id
+            or existing.amount_minor != amount_minor
+            or existing.currency_code != execution.currency_code
+        ):
+            raise PayoutReservationError(
+                "An existing payout instruction conflicts with this allocation."
+            )
+        return existing
 
     balance = get_ledger_account_balance(
         db,
