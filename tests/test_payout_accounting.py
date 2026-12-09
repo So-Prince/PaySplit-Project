@@ -1,3 +1,4 @@
+import pytest
 from sqlalchemy import select
 
 from app.models.journal import (
@@ -8,7 +9,7 @@ from app.models.journal import (
 )
 from app.models.ledger import LedgerAccount, LedgerAccountType
 from app.models.payout import PayoutTransferStatus
-from app.models.split_execution import SplitAllocationStatus
+from app.models.split_execution import SplitAllocation, SplitAllocationStatus
 from app.services.ledger_balances import get_ledger_account_balance
 from app.services.payout_accounting import (
     PayoutAccountingError,
@@ -56,7 +57,7 @@ def test_successful_payout_posts_settlement_once(client):
         assert sum(e.amount_minor for e in entries if e.direction == LedgerEntryDirection.DEBIT) == 500_000
         assert sum(e.amount_minor for e in entries if e.direction == LedgerEntryDirection.CREDIT) == 500_000
 
-        allocation = db.get(__import__("app.models.split_execution", fromlist=["SplitAllocation"]).SplitAllocation, payout.split_allocation_id)
+        allocation = db.get(SplitAllocation, payout.split_allocation_id)
         assert allocation.status == SplitAllocationStatus.ALLOCATED
         first_journal_id = settlement.id
         repeated = settle_successful_payout(db, payout_transfer_id=payout_id)
@@ -141,7 +142,6 @@ def test_successful_payout_cannot_be_failed(client):
         payout_id, _, _ = _reserve(db)
         settle_successful_payout(db, payout_transfer_id=payout_id)
         db.commit()
-        import pytest
         with pytest.raises(PayoutAccountingError, match="successful payout"):
             fail_reserved_payout(
                 db,
