@@ -126,3 +126,18 @@ def mask_account_number(last_four_digits: str) -> str:
     """Return a masked account number."""
 
     return f"******{last_four_digits}"
+
+
+def _get_auth_token_cipher() -> Fernet:
+    """Use a dedicated domain-separated key for queued one-time auth tokens."""
+    return _derive_cipher(b"paysplit:auth-email-token:v1")
+
+
+def encrypt_auth_email_token(token: str) -> str:
+    """Encrypt a short-lived raw auth token before placing it in the DB outbox."""
+    return _encrypt(token, _get_auth_token_cipher())
+
+
+def decrypt_auth_email_token(encrypted_token: str) -> str:
+    """Decrypt a queued auth token only inside the trusted email worker."""
+    return _decrypt(encrypted_token, _get_auth_token_cipher())
