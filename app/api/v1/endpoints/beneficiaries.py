@@ -310,6 +310,7 @@ def update_beneficiary(
         "bank_name" in changes
         or "bank_code" in changes
         or "account_number" in changes
+        or "account_name" in changes
     )
 
     if "account_number" in changes and changes["account_number"] is None:
