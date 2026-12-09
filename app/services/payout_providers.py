@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -52,6 +53,7 @@ class PayoutProvider(Protocol):
         reason: str, currency_code: str
     ) -> ProviderTransfer: ...
     def verify_transfer(self, *, reference: str) -> ProviderTransfer: ...
+    def get_balance_minor(self, *, currency_code: str) -> int: ...
 
 
 class PaystackProvider:
@@ -237,6 +239,11 @@ class PaystackProvider:
             raise PayoutProviderError(
                 "Transfer amount must be positive.", code="invalid_amount"
             )
+        if not re.fullmatch(r"[a-z0-9_-]{16,50}", reference):
+            raise PayoutProviderError(
+                "Transfer reference must be 16–50 lowercase letters, digits, underscores or hyphens.",
+                code="invalid_reference",
+            )
         payload = self._request(
             "POST",
             "/transfer",
@@ -269,6 +276,22 @@ class PaystackProvider:
             amount_minor=amount,
             currency_code=str(data.get("currency") or "NGN").upper(),
         )
+
+    def get_balance_minor(self, *, currency_code: str) -> int:
+        payload = self._request("GET", "/balance")
+        data = payload["data"]
+        if not isinstance(data, list):
+            raise PayoutProviderError(
+                "Paystack returned an invalid balance response.",
+                code="provider_invalid_response",
+            )
+        for item in data:
+            if (
+                isinstance(item, dict)
+                and str(item.get("currency") or "").upper() == currency_code.upper()
+            ):
+                return int(item.get("balance") or 0)
+        return 0
 
 
 def get_payout_provider() -> PayoutProvider:
