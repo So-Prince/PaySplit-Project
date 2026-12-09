@@ -32,6 +32,7 @@ from app.models.split_execution import (
 )
 from app.services.ledger_balances import get_ledger_account_balance
 from app.services.ledger_posting import post_journal_transaction
+from app.services.payout_accounting import _refresh_split_execution
 
 
 class PayoutReservationError(Exception):
@@ -275,6 +276,7 @@ def reserve_beneficiary_payout(
     allocation.allocated_minor = amount_minor
     allocation.skip_reason = None
     allocation.journal_transaction_id = reservation.id
+    _refresh_split_execution(db, payout)
     db.flush()
 
     return payout
