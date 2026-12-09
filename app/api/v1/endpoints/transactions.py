@@ -295,11 +295,11 @@ def get_transaction_receipt(
         current_user=current_user,
         db=db,
     )
-    data = detail.model_dump()
+    data = dict(detail)
     data["receipt_issued_at"] = datetime.now(timezone.utc)
     data["split_execution"] = None
 
-    if detail.transaction_type == JournalTransactionType.SALARY_RECEIPT.value:
+    if detail["transaction_type"] == JournalTransactionType.SALARY_RECEIPT.value:
         execution = db.scalar(
             select(SplitExecution).where(
                 SplitExecution.salary_receipt_transaction_id == transaction_id,
