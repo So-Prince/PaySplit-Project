@@ -64,7 +64,7 @@ def test_claim_recovers_stale_processing_event(client):
         assert claimed == [event.id]
         assert event.status == OutboxEventStatus.PROCESSING
         assert event.attempts == 2
-        assert event.locked_at == now
+        assert event.locked_at.replace(tzinfo=timezone.utc) == now
     finally:
         db.close()
 
