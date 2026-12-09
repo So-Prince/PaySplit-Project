@@ -108,3 +108,7 @@ __all__ += [
     "PaymentSettlementStatus",
     "PaymentCategory",
 ]
+
+
+from app.models.notification import Notification
+__all__ += ["Notification"]
