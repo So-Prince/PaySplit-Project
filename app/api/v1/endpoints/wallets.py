@@ -18,7 +18,9 @@ from app.services.destinations import (
     wallet_response_data,
 )
 from app.services.eligibility import FinancialOperation
-
+from app.services.split_rules import (
+    ensure_destination_has_no_split_rule,
+)
 
 router = APIRouter(prefix="/wallets", tags=["Wallets"])
 
@@ -150,7 +152,11 @@ def archive_wallet(
         wallet_id=wallet_id,
         user_id=current_user.id,
     )
-
+    ensure_destination_has_no_split_rule(
+    db,
+    destination_type="wallet",
+    destination_id=wallet.id,
+)
     # The current release has no ledger, allocation or pending-payment
     # module. Once those modules exist, archival must first verify that
     # the Wallet has no balance and no pending transactions.

@@ -19,7 +19,9 @@ from app.services.destinations import (
     get_owned_beneficiary,
 )
 from app.services.eligibility import FinancialOperation
-
+from app.services.split_rules import (
+    ensure_destination_has_no_split_rule,
+)
 
 router = APIRouter(
     prefix="/beneficiaries",
@@ -217,6 +219,11 @@ def archive_beneficiary(
         db=db,
         beneficiary_id=beneficiary_id,
         user_id=current_user.id,
+    )
+    ensure_destination_has_no_split_rule(
+    db,
+    destination_type="beneficiary",
+    destination_id=beneficiary.id,
     )
 
     # Soft deletion preserves the beneficiary record for future

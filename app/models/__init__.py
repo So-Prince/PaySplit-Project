@@ -16,6 +16,11 @@ from app.models.destinations import (
     BeneficiaryCategory,
 )
 
+from app.models.split_rule import (
+    SplitRule,
+    AllocationType,
+    SplitRuleStatus,
+)
 
 __all__ = [
     "Base",
@@ -30,4 +35,7 @@ __all__ = [
     "WalletCategory",
     "Beneficiary",
     "BeneficiaryCategory",
+    "SplitRule",
+    "AllocationType",
+    "SplitRuleStatus",
 ]

@@ -5,6 +5,7 @@ from app.api.v1.endpoints import (
     beneficiaries,
     health,
     onboarding,
+    split_rules,
     users,
     verification,
     wallets,
@@ -22,3 +23,6 @@ api_router.include_router(onboarding.router)
 # Phase 4: Destination management
 api_router.include_router(wallets.router)
 api_router.include_router(beneficiaries.router)
+
+# Phase 4.3: Split Rule management
+api_router.include_router(split_rules.router)
