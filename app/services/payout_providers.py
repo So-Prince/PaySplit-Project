@@ -116,9 +116,9 @@ class PaystackProvider:
                 retryable=False,
             ) from exc
         except ValueError as exc:
-            if method == "POST" and path == "/transfer":
+            if method == "POST" and path in {"/transfer", "/transferrecipient"}:
                 raise PayoutProviderError(
-                    "Paystack transfer response is unreadable; the transfer outcome must be reconciled.",
+                    "Paystack operation response is unreadable; reconcile the provider record before retrying.",
                     code="provider_outcome_unknown",
                     retryable=False,
                 ) from exc
@@ -138,9 +138,13 @@ class PaystackProvider:
             message = str(payload.get("message") or "Paystack request failed.")
             # A 5xx response to transfer initiation may arrive after the
             # provider has accepted the instruction. Never retry it blindly.
-            if method == "POST" and path == "/transfer" and response.status_code >= 500:
+            if (
+                method == "POST"
+                and path in {"/transfer", "/transferrecipient"}
+                and response.status_code >= 500
+            ):
                 raise PayoutProviderError(
-                    "Paystack transfer outcome is unknown; reconcile by reference.",
+                    "Paystack operation outcome is unknown; reconcile the provider record before retrying.",
                     code="provider_outcome_unknown",
                     retryable=False,
                 )
