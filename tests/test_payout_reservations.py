@@ -21,6 +21,7 @@ from app.models.split_execution import (
     SplitAllocation,
     SplitAllocationStatus,
     SplitExecution,
+    SplitExecutionStatus,
     SplitExecutionType,
 )
 from app.services.ledger_balances import get_ledger_account_balance
@@ -107,6 +108,9 @@ def test_reservation_posts_balanced_journal_and_queues_outbox(client):
         assert allocation.status == SplitAllocationStatus.PENDING
         assert allocation.allocated_minor == 500_000
         assert allocation.journal_transaction_id == payout.reservation_journal_transaction_id
+        assert execution.status == SplitExecutionStatus.PENDING
+        assert execution.allocated_minor == 500_000
+        assert execution.remaining_minor == 24_500_000
 
         journal = db.get(JournalTransaction, payout.reservation_journal_transaction_id)
         assert journal.status == JournalTransactionStatus.POSTED
