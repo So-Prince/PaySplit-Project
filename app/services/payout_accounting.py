@@ -374,7 +374,12 @@ def reverse_successful_payout(
 ) -> PayoutTransfer:
     """Record a provider reversal and restore the customer's salary allocation."""
     payout = _load_payout(db, payout_transfer_id)
+    reversal_reference = provider_reversal_reference.strip()
+    if not reversal_reference or len(reversal_reference) > 150:
+        raise PayoutAccountingError("A valid provider reversal reference is required.")
     if payout.status == PayoutTransferStatus.REVERSED:
+        if payout.provider_reversal_reference != reversal_reference:
+            raise PayoutAccountingError("Payout was already reversed with a different provider reference.")
         return payout
     if payout.status != PayoutTransferStatus.SUCCESSFUL or payout.journal_transaction_id is None:
         raise PayoutAccountingError("Only a settled payout can be reversed.")
@@ -411,7 +416,7 @@ def reverse_successful_payout(
         currency_code=payout.currency_code,
         description="Reverse provider-cleared beneficiary payout",
         idempotency_scope="beneficiary_payout_provider_reversal",
-        idempotency_key=f"payout-provider-reversal:{payout.id}:{provider_reversal_reference[:40]}",
+        idempotency_key=f"payout-provider-reversal:{payout.id}",
         user_id=payout.user_id,
         debit_account=provider_clearing,
         credit_account=payable,
@@ -433,6 +438,7 @@ def reverse_successful_payout(
         reversal_of_id=reservation.id,
     )
     payout.status = PayoutTransferStatus.REVERSED
+    payout.provider_reversal_reference = reversal_reference
     payout.failure_code = "provider_transfer_reversed"
     payout.failure_message = "The provider reversed the beneficiary transfer."
     allocation = db.scalar(
