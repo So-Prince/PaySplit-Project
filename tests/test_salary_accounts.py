@@ -12,6 +12,19 @@ from app.core.encryption import (
     decrypt_salary_account_number,
     encrypt_salary_account_number,
 )
+from app.models.journal import (
+    JournalTransaction,
+    JournalTransactionStatus,
+    JournalTransactionType,
+    LedgerEntry,
+    LedgerEntryDirection,
+)
+from app.models.ledger import (
+    LedgerAccount,
+    LedgerAccountScope,
+    LedgerAccountType,
+    LedgerNormalBalance,
+)
 from app.models.salary_account import (
     SalaryAccount,
     SalaryAccountStatus,
@@ -389,3 +402,210 @@ def test_provisioning_endpoint_returns_409_for_second_pending_request(
     assert second_response.status_code == 409
     assert "already pending" in second_response.json()["detail"].lower()
     assert calls["count"] == 1
+
+
+def _create_salary_ledger_context(db, user_id, *, suffix):
+    salary_account = SalaryAccount(
+        user_id=user_id,
+        provider_name="Test Provider",
+        provider_account_reference=f"summary-ref-{suffix}",
+        bank_name="Test Bank",
+        account_name="Test User",
+        account_number_encrypted=encrypt_salary_account_number("0123456789"),
+        account_number_last4="6789",
+        currency_code="NGN",
+        status=SalaryAccountStatus.ACTIVE,
+        provisioned_at=datetime.now(timezone.utc),
+    )
+    db.add(salary_account)
+    db.flush()
+
+    ledger_account = LedgerAccount(
+        account_code=f"salary-summary-{suffix}",
+        name="Customer Salary",
+        scope=LedgerAccountScope.USER,
+        account_type=LedgerAccountType.CUSTOMER_SALARY,
+        normal_balance=LedgerNormalBalance.CREDIT,
+        currency_code="NGN",
+        user_id=user_id,
+        salary_account_id=salary_account.id,
+    )
+    db.add(ledger_account)
+    db.flush()
+    return salary_account, ledger_account
+
+
+def _add_salary_receipt(
+    db,
+    *,
+    user_id,
+    ledger_account,
+    reference,
+    amount_minor,
+    status,
+):
+    transaction = JournalTransaction(
+        transaction_reference=reference,
+        transaction_type=JournalTransactionType.SALARY_RECEIPT,
+        status=status,
+        currency_code="NGN",
+        description="Salary receipt test",
+        idempotency_scope=f"salary-test:{reference}",
+        idempotency_key=reference,
+        user_id=user_id,
+        posted_at=(
+            datetime.now(timezone.utc)
+            if status == JournalTransactionStatus.POSTED
+            else None
+        ),
+    )
+    db.add(transaction)
+    db.flush()
+    db.add(
+        LedgerEntry(
+            journal_transaction_id=transaction.id,
+            ledger_account_id=ledger_account.id,
+            line_number=1,
+            direction=LedgerEntryDirection.CREDIT,
+            amount_minor=amount_minor,
+            currency_code="NGN",
+        )
+    )
+    db.flush()
+    return transaction
+
+
+def test_salary_financial_summary_uses_posted_ledger_entries_only(client):
+    user_id, headers = _create_user(
+        email="salary-financial-summary@example.com",
+    )
+    db = TestingSessionLocal()
+    try:
+        _, salary_ledger = _create_salary_ledger_context(
+            db, user_id, suffix="summary-001"
+        )
+        _add_salary_receipt(
+            db,
+            user_id=user_id,
+            ledger_account=salary_ledger,
+            reference="SALARY-SUMMARY-POSTED",
+            amount_minor=100000,
+            status=JournalTransactionStatus.POSTED,
+        )
+        _add_salary_receipt(
+            db,
+            user_id=user_id,
+            ledger_account=salary_ledger,
+            reference="SALARY-SUMMARY-PENDING",
+            amount_minor=90000,
+            status=JournalTransactionStatus.PENDING,
+        )
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.get(
+        "/api/v1/salary-account/financial-summary",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["account_status"] == "active"
+    assert data["currency_code"] == "NGN"
+    assert data["balance_minor"] == 100000
+    assert data["balance_status"] == "available"
+    assert data["total_received_minor"] == 100000
+    assert data["receipt_count"] == 1
+
+
+def test_salary_receipt_history_shows_pending_without_counting_it_as_received(
+    client,
+):
+    user_id, headers = _create_user(
+        email="salary-receipt-history@example.com",
+    )
+    db = TestingSessionLocal()
+    try:
+        _, salary_ledger = _create_salary_ledger_context(
+            db, user_id, suffix="receipts-001"
+        )
+        posted = _add_salary_receipt(
+            db,
+            user_id=user_id,
+            ledger_account=salary_ledger,
+            reference="SALARY-HISTORY-POSTED",
+            amount_minor=125000,
+            status=JournalTransactionStatus.POSTED,
+        )
+        pending = _add_salary_receipt(
+            db,
+            user_id=user_id,
+            ledger_account=salary_ledger,
+            reference="SALARY-HISTORY-PENDING",
+            amount_minor=75000,
+            status=JournalTransactionStatus.PENDING,
+        )
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.get(
+        "/api/v1/salary-account/receipts",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert {item["id"] for item in data} == {posted.id, pending.id}
+    pending_item = next(item for item in data if item["id"] == pending.id)
+    assert pending_item["status"] == "pending"
+    assert pending_item["amount_minor"] == 75000
+
+    posted_response = client.get(
+        "/api/v1/salary-account/receipts",
+        headers=headers,
+        params={"transaction_status": "posted"},
+    )
+    assert posted_response.status_code == 200
+    assert [item["id"] for item in posted_response.json()] == [posted.id]
+
+
+def test_salary_financial_summary_is_user_scoped(client):
+    owner_id, _ = _create_user(
+        email="salary-summary-owner@example.com",
+    )
+    _, other_headers = _create_user(
+        email="salary-summary-other@example.com",
+    )
+    db = TestingSessionLocal()
+    try:
+        _, salary_ledger = _create_salary_ledger_context(
+            db, owner_id, suffix="owner-private"
+        )
+        _add_salary_receipt(
+            db,
+            user_id=owner_id,
+            ledger_account=salary_ledger,
+            reference="SALARY-PRIVATE-OWNER",
+            amount_minor=500000,
+            status=JournalTransactionStatus.POSTED,
+        )
+        db.commit()
+    finally:
+        db.close()
+
+    summary_response = client.get(
+        "/api/v1/salary-account/financial-summary",
+        headers=other_headers,
+    )
+    receipts_response = client.get(
+        "/api/v1/salary-account/receipts",
+        headers=other_headers,
+    )
+
+    assert summary_response.status_code == 200
+    assert summary_response.json()["account_status"] == "not_integrated"
+    assert summary_response.json()["balance_minor"] == 0
+    assert receipts_response.status_code == 200
+    assert receipts_response.json() == []
