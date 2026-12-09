@@ -134,3 +134,16 @@ __all__ += [
 
 from app.models.provider_funding import ProviderFundingTransfer
 __all__ += ["ProviderFundingTransfer"]
+
+from app.models.provider_funding_reconciliation import (
+    ProviderFundingStatement,
+    ProviderFundingStatementLine,
+    ProviderFundingReconciliationStatus,
+    ProviderFundingStatementLineStatus,
+)
+__all__ += [
+    "ProviderFundingStatement",
+    "ProviderFundingStatementLine",
+    "ProviderFundingReconciliationStatus",
+    "ProviderFundingStatementLineStatus",
+]
