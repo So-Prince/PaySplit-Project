@@ -17,24 +17,23 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    op.add_column(
-        "payout_transfers",
-        sa.Column("reservation_journal_transaction_id", sa.Integer(), nullable=True),
-    )
-    op.create_foreign_key(
-        "fk_payout_transfers_reservation_journal",
-        "payout_transfers",
-        "journal_transactions",
-        ["reservation_journal_transaction_id"],
-        ["id"],
-        ondelete="RESTRICT",
-    )
+    with op.batch_alter_table("payout_transfers") as batch_op:
+        batch_op.add_column(
+            sa.Column("reservation_journal_transaction_id", sa.Integer(), nullable=True)
+        )
+        batch_op.create_foreign_key(
+            "fk_payout_transfers_reservation_journal",
+            "journal_transactions",
+            ["reservation_journal_transaction_id"],
+            ["id"],
+            ondelete="RESTRICT",
+        )
 
 
 def downgrade() -> None:
-    op.drop_constraint(
-        "fk_payout_transfers_reservation_journal",
-        "payout_transfers",
-        type_="foreignkey",
-    )
-    op.drop_column("payout_transfers", "reservation_journal_transaction_id")
+    with op.batch_alter_table("payout_transfers") as batch_op:
+        batch_op.drop_constraint(
+            "fk_payout_transfers_reservation_journal",
+            type_="foreignkey",
+        )
+        batch_op.drop_column("reservation_journal_transaction_id")
