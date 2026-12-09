@@ -1,0 +1,125 @@
+import httpx
+import pytest
+
+from app.services.payout_providers import (
+    PaystackProvider,
+    PayoutProviderError,
+)
+
+
+def test_paystack_resolves_account_using_bank_code_and_account_number():
+    def handler(request):
+        assert request.url.path == "/bank/resolve"
+        assert request.url.params["account_number"] == "0123456789"
+        assert request.url.params["bank_code"] == "058"
+        return httpx.Response(
+            200,
+            json={
+                "status": True,
+                "data": {
+                    "account_name": "Ada Example",
+                    "account_number": "0123456789",
+                },
+            },
+        )
+
+    provider = PaystackProvider(
+        secret_key="sk_test_example",
+        base_url="https://api.paystack.co",
+        transport=httpx.MockTransport(handler),
+    )
+    result = provider.resolve_account(
+        account_number="0123456789",
+        bank_code="058",
+    )
+    provider.close()
+
+    assert result.account_name == "Ada Example"
+    assert result.account_number == "0123456789"
+    assert result.bank_code == "058"
+
+
+def test_paystack_transfer_uses_minor_units_and_stable_reference():
+    def handler(request):
+        assert request.url.path == "/transfer"
+        payload = __import__("json").loads(request.content)
+        assert payload["amount"] == 125000
+        assert payload["recipient"] == "RCP_test"
+        assert payload["reference"] == "paysplit_test_reference_001"
+        return httpx.Response(
+            200,
+            json={
+                "status": True,
+                "data": {
+                    "reference": payload["reference"],
+                    "transfer_code": "TRF_test",
+                    "status": "pending",
+                },
+            },
+        )
+
+    provider = PaystackProvider(
+        secret_key="sk_test_example",
+        base_url="https://api.paystack.co",
+        transport=httpx.MockTransport(handler),
+    )
+    result = provider.initiate_transfer(
+        amount_minor=125000,
+        recipient_code="RCP_test",
+        reference="paysplit_test_reference_001",
+        reason="PaySplit beneficiary payout",
+        currency_code="NGN",
+    )
+    provider.close()
+
+    assert result.status == "pending"
+    assert result.amount_minor == 125000
+    assert result.provider_code == "TRF_test"
+
+
+def test_paystack_timeout_is_reported_as_unknown_not_retryable():
+    def handler(request):
+        raise httpx.ReadTimeout("provider timed out")
+
+    provider = PaystackProvider(
+        secret_key="sk_test_example",
+        base_url="https://api.paystack.co",
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(PayoutProviderError) as exc:
+        provider.initiate_transfer(
+            amount_minor=10000,
+            recipient_code="RCP_test",
+            reference="paysplit_test_reference_002",
+            reason="PaySplit beneficiary payout",
+            currency_code="NGN",
+        )
+    provider.close()
+
+    assert exc.value.code == "provider_outcome_unknown"
+    assert exc.value.retryable is False
+
+
+def test_paystack_rejects_non_ngn_and_zero_amount():
+    provider = PaystackProvider(
+        secret_key="sk_test_example",
+        base_url="https://api.paystack.co",
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json={"status": True, "data": {}})),
+    )
+    with pytest.raises(PayoutProviderError):
+        provider.initiate_transfer(
+            amount_minor=10000,
+            recipient_code="RCP_test",
+            reference="paysplit_test_reference_003",
+            reason="PaySplit beneficiary payout",
+            currency_code="USD",
+        )
+    with pytest.raises(PayoutProviderError):
+        provider.initiate_transfer(
+            amount_minor=0,
+            recipient_code="RCP_test",
+            reference="paysplit_test_reference_004",
+            reason="PaySplit beneficiary payout",
+            currency_code="NGN",
+        )
+    provider.close()
