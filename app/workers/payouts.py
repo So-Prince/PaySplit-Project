@@ -133,6 +133,8 @@ def run_payout_worker(
                 _log_cycle(result)
             except Exception:
                 logger.exception("Payout worker cycle failed.")
+                if once:
+                    raise
 
             if once or stop_requested:
                 break
