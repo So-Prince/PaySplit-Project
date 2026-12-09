@@ -2,7 +2,12 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from datetime import date, datetime, timezone
-
+from app.models.salary_provisioning import SalaryProvisioningStatus
+from app.providers.salary_accounts.base import (
+    ProviderProvisioningStatus,
+    SalaryAccountProviderResult,
+)
+from app.services import salary_provisioning
 from app.core.encryption import (
     decrypt_salary_account_number,
     encrypt_salary_account_number,
@@ -326,3 +331,61 @@ def test_salary_account_endpoints_require_authentication(client):
     assert account_response.status_code == 401
     assert settings_response.status_code == 401
     assert update_response.status_code == 401
+
+def test_provisioning_endpoint_returns_409_for_second_pending_request(
+    client,
+    monkeypatch,
+):
+    _, headers = _create_user(
+        email="salary-api-pending-conflict@example.com",
+    )
+
+    monkeypatch.setattr(
+        salary_provisioning,
+        "enforce_eligibility",
+        lambda **kwargs: None,
+    )
+
+    calls = {"count": 0}
+
+    class FakeProvider:
+        provider_name = "test_provider"
+        def request_salary_account(self, request):
+            calls["count"] += 1
+
+            return SalaryAccountProviderResult(
+                provider_name="test_provider",
+                status=ProviderProvisioningStatus.PENDING,
+                provider_request_reference="api-pending-reference",
+            )
+
+    monkeypatch.setattr(
+        salary_provisioning,
+        "get_salary_account_provider",
+        lambda: FakeProvider(),
+    )
+
+    first_response = client.post(
+        "/api/v1/salary-account/provisioning-requests",
+        headers={
+            **headers,
+            "Idempotency-Key": "api-pending-request-001",
+        },
+    )
+
+    assert first_response.status_code == 202
+    assert first_response.json()["status"] == (
+        SalaryProvisioningStatus.PENDING.value
+    )
+
+    second_response = client.post(
+        "/api/v1/salary-account/provisioning-requests",
+        headers={
+            **headers,
+            "Idempotency-Key": "api-different-request-001",
+        },
+    )
+
+    assert second_response.status_code == 409
+    assert "already pending" in second_response.json()["detail"].lower()
+    assert calls["count"] == 1

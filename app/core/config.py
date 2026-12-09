@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import SecretStr
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,8 +13,19 @@ class Settings(BaseSettings):
 
     database_url: str
     secret_key: SecretStr
+
     beneficiary_encryption_key: SecretStr | None = None
     salary_account_encryption_key: SecretStr | None = None
+
+    # Salary-account provider configuration
+    salary_account_provider: str = "simulation"
+    salary_account_simulation_outcome: str = "pending"
+    salary_account_currency_code: str = "NGN"
+
+    # Incoming-payment webhook. A provider-specific adapter and secret
+    # must be configured before accepting production traffic.
+    payment_webhook_provider: str = "disabled"
+    payment_webhook_secret: SecretStr | None = None
 
     log_level: str = "INFO"
 
@@ -33,6 +44,61 @@ class Settings(BaseSettings):
         case_sensitive=False,
         extra="ignore",
     )
+
+    @model_validator(mode="after")
+    def validate_salary_account_provider(self):
+        environment = self.app_env.lower()
+        provider = self.salary_account_provider.strip().lower()
+
+        if (
+            environment in {"production", "prod"}
+            and provider == "simulation"
+        ):
+            raise ValueError(
+                "The simulation salary-account provider "
+                "cannot be used in production."
+            )
+
+        if provider == "simulation":
+            outcome = self.salary_account_simulation_outcome.lower()
+
+            if outcome not in {"pending", "failed"}:
+                raise ValueError(
+                    "Simulation outcome must be 'pending' or 'failed'."
+                )
+        currency = self.salary_account_currency_code.strip().upper()
+
+        if len(currency) != 3 or not currency.isalpha():
+            raise ValueError(
+                "Salary-account currency code must contain "
+                "exactly three letters."
+            )
+
+        self.salary_account_currency_code = currency
+
+        if not provider.strip():
+            raise ValueError(
+                "Salary-account provider cannot be empty."
+            )
+
+        self.salary_account_provider = provider
+
+        webhook_provider = self.payment_webhook_provider.strip().lower()
+        if not webhook_provider:
+            raise ValueError("Payment webhook provider cannot be empty.")
+        self.payment_webhook_provider = webhook_provider
+
+        if environment in {"production", "prod"} and webhook_provider == "simulation":
+            raise ValueError("The simulation payment webhook provider cannot be used in production.")
+
+        if self.payment_webhook_secret is not None:
+            webhook_secret_value = self.payment_webhook_secret.get_secret_value()
+            if len(webhook_secret_value) < 32:
+                raise ValueError(
+                    "Payment webhook secret must contain at least 32 characters."
+                )
+
+        return self
 
 
 @lru_cache

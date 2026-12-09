@@ -27,3 +27,54 @@ one application deployment and PostgreSQL database.
 ```bash
 git clone https://github.com/So-Prince/PaySplit-Project.git
 cd PaySplit-Project
+```
+## Phase 7 — Incoming salary payments
+
+Phase 7 adds a provider-neutral incoming-payment webhook boundary. It accepts
+only the configured provider name and verifies an HMAC-SHA256 signature over
+the exact raw request body using `PAYMENT_WEBHOOK_SECRET` and the
+`X-PaySplit-Signature: sha256=<hex>` header.
+
+The normalized event contract contains:
+- `event_reference`: unique provider notification ID;
+- `payment_reference`: stable provider payment ID (used to prevent double posting);
+- `account_reference`: provider-issued PaySplit salary-account reference;
+- `amount_minor` and `currency_code`;
+- provider-confirmed settlement status and payment category.
+
+Only a settled event explicitly categorized by the configured provider as
+`salary`, matched to an active salary account, with matching currency and an
+eligible account owner, can post a salary receipt. The journal debits the
+provider-clearing platform account and credits the customer's salary ledger
+account. Amounts are integer minor units (for NGN, kobo). Expected salary day
+is not consulted and never triggers posting.
+
+The API stores normalized metadata and a SHA-256 payload digest only. It does
+not store raw webhook bodies, signatures, payer bank details, or secrets.
+Duplicate event IDs and repeated payment references cannot create a second
+journal receipt. Unsettled, non-salary, mismatched, and ineligible events do
+not credit the customer's ledger; ambiguous cases are marked for review.
+
+### Local webhook configuration
+
+Set a long random secret in your local `.env` (never commit it):
+
+```env
+PAYMENT_WEBHOOK_PROVIDER=simulation
+PAYMENT_WEBHOOK_SECRET=your-long-random-secret
+```
+
+The endpoint is:
+
+```text
+POST /api/v1/webhooks/payments/{provider_name}
+X-PaySplit-Signature: sha256=<HMAC-SHA256 hex digest>
+```
+
+This is a generic development integration contract, not a production bank
+integration. Before production, implement and test the selected provider's
+official signature algorithm, event schema, account-reference semantics,
+settlement finality, status lookup/reconciliation API, and operational
+procedures. The simulation provider must not be used in production. Phase 7
+posts confirmed salary receipts only; it does not execute split rules or
+external transfers.

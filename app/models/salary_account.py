@@ -10,6 +10,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -101,6 +102,11 @@ class SalaryAccount(Base):
             "provisioned_at IS NOT NULL"
             ")",
             name="ck_salary_account_active_has_details",
+        ),
+        UniqueConstraint(
+            "id",
+            "user_id",
+            name="uq_salary_accounts_id_user_id",
         ),
         Index(
             "ix_salary_accounts_user_status",

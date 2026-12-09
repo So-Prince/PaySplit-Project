@@ -27,3 +27,17 @@ class SalaryAccountResponse(BaseModel):
     currency_code: str | None = None
     provisioned_at: datetime | None = None
     message: str
+
+
+class SalaryProvisioningRequestResponse(BaseModel):
+    id: int
+    status: str
+    provider_name: str
+    provider_request_reference: str | None
+    failure_code: str | None
+    failure_message: str | None
+    is_simulated: bool
+    requires_reconciliation: bool
+    requested_at: datetime
+    completed_at: datetime | None
+    message: str

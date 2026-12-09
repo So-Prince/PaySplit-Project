@@ -5,6 +5,7 @@ from app.api.v1.endpoints import (
     beneficiaries,
     health,
     onboarding,
+    payment_webhooks,
     salary_accounts,
     split_rules,
     users,
@@ -30,3 +31,5 @@ api_router.include_router(split_rules.router)
 
 # Phase 5.1: Salary account and salary settings
 api_router.include_router(salary_accounts.router)
+# Phase 7: verified incoming-payment events and salary receipt posting
+api_router.include_router(payment_webhooks.router)

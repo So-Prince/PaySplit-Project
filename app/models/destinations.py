@@ -12,6 +12,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -58,6 +59,11 @@ class Wallet(Base):
         CheckConstraint(
             "target_amount IS NULL OR target_amount > 0",
             name="ck_wallet_target_amount_positive",
+        ),
+        UniqueConstraint(
+            "id",
+            "user_id",
+            name="uq_wallets_id_user_id",
         ),
         Index(
             "ix_wallets_user_archived",
