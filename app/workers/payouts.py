@@ -17,27 +17,6 @@ from app.services.payout_providers import PayoutProvider, get_payout_provider
 logger = logging.getLogger("paysplit.workers.payouts")
 
 
-def _zero_dispatch_counts() -> dict[str, int]:
-    return {
-        "claimed": 0,
-        "accepted": 0,
-        "rejected": 0,
-        "needs_reconciliation": 0,
-        "already_handled": 0,
-        "failed": 0,
-    }
-
-
-def _zero_provider_event_counts() -> dict[str, int]:
-    return {
-        "claimed": 0,
-        "processed": 0,
-        "needs_review": 0,
-        "retry_scheduled": 0,
-        "failed": 0,
-    }
-
-
 def validate_worker_configuration(config=settings) -> None:
     """Fail closed unless the read-only Paystack verification adapter is configured."""
     if config.payout_provider != "paystack":
