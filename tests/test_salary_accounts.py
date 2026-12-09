@@ -340,10 +340,18 @@ def test_salary_account_endpoints_require_authentication(client):
         "/api/v1/salary-account/settings",
         json={"expected_salary_day": 25},
     )
+    summary_response = client.get(
+        "/api/v1/salary-account/financial-summary",
+    )
+    receipts_response = client.get(
+        "/api/v1/salary-account/receipts",
+    )
 
     assert account_response.status_code == 401
     assert settings_response.status_code == 401
     assert update_response.status_code == 401
+    assert summary_response.status_code == 401
+    assert receipts_response.status_code == 401
 
 def test_provisioning_endpoint_returns_409_for_second_pending_request(
     client,
