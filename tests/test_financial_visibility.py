@@ -19,6 +19,7 @@ from app.models.ledger import (
     LedgerNormalBalance,
 )
 from app.models.user import User
+from app.api.v1.endpoints.transactions import _transaction_amount
 from app.services.financial_visibility import (
     ensure_wallet_can_be_archived,
     get_wallet_financial_summary,
@@ -155,3 +156,51 @@ def test_wallet_with_funds_cannot_be_archived(db):
         ensure_wallet_can_be_archived(db, wallet)
 
     assert error.value.status_code == 409
+
+
+
+def test_transaction_amount_sums_all_debit_entries(db):
+    user, wallet, account = create_wallet_context(db)
+    unique = uuid4().hex
+    transaction = JournalTransaction(
+        transaction_reference=f"AMOUNT-{unique}",
+        transaction_type=JournalTransactionType.WALLET_ALLOCATION,
+        status=JournalTransactionStatus.POSTED,
+        currency_code="NGN",
+        idempotency_scope=f"amount-{unique}",
+        idempotency_key=unique,
+        user_id=user.id,
+        posted_at=datetime.now(timezone.utc),
+    )
+    db.add(transaction)
+    db.flush()
+
+    db.add_all([
+        LedgerEntry(
+            journal_transaction_id=transaction.id,
+            ledger_account_id=account.id,
+            line_number=1,
+            direction=LedgerEntryDirection.DEBIT,
+            amount_minor=10000,
+            currency_code="NGN",
+        ),
+        LedgerEntry(
+            journal_transaction_id=transaction.id,
+            ledger_account_id=account.id,
+            line_number=2,
+            direction=LedgerEntryDirection.DEBIT,
+            amount_minor=2500,
+            currency_code="NGN",
+        ),
+        LedgerEntry(
+            journal_transaction_id=transaction.id,
+            ledger_account_id=account.id,
+            line_number=3,
+            direction=LedgerEntryDirection.CREDIT,
+            amount_minor=12500,
+            currency_code="NGN",
+        ),
+    ])
+    db.flush()
+
+    assert _transaction_amount(db, transaction.id) == 12500
