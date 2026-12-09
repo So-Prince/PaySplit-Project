@@ -192,3 +192,67 @@ def test_paystack_transfer_server_error_is_unknown_and_not_retryable():
     provider.close()
     assert exc.value.code == "provider_outcome_unknown"
     assert exc.value.retryable is False
+
+
+def test_paystack_creates_nuban_recipient_and_returns_recipient_code():
+    def handler(request):
+        assert request.method == "POST"
+        assert request.url.path == "/transferrecipient"
+        payload = __import__("json").loads(request.content)
+        assert payload == {
+            "type": "nuban",
+            "name": "Ada Example",
+            "account_number": "0123456789",
+            "bank_code": "058",
+            "currency": "NGN",
+        }
+        return httpx.Response(
+            200,
+            json={
+                "status": True,
+                "data": {
+                    "recipient_code": "RCP_test_123",
+                    "name": "Ada Example",
+                },
+            },
+        )
+
+    provider = PaystackProvider(
+        secret_key="sk_test_example",
+        base_url="https://api.paystack.co",
+        transport=httpx.MockTransport(handler),
+    )
+    recipient = provider.create_recipient(
+        name="Ada Example",
+        account_number="0123456789",
+        bank_code="058",
+        currency_code="NGN",
+    )
+    provider.close()
+
+    assert recipient.recipient_code == "RCP_test_123"
+    assert recipient.account_number_last4 == "6789"
+    assert recipient.bank_code == "058"
+
+
+def test_paystack_recipient_creation_server_error_is_unknown():
+    provider = PaystackProvider(
+        secret_key="sk_test_example",
+        base_url="https://api.paystack.co",
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(
+                500,
+                json={"status": False, "message": "Internal server error"},
+            )
+        ),
+    )
+    with pytest.raises(PayoutProviderError) as exc:
+        provider.create_recipient(
+            name="Ada Example",
+            account_number="0123456789",
+            bank_code="058",
+            currency_code="NGN",
+        )
+    provider.close()
+    assert exc.value.code == "provider_outcome_unknown"
+    assert exc.value.retryable is False
