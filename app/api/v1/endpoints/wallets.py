@@ -1,6 +1,7 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -12,13 +13,14 @@ from app.models.journal import (
     LedgerEntry,
     LedgerEntryDirection,
 )
-from app.models.ledger import LedgerAccount, LedgerAccountScope
+from app.models.ledger import LedgerAccount, LedgerAccountScope, LedgerAccountType
 from app.models.user import User
 from app.schemas.destinations import WalletCreateRequest, WalletResponse, WalletUpdateRequest
 from app.services.destinations import get_owned_wallet, wallet_response_data
 from app.services.eligibility import FinancialOperation
 from app.services.financial_visibility import ensure_wallet_can_be_archived
 from app.services.split_rules import ensure_destination_has_no_split_rule
+from app.services.statements import create_account_statement_pdf
 
 router = APIRouter(prefix="/wallets", tags=["Wallets"])
 
@@ -169,3 +171,50 @@ def archive_wallet(
     wallet.updated_at = utc_now()
     db.commit()
     return {"message": "Wallet archived successfully.", "wallet_id": wallet.id}
+
+
+@router.get("/{wallet_id}/statement.pdf")
+def download_wallet_statement(
+    wallet_id: int,
+    start_date: date = Query(...),
+    end_date: date = Query(...),
+    current_user: User = Depends(
+        require_eligibility(FinancialOperation.VIEW_DASHBOARD)
+    ),
+    db: Session = Depends(get_db),
+):
+    """Download a PDF statement for one Wallet owned by the current user."""
+    wallet = get_owned_wallet(
+        db=db,
+        wallet_id=wallet_id,
+        user_id=current_user.id,
+    )
+    ledger_account = db.scalar(
+        select(LedgerAccount).where(
+            LedgerAccount.wallet_id == wallet.id,
+            LedgerAccount.user_id == current_user.id,
+            LedgerAccount.scope == LedgerAccountScope.USER,
+            LedgerAccount.account_type == LedgerAccountType.CUSTOMER_WALLET,
+        )
+    )
+    if ledger_account is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Wallet ledger account is not initialized.",
+        )
+
+    pdf_content = create_account_statement_pdf(
+        db,
+        ledger_account,
+        start_date=start_date,
+        end_date=end_date,
+    )
+    filename = (
+        f"paysplit-wallet-{wallet.id}-statement-{start_date.isoformat()}-"
+        f"{end_date.isoformat()}.pdf"
+    )
+    return StreamingResponse(
+        iter([pdf_content]),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
