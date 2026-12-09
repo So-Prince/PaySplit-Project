@@ -157,6 +157,12 @@ class PaystackProvider:
 
         data = payload.get("data")
         if not isinstance(data, dict) and path not in {"/bank", "/balance"}:
+            if method == "POST" and path == "/transferrecipient":
+                raise PayoutProviderError(
+                    "Paystack recipient creation response is incomplete; reconcile before retrying.",
+                    code="provider_outcome_unknown",
+                    retryable=False,
+                )
             raise PayoutProviderError(
                 "Paystack response did not contain the expected data.",
                 code="provider_invalid_response",
@@ -233,8 +239,9 @@ class PaystackProvider:
         recipient_code = str(data.get("recipient_code") or "")
         if not recipient_code:
             raise PayoutProviderError(
-                "Paystack did not return a recipient reference.",
-                code="provider_invalid_response",
+                "Paystack did not return a recipient reference; reconcile before retrying.",
+                code="provider_outcome_unknown",
+                retryable=False,
             )
         return ProviderRecipient(
             recipient_code=recipient_code,
