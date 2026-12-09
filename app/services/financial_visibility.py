@@ -48,9 +48,12 @@ def get_wallet_financial_summary(db, wallet: Wallet) -> dict:
         balance_status = "available"
 
     if wallet.target_amount and wallet.target_amount > 0:
-        target_progress = min(
-            (balance / wallet.target_amount) * Decimal("100"),
-            Decimal("100"),
+        target_progress = max(
+            Decimal("0.00"),
+            min(
+                (balance / wallet.target_amount) * Decimal("100"),
+                Decimal("100"),
+            ),
         ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     else:
         target_progress = None
