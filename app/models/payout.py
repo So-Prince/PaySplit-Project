@@ -209,6 +209,7 @@ class OutboxEvent(Base):
 
     __table_args__ = (
         UniqueConstraint("deduplication_key", name="uq_outbox_events_deduplication"),
+        CheckConstraint("attempts >= 0", name="ck_outbox_events_attempts_nonnegative"),
         Index("ix_outbox_events_ready", "status", "available_at"),
         Index("ix_outbox_events_aggregate", "aggregate_type", "aggregate_id"),
     )
