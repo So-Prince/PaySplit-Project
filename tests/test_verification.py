@@ -1,5 +1,3 @@
-import re
-
 from datetime import datetime, timezone
 
 from app.core.security import (
@@ -14,7 +12,7 @@ from app.models.verification import (
     VerificationStatus,
 )
 
-from tests.conftest import TestingSessionLocal
+from tests.conftest import TestingSessionLocal, get_auth_email_token
 
 
 def _register_and_login(client, caplog, email):
@@ -32,14 +30,7 @@ def _register_and_login(client, caplog, email):
 
     assert registration.status_code == 201
 
-    match = re.search(
-        r"DEVELOPMENT EMAIL VERIFICATION: recipient=.*? token=(\S+)",
-        caplog.text,
-    )
-
-    assert match is not None
-
-    verification_token = match.group(1)
+    verification_token = get_auth_email_token(email, "email_verification")
 
     verification = client.post(
         "/api/v1/auth/verify-email",
