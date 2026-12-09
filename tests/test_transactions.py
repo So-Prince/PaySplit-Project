@@ -254,6 +254,7 @@ def test_wallet_transaction_history_is_scoped_to_owned_wallet(client, caplog):
         data = response.json()
         assert len(data) == 1
         assert data[0]["id"] == transaction.id
+        assert data[0]["amount_minor"] == 12500
     finally:
         db.close()
 
