@@ -193,6 +193,28 @@ class Beneficiary(Base):
         nullable=False,
     )
 
+    # Bank routing code and provider recipient reference are operational
+    # metadata, not substitutes for verifying the encrypted account number.
+    bank_code: Mapped[str | None] = mapped_column(
+        String(30),
+        nullable=True,
+    )
+
+    payout_provider: Mapped[str | None] = mapped_column(
+        String(30),
+        nullable=True,
+    )
+
+    provider_recipient_code: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+
+    account_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
     account_number_encrypted: Mapped[str] = mapped_column(
         Text,
         nullable=False,
