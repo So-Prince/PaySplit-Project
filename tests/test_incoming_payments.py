@@ -29,6 +29,17 @@ from app.services.incoming_payments import (
 )
 from tests.conftest import TestingSessionLocal
 
+from app.models.split_execution import (
+    SplitExecution,
+    SplitExecutionType,
+    SplitExecutionStatus,
+)
+from app.services.split_execution import (
+    execute_split_for_salary_receipt,
+    _minor_units,
+    _percentage_minor,
+)
+from decimal import Decimal
 
 def make_owner(db, *, approved=True):
     user = User(
@@ -266,3 +277,185 @@ def test_event_reference_cannot_be_reused_with_different_payload(client):
         assert db.query(JournalTransaction).count() == 1
     finally:
         db.close()
+def test_salary_receipt_creates_automatic_split_execution(client):
+    db = TestingSessionLocal()
+
+    try:
+        user, _ = make_owner(db)
+
+        record, created = process(db, make_event())
+
+        assert created is True
+        assert record.processing_status == PaymentEventStatus.POSTED
+
+        execution = db.scalar(
+            select(SplitExecution).where(
+                SplitExecution.salary_receipt_transaction_id
+                == record.journal_transaction_id,
+                SplitExecution.execution_type
+                == SplitExecutionType.AUTOMATIC,
+            )
+        )
+
+        assert execution is not None
+        assert execution.user_id == user.id
+        assert execution.original_salary_minor == 25_000_000
+        assert execution.available_minor == 25_000_000
+        assert execution.allocated_minor == 0
+        assert execution.remaining_minor == 25_000_000
+        assert execution.status == SplitExecutionStatus.SUCCESSFUL
+
+    finally:
+        db.close()
+
+
+def test_duplicate_salary_event_does_not_create_duplicate_execution(client):
+    db = TestingSessionLocal()
+
+    try:
+        make_owner(db)
+
+        event = make_event()
+
+        first, created_first = process(db, event)
+        second, created_second = process(db, event)
+
+        assert created_first is True
+        assert created_second is False
+
+        assert first.journal_transaction_id == second.journal_transaction_id
+
+        executions = db.scalars(
+            select(SplitExecution).where(
+                SplitExecution.salary_receipt_transaction_id
+                == first.journal_transaction_id
+            )
+        ).all()
+
+        assert len(executions) == 1
+        assert executions[0].execution_type == SplitExecutionType.AUTOMATIC
+
+    finally:
+        db.close()
+
+
+def test_manual_execution_is_idempotent(client):
+    db = TestingSessionLocal()
+
+    try:
+        user, _ = make_owner(db)
+
+        record, _ = process(db, make_event())
+
+        key = "manual-receipt-123456"
+
+        first = execute_split_for_salary_receipt(
+            db,
+            receipt_id=record.journal_transaction_id,
+            user_id=user.id,
+            execution_type=SplitExecutionType.MANUAL,
+            idempotency_key=key,
+        )
+        db.commit()
+
+        second = execute_split_for_salary_receipt(
+            db,
+            receipt_id=record.journal_transaction_id,
+            user_id=user.id,
+            execution_type=SplitExecutionType.MANUAL,
+            idempotency_key=key,
+        )
+
+        assert first.id == second.id
+        assert second.execution_type == SplitExecutionType.MANUAL
+
+    finally:
+        db.close()
+
+
+def test_manual_execution_rejects_different_key_for_existing_execution(client):
+    db = TestingSessionLocal()
+
+    try:
+        user, _ = make_owner(db)
+
+        record, _ = process(db, make_event())
+
+        execute_split_for_salary_receipt(
+            db,
+            receipt_id=record.journal_transaction_id,
+            user_id=user.id,
+            execution_type=SplitExecutionType.MANUAL,
+            idempotency_key="manual-receipt-123456",
+        )
+        db.commit()
+
+        with pytest.raises(HTTPException) as error:
+            execute_split_for_salary_receipt(
+                db,
+                receipt_id=record.journal_transaction_id,
+                user_id=user.id,
+                execution_type=SplitExecutionType.MANUAL,
+                idempotency_key="another-manual-key-123",
+            )
+
+        assert error.value.status_code == 409
+
+    finally:
+        db.close()
+
+
+def test_failed_automatic_execution_rolls_back_salary_receipt(
+    client,
+    monkeypatch,
+):
+    import app.services.incoming_payments as incoming_service
+
+    db = TestingSessionLocal()
+
+    try:
+        make_owner(db)
+
+        def fail_execution(*args, **kwargs):
+            raise RuntimeError("Simulated split execution failure.")
+
+        monkeypatch.setattr(
+            incoming_service,
+            "execute_split_for_salary_receipt",
+            fail_execution,
+        )
+
+        with pytest.raises(RuntimeError):
+            process(db, make_event())
+
+        db.rollback()
+
+        assert db.query(JournalTransaction).count() == 0
+        assert db.query(IncomingPaymentEvent).count() == 0
+
+    finally:
+        db.close()
+
+
+def test_percentage_allocation_uses_original_salary():
+    assert _percentage_minor(
+        25_000_000,
+        Decimal("10"),
+    ) == 2_500_000
+
+    assert _percentage_minor(
+        25_000_000,
+        Decimal("15.50"),
+    ) == 3_875_000
+
+
+def test_percentage_allocation_rounds_down_to_minor_unit():
+    assert _percentage_minor(
+        101,
+        Decimal("33.3333"),
+    ) == 33
+
+
+def test_fixed_amount_converts_to_minor_units():
+    assert _minor_units(Decimal("50000.00")) == 5_000_000
+    assert _minor_units(Decimal("1250.50")) == 125_050

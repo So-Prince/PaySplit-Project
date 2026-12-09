@@ -78,7 +78,7 @@ class IncomingPaymentEvent(Base):
     )
     
     processing_status: Mapped[str] = mapped_column(
-    String(11),
+    String(12),
     default=PaymentEventStatus.RECEIVED,
     nullable=False,
 )

@@ -33,6 +33,7 @@ class FinancialOperation(str, Enum):
     # Restricted financial operations
     ACTIVATE_SPLIT_RULES = "activate_split_rules"
     RECEIVE_SALARY = "receive_salary"
+    EXECUTE_SPLIT = "execute_split"
     EXECUTE_BENEFICIARY_TRANSFER = "execute_beneficiary_transfer"
     MOVE_WALLET_FUNDS_TO_SALARY = "move_wallet_funds_to_salary"
 
@@ -52,6 +53,7 @@ RESTRICTED_OPERATIONS = frozenset(
     {
         FinancialOperation.ACTIVATE_SPLIT_RULES,
         FinancialOperation.RECEIVE_SALARY,
+        FinancialOperation.EXECUTE_SPLIT,
         FinancialOperation.EXECUTE_BENEFICIARY_TRANSFER,
         FinancialOperation.MOVE_WALLET_FUNDS_TO_SALARY,
     }

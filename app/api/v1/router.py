@@ -7,6 +7,7 @@ from app.api.v1.endpoints import (
     onboarding,
     payment_webhooks,
     salary_accounts,
+    split_executions,
     split_rules,
     users,
     verification,
@@ -22,14 +23,14 @@ api_router.include_router(users.router)
 api_router.include_router(verification.router)
 api_router.include_router(onboarding.router)
 
-# Phase 4: Destination management
+# Destination management
 api_router.include_router(wallets.router)
 api_router.include_router(beneficiaries.router)
 
-# Phase 4.3: Split Rule management
+# Split-rule configuration and execution
 api_router.include_router(split_rules.router)
+api_router.include_router(split_executions.router)
 
-# Phase 5.1: Salary account and salary settings
+# Salary account and incoming salary payments
 api_router.include_router(salary_accounts.router)
-# Phase 7: verified incoming-payment events and salary receipt posting
 api_router.include_router(payment_webhooks.router)

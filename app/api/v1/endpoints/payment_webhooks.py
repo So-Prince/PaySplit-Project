@@ -87,11 +87,11 @@ async def receive_payment_webhook(
             "accepted": True,
             "duplicate_event": not created,
             "event_reference": record.event_reference,
-            "processing_status": record.processing_status.value,
+            "processing_status": str(record.processing_status),
             "journal_transaction_id": record.journal_transaction_id,
             "message": (
                 "Payment event recorded."
-                if record.processing_status.value == "posted"
+                if str(record.processing_status) == "posted"
                 else "Payment event recorded; no salary funds were posted."
             ),
         }

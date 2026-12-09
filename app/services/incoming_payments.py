@@ -23,6 +23,8 @@ from app.schemas.payment_event import ProviderPaymentEventRequest
 from app.services.eligibility import FinancialOperation, enforce_eligibility
 from app.services.ledger_posting import post_journal_transaction
 
+from app.models.split_execution import SplitExecutionType
+from app.services.split_execution import execute_split_for_salary_receipt
 
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
@@ -298,6 +300,14 @@ def _process_verified_event(
 
     record.salary_account_id = salary_account.id
     record.journal_transaction_id = transaction.id
+
+    execute_split_for_salary_receipt(
+        db,
+        receipt_id=transaction.id,
+        user_id=salary_account.user_id,
+        execution_type=SplitExecutionType.AUTOMATIC,
+    )
+
     _event_status(record, PaymentEventStatus.POSTED)
     db.commit()
     db.refresh(record)

@@ -238,6 +238,25 @@ def refresh_tokens(
         )
 
     if session.revoked_at is not None:
+
+        # A revoked token with a replacement pointer was previously
+        # rotated. Its reuse may indicate token theft or replay.
+        if session.replaced_by_session_id is not None:
+
+            active_sessions = db.scalars(
+                select(RefreshSession)
+                .where(
+                    RefreshSession.user_id == session.user_id,
+                    RefreshSession.revoked_at.is_(None),
+                )
+                .with_for_update()
+            ).all()
+
+            for active_session in active_sessions:
+                active_session.revoked_at = utc_now()
+
+            db.commit()
+
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Refresh token has been revoked.",

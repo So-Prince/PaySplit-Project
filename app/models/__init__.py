@@ -83,6 +83,11 @@ __all__ = [
     "JournalTransactionStatus",
     "LedgerEntry",
     "LedgerEntryDirection",
+    "SplitExecution",
+    "SplitExecutionType",
+    "SplitExecutionStatus",
+    "SplitAllocation",
+    "SplitAllocationStatus",
 ]
 from app.models.payment_event import (
     IncomingPaymentEvent,
@@ -90,7 +95,13 @@ from app.models.payment_event import (
     PaymentSettlementStatus,
     PaymentCategory,
 )
-
+from app.models.split_execution import (
+    SplitExecution,
+    SplitExecutionType,
+    SplitExecutionStatus,
+    SplitAllocation,
+    SplitAllocationStatus,
+)
 __all__ += [
     "IncomingPaymentEvent",
     "PaymentEventStatus",
