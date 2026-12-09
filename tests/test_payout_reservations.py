@@ -221,3 +221,41 @@ def test_reservation_rejects_unverified_beneficiary(client):
         assert db.query(PayoutTransfer).count() == 0
     finally:
         db.close()
+
+
+def test_reservation_journal_failure_leaves_no_partial_payout(client, monkeypatch):
+    import app.services.payout_reservations as reservation_service
+
+    db = TestingSessionLocal()
+    try:
+        execution, allocation, beneficiary, salary_ledger = _prepared_payout(db)
+
+        def fail_posting(*args, **kwargs):
+            raise RuntimeError("Simulated ledger posting failure.")
+
+        monkeypatch.setattr(
+            reservation_service,
+            "post_journal_transaction",
+            fail_posting,
+        )
+
+        with pytest.raises(RuntimeError, match="Simulated"):
+            reserve_beneficiary_payout(
+                db,
+                execution=execution,
+                allocation=allocation,
+                beneficiary=beneficiary,
+                salary_ledger=salary_ledger,
+            )
+        db.rollback()
+
+        assert db.query(PayoutTransfer).count() == 0
+        assert db.query(OutboxEvent).count() == 0
+        assert db.query(LedgerAccount).filter(
+            LedgerAccount.account_type == LedgerAccountType.BENEFICIARY_PAYABLE
+        ).count() == 0
+        assert db.query(JournalTransaction).filter(
+            JournalTransaction.transaction_type == JournalTransactionType.ADJUSTMENT
+        ).count() == 0
+    finally:
+        db.close()
