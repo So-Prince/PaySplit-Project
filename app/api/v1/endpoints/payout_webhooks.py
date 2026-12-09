@@ -63,10 +63,21 @@ async def receive_paystack_webhook(
     if not reference:
         raise HTTPException(status_code=400, detail="Transfer reference is missing.")
 
-    # Paystack's transfer event schema does not provide a universal
-    # webhook event ID. A digest of the exact signed body gives retries
-    # of the same payload a stable, non-sensitive deduplication key.
-    event_id = hashlib.sha256(raw_body).hexdigest()
+    amount_value = data.get("amount")
+    amount_minor = int(amount_value) if type(amount_value) is int else None
+    provider_status = str(data.get("status") or "").lower()
+    transfer_code = str(data.get("transfer_code") or "") or None
+    currency = str(data.get("currency") or "NGN").upper()
+
+    # Paystack does not provide a universal webhook event ID for transfer
+    # events. Build a stable semantic ID so retries with harmless payload
+    # formatting changes still deduplicate; retain the raw-body digest
+    # separately for integrity/audit purposes.
+    event_identity = "|".join(
+        [event_type, reference, transfer_code or "", provider_status]
+    )
+    event_id = hashlib.sha256(event_identity.encode("utf-8")).hexdigest()
+    payload_sha256 = hashlib.sha256(raw_body).hexdigest()
     existing = db.scalar(
         select(PayoutProviderEvent).where(
             PayoutProviderEvent.provider == "paystack",
@@ -75,12 +86,6 @@ async def receive_paystack_webhook(
     )
     if existing is not None:
         return {"received": True, "duplicate": True}
-
-    amount_value = data.get("amount")
-    amount_minor = int(amount_value) if isinstance(amount_value, (int, float)) else None
-    provider_status = str(data.get("status") or "").lower()
-    transfer_code = str(data.get("transfer_code") or "") or None
-    currency = str(data.get("currency") or "NGN").upper()
 
     # Store only the fields needed for reconciliation. Never persist the
     # complete provider payload because it may contain bank/account PII.
@@ -100,7 +105,7 @@ async def receive_paystack_webhook(
             provider_event_id=event_id,
             event_type=event_type,
             transfer_reference=reference,
-            payload_sha256=event_id,
+            payload_sha256=payload_sha256,
             processing_status="received",
         )
     )
