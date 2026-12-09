@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -154,7 +156,7 @@ def _reconcile_latest_attempt(
             "amount": provider_transfer.amount_minor,
             "currency": provider_transfer.currency_code,
         }
-    attempt.finished_at = attempt.finished_at or payout.updated_at
+    attempt.finished_at = attempt.finished_at or datetime.now(timezone.utc)
     payout.provider_transfer_code = (
         provider_transfer.provider_code or payout.provider_transfer_code
     )
