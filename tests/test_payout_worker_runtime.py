@@ -41,9 +41,13 @@ def _config(**overrides):
 def test_worker_once_runs_reconciliation_and_dispatch_in_separate_sessions(monkeypatch):
     sessions = [FakeSession(), FakeSession()]
     calls = []
+    session_index = 0
 
     def session_factory():
-        return sessions[len([call for call in calls if call[0] == "session"])]
+        nonlocal session_index
+        session = sessions[session_index]
+        session_index += 1
+        return session
 
     def run_events(db, **kwargs):
         calls.append(("events", db, kwargs))
