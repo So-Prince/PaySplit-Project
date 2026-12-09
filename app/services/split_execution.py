@@ -45,6 +45,7 @@ from app.services.eligibility import (
 )
 from app.services.ledger_balances import get_ledger_account_balance
 from app.services.ledger_posting import post_journal_transaction
+from app.services.notifications import create_notification
 from app.models.user import User
 
 def utc_now():
@@ -652,6 +653,34 @@ def execute_split_for_salary_receipt(
     )
     execution.completed_at = utc_now()
     db.flush()
+
+    allocated_amount = execution.allocated_minor / 100
+    remaining_amount = execution.remaining_minor / 100
+    status_label = execution.status.value.replace("_", " ").title()
+    create_notification(
+        db,
+        user_id=user_id,
+        notification_type="split_execution_completed",
+        title="Salary split completed",
+        body=(
+            f"Your {execution.execution_type.value} salary split is "
+            f"{status_label.lower()}. "
+            f"{execution.currency_code} {allocated_amount:,.2f} allocated; "
+            f"{execution.currency_code} {remaining_amount:,.2f} remains "
+            "in your Salary Account."
+        ),
+        deduplication_key=f"split_execution:{execution.id}",
+        data={
+            "split_execution_id": execution.id,
+            "salary_receipt_transaction_id": receipt.id,
+            "execution_type": execution.execution_type.value,
+            "status": execution.status.value,
+            "currency_code": execution.currency_code,
+            "original_salary_minor": execution.original_salary_minor,
+            "allocated_minor": execution.allocated_minor,
+            "remaining_minor": execution.remaining_minor,
+        },
+    )
 
     return execution
 
