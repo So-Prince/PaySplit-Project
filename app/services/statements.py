@@ -5,7 +5,7 @@ from xml.sax.saxutils import escape
 
 from fastapi import HTTPException, status
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
+from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
@@ -26,7 +26,7 @@ from app.models.journal import (
     LedgerEntry,
     LedgerEntryDirection,
 )
-from app.models.ledger import LedgerAccount, LedgerNormalBalance
+from app.models.ledger import LedgerAccount, LedgerAccountScope, LedgerNormalBalance
 
 
 MAX_STATEMENT_DAYS = 366
@@ -62,6 +62,11 @@ def get_statement_data(
     end_date: date,
 ) -> dict:
     """Build an account-specific statement from posted ledger entries only."""
+    if account.scope != LedgerAccountScope.USER or account.user_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User financial account not found.",
+        )
     if start_date > end_date:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -85,6 +90,7 @@ def get_statement_data(
         )
         .where(
             LedgerEntry.ledger_account_id == account.id,
+            JournalTransaction.user_id == account.user_id,
             JournalTransaction.status == JournalTransactionStatus.POSTED,
             JournalTransaction.posted_at.is_not(None),
             JournalTransaction.posted_at < start_at,
@@ -127,6 +133,7 @@ def get_statement_data(
         )
         .where(
             LedgerEntry.ledger_account_id == account.id,
+            JournalTransaction.user_id == account.user_id,
             JournalTransaction.status == JournalTransactionStatus.POSTED,
             JournalTransaction.posted_at.is_not(None),
             JournalTransaction.posted_at >= start_at,
@@ -283,7 +290,7 @@ def render_statement_pdf(statement: dict) -> bytes:
     transactions = Table(
         table_data,
         repeatRows=1,
-        colWidths=[29 * mm, 38 * mm, 35 * mm, 73 * mm, 31 * mm, 31 * mm, 35 * mm],
+        colWidths=[29 * mm, 38 * mm, 35 * mm, 69 * mm, 31 * mm, 31 * mm, 34 * mm],
     )
     transactions.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1F3A5F")),
