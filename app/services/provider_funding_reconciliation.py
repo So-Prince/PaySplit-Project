@@ -87,6 +87,7 @@ def reconcile_provider_funding_statement(
         raise ProviderFundingReconciliationError("Statement currency must be a three-letter code.")
 
     normalized_lines = [_normalise_line(line) for line in lines]
+    normalized_lines.sort(key=lambda item: item["entry_reference"])
     seen_references = set()
     for line in normalized_lines:
         if line["currency_code"] != currency:
@@ -141,8 +142,21 @@ def reconcile_provider_funding_statement(
         transfer = None
 
         if line["settlement_status"] == "pending":
-            status = ProviderFundingStatementLineStatus.PENDING
-            discrepancy_code = None
+            previously_matched = db.scalar(
+                select(ProviderFundingStatementLine.id).where(
+                    ProviderFundingStatementLine.provider == normalized_provider,
+                    ProviderFundingStatementLine.provider_entry_reference
+                    == line["entry_reference"],
+                    ProviderFundingStatementLine.status
+                    == ProviderFundingStatementLineStatus.MATCHED,
+                ).limit(1)
+            )
+            if previously_matched is not None:
+                status = ProviderFundingStatementLineStatus.MISMATCH
+                discrepancy_code = "previously_settled_entry_reported_pending"
+            else:
+                status = ProviderFundingStatementLineStatus.PENDING
+                discrepancy_code = None
         else:
             transfer_query = select(ProviderFundingTransfer).where(
                 ProviderFundingTransfer.currency_code == currency,
