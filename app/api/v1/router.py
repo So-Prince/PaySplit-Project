@@ -9,14 +9,13 @@ from app.api.v1.endpoints import (
     salary_accounts,
     split_executions,
     split_rules,
+    transactions,
     users,
     verification,
     wallets,
 )
 
-
 api_router = APIRouter()
-
 api_router.include_router(health.router)
 api_router.include_router(auth.router)
 api_router.include_router(users.router)
@@ -27,9 +26,10 @@ api_router.include_router(onboarding.router)
 api_router.include_router(wallets.router)
 api_router.include_router(beneficiaries.router)
 
-# Split-rule configuration and execution
+# Split-rule configuration, execution and financial history
 api_router.include_router(split_rules.router)
 api_router.include_router(split_executions.router)
+api_router.include_router(transactions.router)
 
 # Salary account and incoming salary payments
 api_router.include_router(salary_accounts.router)
