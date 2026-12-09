@@ -1,13 +1,17 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import require_eligibility
 from app.models.destinations import Wallet
-from app.models.journal import JournalTransaction, LedgerEntry
+from app.models.journal import (
+    JournalTransaction,
+    LedgerEntry,
+    LedgerEntryDirection,
+)
 from app.models.ledger import LedgerAccount, LedgerAccountScope
 from app.models.user import User
 from app.schemas.destinations import WalletCreateRequest, WalletResponse, WalletUpdateRequest
@@ -106,6 +110,14 @@ def get_wallet_transactions(
             "transaction_type": tx.transaction_type.value,
             "status": tx.status.value,
             "currency_code": tx.currency_code,
+            "amount_minor": int(
+                db.scalar(
+                    select(func.coalesce(func.sum(LedgerEntry.amount_minor), 0)).where(
+                        LedgerEntry.journal_transaction_id == tx.id,
+                        LedgerEntry.direction == LedgerEntryDirection.DEBIT,
+                    )
+                ) or 0
+            ),
             "description": tx.description,
             "created_at": tx.created_at,
             "posted_at": tx.posted_at,
