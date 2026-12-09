@@ -25,6 +25,7 @@ from app.services.ledger_posting import post_journal_transaction
 
 from app.models.split_execution import SplitExecutionType
 from app.services.split_execution import execute_split_for_salary_receipt
+from app.services.notifications import create_notification
 
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
@@ -301,11 +302,30 @@ def _process_verified_event(
     record.salary_account_id = salary_account.id
     record.journal_transaction_id = transaction.id
 
-    execute_split_for_salary_receipt(
+    execution = execute_split_for_salary_receipt(
         db,
         receipt_id=transaction.id,
         user_id=salary_account.user_id,
         execution_type=SplitExecutionType.AUTOMATIC,
+    )
+
+    amount = event.amount_minor / 100
+    create_notification(
+        db,
+        user_id=salary_account.user_id,
+        notification_type="salary_received",
+        title="Salary payment received",
+        body=(
+            f"{event.currency_code} {amount:,.2f} was credited to your "
+            "PaySplit Salary Account."
+        ),
+        deduplication_key=f"salary_received:journal:{transaction.id}",
+        data={
+            "journal_transaction_id": transaction.id,
+            "transaction_reference": transaction.transaction_reference,
+            "amount_minor": event.amount_minor,
+            "currency_code": event.currency_code,
+        },
     )
 
     _event_status(record, PaymentEventStatus.POSTED)
