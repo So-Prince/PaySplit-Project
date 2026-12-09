@@ -9,7 +9,12 @@ from app.models.journal import (
 )
 from app.models.ledger import LedgerAccount, LedgerAccountType
 from app.models.payout import PayoutTransferStatus
-from app.models.split_execution import SplitAllocation, SplitAllocationStatus
+from app.models.split_execution import (
+    SplitAllocation,
+    SplitAllocationStatus,
+    SplitExecution,
+    SplitExecutionStatus,
+)
 from app.services.ledger_balances import get_ledger_account_balance
 from app.services.payout_accounting import (
     PayoutAccountingError,
@@ -59,6 +64,10 @@ def test_successful_payout_posts_settlement_once(client):
 
         allocation = db.get(SplitAllocation, payout.split_allocation_id)
         assert allocation.status == SplitAllocationStatus.ALLOCATED
+        execution = db.get(SplitExecution, payout.split_execution_id)
+        assert execution.status == SplitExecutionStatus.SUCCESSFUL
+        assert execution.allocated_minor == 500_000
+        assert execution.remaining_minor == 24_500_000
         first_journal_id = settlement.id
         repeated = settle_successful_payout(db, payout_transfer_id=payout_id)
         db.commit()
@@ -85,6 +94,10 @@ def test_definitive_failure_reverses_reservation_and_restores_salary(client):
         db.commit()
 
         assert payout.status == PayoutTransferStatus.FAILED
+        execution = db.get(SplitExecution, payout.split_execution_id)
+        assert execution.status == SplitExecutionStatus.FAILED
+        assert execution.allocated_minor == 0
+        assert execution.remaining_minor == 25_000_000
         balance = get_ledger_account_balance(db, salary_ledger_id, user_id=user_id)
         assert balance.balance_minor == 25_000_000
         payable = db.scalar(
@@ -121,6 +134,10 @@ def test_provider_reversal_restores_salary_after_successful_settlement(client):
         db.commit()
 
         assert payout.status == PayoutTransferStatus.REVERSED
+        execution = db.get(SplitExecution, payout.split_execution_id)
+        assert execution.status == SplitExecutionStatus.FAILED
+        assert execution.allocated_minor == 0
+        assert execution.remaining_minor == 25_000_000
         balance = get_ledger_account_balance(db, salary_ledger_id, user_id=user_id)
         assert balance.balance_minor == 25_000_000
         payable = db.scalar(
