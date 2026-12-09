@@ -155,3 +155,13 @@ def test_funding_requires_distinct_providers_and_positive_minor_units(client):
             _record(db, source_provider_reference=" ")
     finally:
         db.close()
+
+def test_funding_cannot_exceed_confirmed_source_provider_balance(client):
+    db = TestingSessionLocal()
+    try:
+        with pytest.raises(ProviderFundingError, match="exceeds the source"):
+            _record(db)
+        db.rollback()
+        assert db.query(ProviderFundingTransfer).count() == 0
+    finally:
+        db.close()
