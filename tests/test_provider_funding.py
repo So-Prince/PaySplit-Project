@@ -4,16 +4,74 @@ from sqlalchemy import select
 from app.models.journal import (
     JournalTransaction,
     JournalTransactionStatus,
+    JournalTransactionType,
     LedgerEntry,
     LedgerEntryDirection,
 )
-from app.models.ledger import LedgerAccount
+from app.models.ledger import (
+    LedgerAccount,
+    LedgerAccountScope,
+    LedgerAccountStatus,
+    LedgerAccountType,
+    LedgerNormalBalance,
+)
 from app.models.provider_funding import ProviderFundingTransfer
+from app.services.ledger_posting import post_journal_transaction
 from app.services.provider_funding import (
     ProviderFundingError,
+    _provider_clearing_account,
     record_verified_provider_funding,
 )
 from tests.conftest import TestingSessionLocal
+
+
+def _seed_source_balance(db, amount_minor=125_000):
+    source = _provider_clearing_account(
+        db, provider="simulation", currency_code="NGN"
+    )
+    suspense = LedgerAccount(
+        account_code="test-suspense:ngn",
+        name="Test suspense",
+        scope=LedgerAccountScope.PLATFORM,
+        account_type=LedgerAccountType.SUSPENSE,
+        normal_balance=LedgerNormalBalance.CREDIT,
+        currency_code="NGN",
+        status=LedgerAccountStatus.ACTIVE,
+    )
+    db.add(suspense)
+    db.flush()
+    journal = JournalTransaction(
+        transaction_reference="test_seed_provider_liquidity",
+        transaction_type=JournalTransactionType.ADJUSTMENT,
+        status=JournalTransactionStatus.PENDING,
+        currency_code="NGN",
+        description="Test-only opening source provider liquidity",
+        idempotency_scope="test_provider_funding",
+        idempotency_key="seed:simulation:001",
+        user_id=None,
+    )
+    db.add(journal)
+    db.flush()
+    db.add_all([
+        LedgerEntry(
+            journal_transaction_id=journal.id,
+            ledger_account_id=source.id,
+            line_number=1,
+            direction=LedgerEntryDirection.DEBIT,
+            amount_minor=amount_minor,
+            currency_code="NGN",
+        ),
+        LedgerEntry(
+            journal_transaction_id=journal.id,
+            ledger_account_id=suspense.id,
+            line_number=2,
+            direction=LedgerEntryDirection.CREDIT,
+            amount_minor=amount_minor,
+            currency_code="NGN",
+        ),
+    ])
+    db.flush()
+    post_journal_transaction(db, journal.id)
 
 
 def _record(db, **overrides):
@@ -33,7 +91,7 @@ def _record(db, **overrides):
 def test_confirmed_funding_posts_pooled_asset_movement_once(client):
     db = TestingSessionLocal()
     try:
-        transfer = _record(db)
+        _seed_source_balance(db)\n        transfer = _record(db)
         db.commit()
 
         assert transfer.id is not None
@@ -77,7 +135,7 @@ def test_confirmed_funding_posts_pooled_asset_movement_once(client):
 def test_funding_idempotency_key_cannot_be_reused_with_different_amount(client):
     db = TestingSessionLocal()
     try:
-        _record(db)
+        _seed_source_balance(db)\n        _record(db)
         db.commit()
         with pytest.raises(ProviderFundingError, match="conflicting"):
             _record(db, amount_minor=999_999)
