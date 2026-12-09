@@ -147,9 +147,23 @@ def reserve_beneficiary_payout(
             )
         return existing
 
+    # Lock the source ledger account before checking its posted balance.
+    # The salary-account row is also locked by the split execution path;
+    # this additional lock protects callers that use this service directly.
+    locked_salary_ledger = db.scalar(
+        select(LedgerAccount)
+        .where(
+            LedgerAccount.id == salary_ledger.id,
+            LedgerAccount.user_id == execution.user_id,
+        )
+        .with_for_update()
+    )
+    if locked_salary_ledger is None:
+        raise PayoutReservationError("Salary ledger account is unavailable.")
+
     balance = get_ledger_account_balance(
         db,
-        salary_ledger.id,
+        locked_salary_ledger.id,
         user_id=execution.user_id,
     )
     if balance.balance_minor < amount_minor:
@@ -188,7 +202,7 @@ def reserve_beneficiary_payout(
     db.add_all([
         LedgerEntry(
             journal_transaction_id=reservation.id,
-            ledger_account_id=salary_ledger.id,
+            ledger_account_id=locked_salary_ledger.id,
             line_number=1,
             direction=LedgerEntryDirection.DEBIT,
             amount_minor=amount_minor,
