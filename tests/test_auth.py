@@ -4,26 +4,12 @@ from app.core.encryption import decrypt_auth_email_token
 from app.models.payout import OutboxEvent
 from app.models.user import User
 from app.models.auth import RefreshSession
-from tests.conftest import TestingSessionLocal
+from tests.conftest import TestingSessionLocal, get_auth_email_token
 
 
-def extract_token_from_logs(log_text: str, token_type: str) -> str:
-    # Compatibility helper name; tokens are encrypted in the DB outbox,
-    # never emitted to application logs.
+def extract_token_from_logs(log_text: str, token_type: str, email: str) -> str:
     purpose = "email_verification" if token_type == "verification" else "password_reset"
-    db = TestingSessionLocal()
-    try:
-        event = db.scalar(
-            select(OutboxEvent)
-            .where(OutboxEvent.event_type == "auth.email_requested")
-            .order_by(OutboxEvent.id.desc())
-            .limit(1)
-        )
-        assert event is not None
-        assert event.payload["purpose"] == purpose
-        return decrypt_auth_email_token(event.payload["encrypted_token"])
-    finally:
-        db.close()
+    return get_auth_email_token(email, purpose)
 
 
 def registration_payload(email: str) -> dict:
@@ -43,7 +29,7 @@ def test_registration_verification_and_login(client, caplog):
     )
     assert registration_response.status_code == 201
 
-    token = extract_token_from_logs(caplog.text, "verification")
+    token = extract_token_from_logs(caplog.text, "verification", "prince@example.com")
     assert token not in caplog.text
 
     db = TestingSessionLocal()
@@ -106,7 +92,7 @@ def test_refresh_rotation_and_logout(client, caplog):
         "/api/v1/auth/register",
         json=registration_payload("refresh@example.com"),
     )
-    verification_token = extract_token_from_logs(caplog.text, "verification")
+    verification_token = extract_token_from_logs(caplog.text, "verification", "refresh@example.com")
 
     client.post("/api/v1/auth/verify-email", json={"token": verification_token})
 
