@@ -21,6 +21,7 @@ def claim_outbox_events(
     stale_after_seconds: int = 300,
     max_attempts: int = 8,
     now: datetime | None = None,
+    event_types: tuple[str, ...] | None = None,
 ) -> list[int]:
     """
     Claim ready outbox rows for one worker.
@@ -36,6 +37,9 @@ def claim_outbox_events(
         raise ValueError("Outbox stale lease must be at least 30 seconds.")
     if max_attempts < 1:
         raise ValueError("Outbox max_attempts must be positive.")
+
+    if event_types is not None and (not event_types or any(not item for item in event_types)):
+        raise ValueError("event_types must contain at least one non-empty event type.")
 
     current = now or utc_now()
     stale_before = current - timedelta(seconds=stale_after_seconds)
@@ -54,6 +58,7 @@ def claim_outbox_events(
     rows = db.scalars(
         select(OutboxEvent)
         .where(eligible)
+        .where(OutboxEvent.event_type.in_(event_types) if event_types is not None else True)
         .order_by(OutboxEvent.available_at, OutboxEvent.id)
         .limit(limit)
         .with_for_update(skip_locked=True)
