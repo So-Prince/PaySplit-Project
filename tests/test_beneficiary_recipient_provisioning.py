@@ -220,3 +220,44 @@ def test_account_detail_change_invalidates_provisioned_recipient(
         assert beneficiary.provider_recipient_status == "invalidated"
     finally:
         db.close()
+
+
+def test_definitive_recipient_rejection_can_be_retried(
+    client, caplog, monkeypatch
+):
+    from app.services.payout_providers import PayoutProviderError
+
+    headers = create_verified_user(
+        client, caplog, "recipient-definitive-retry@example.com"
+    )
+    provider = RecipientProvisioningProvider(
+        create_error=PayoutProviderError(
+            "Recipient rejected.",
+            code="provider_rejected",
+            retryable=False,
+        )
+    )
+    monkeypatch.setattr(
+        "app.api.v1.endpoints.beneficiaries.get_payout_provider",
+        lambda: provider,
+    )
+    payload = beneficiary_payload()
+    payload["bank_code"] = "058"
+    created = client.post(
+        "/api/v1/beneficiaries", headers=headers, json=payload
+    )
+    beneficiary_id = created.json()["id"]
+
+    first = client.post(
+        f"/api/v1/beneficiaries/{beneficiary_id}/provision-recipient",
+        headers=headers,
+    )
+    assert first.status_code == 502
+    provider.create_error = None
+
+    second = client.post(
+        f"/api/v1/beneficiaries/{beneficiary_id}/provision-recipient",
+        headers=headers,
+    )
+    assert second.status_code == 200
+    assert provider.create_calls == 2
