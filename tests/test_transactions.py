@@ -421,6 +421,8 @@ def test_transaction_csv_export_respects_filters_and_sanitizes_text(
         assert "PS-CSV-SAFE-001" in response.text
         assert "PS-CSV-OTHER-002" not in response.text
         assert "'=HYPERLINK(" in response.text
+        assert "user_debit_minor" in response.text
+        assert "user_credit_minor" in response.text
         assert "87500" in response.text
     finally:
         db.close()
