@@ -1,3 +1,5 @@
+import csv
+import io
 from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import uuid4
@@ -424,6 +426,10 @@ def test_transaction_csv_export_respects_filters_and_sanitizes_text(
         assert "user_debit_minor" in response.text
         assert "user_credit_minor" in response.text
         assert "87500" in response.text
+        rows = list(csv.DictReader(io.StringIO(response.text)))
+        assert len(rows) == 1
+        assert rows[0]["user_debit_minor"] == "87500"
+        assert rows[0]["user_credit_minor"] == "0"
     finally:
         db.close()
 
