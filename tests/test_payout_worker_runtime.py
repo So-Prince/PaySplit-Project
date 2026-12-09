@@ -170,3 +170,25 @@ def test_live_dispatch_gates_remain_independent_of_worker_startup():
     payouts.validate_worker_configuration(config)
     assert config.payout_live_enabled is False
     assert config.payout_funding_confirmed is False
+
+
+def test_one_shot_worker_propagates_cycle_failure(monkeypatch):
+    def fail_cycle(**kwargs):
+        raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr(payouts, "run_payout_worker_once", fail_cycle)
+
+    with pytest.raises(RuntimeError, match="database unavailable"):
+        payouts.run_payout_worker(
+            once=True,
+            config=_config(),
+        )
+
+
+def test_worker_rejects_invalid_poll_interval():
+    with pytest.raises(ValueError):
+        payouts.run_payout_worker(
+            once=True,
+            poll_interval_seconds=0,
+            config=_config(),
+        )
