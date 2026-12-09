@@ -105,7 +105,7 @@ class PaystackProvider:
         try:
             response = self._client.request(method, path, **kwargs)
             payload = response.json()
-        except (httpx.TimeoutException, httpx.NetworkError) as exc:
+        except httpx.RequestError as exc:
             # A timeout/network failure after a transfer POST is ambiguous.
             # Callers must reconcile by the same reference before retrying.
             raise PayoutProviderError(
