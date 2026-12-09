@@ -134,6 +134,19 @@ def test_provider_reversal_restores_salary_after_successful_settlement(client):
         db.commit()
 
         assert payout.status == PayoutTransferStatus.REVERSED
+        assert payout.provider_reversal_reference == "REV_test_001"
+        repeated = reverse_successful_payout(
+            db,
+            payout_transfer_id=payout_id,
+            provider_reversal_reference="REV_test_001",
+        )
+        assert repeated.provider_reversal_reference == "REV_test_001"
+        with pytest.raises(PayoutAccountingError, match="different provider reference"):
+            reverse_successful_payout(
+                db,
+                payout_transfer_id=payout_id,
+                provider_reversal_reference="REV_different_002",
+            )
         execution = db.get(SplitExecution, payout.split_execution_id)
         assert execution.status == SplitExecutionStatus.FAILED
         assert execution.allocated_minor == 0
