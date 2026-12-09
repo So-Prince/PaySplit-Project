@@ -25,6 +25,8 @@ def validate_email_worker_configuration(config=settings) -> None:
         raise RuntimeError("Email worker requires SMTP_HOST and SMTP_FROM_EMAIL.")
     if bool(config.smtp_username) != bool(config.smtp_password):
         raise RuntimeError("SMTP_USERNAME and SMTP_PASSWORD must be configured together.")
+    if config.app_env.lower() in {"production", "prod"} and not config.smtp_use_starttls:
+        raise RuntimeError("Production email delivery requires SMTP STARTTLS.")
 
 
 def _build_message(event: OutboxEvent, config=settings) -> EmailMessage:
