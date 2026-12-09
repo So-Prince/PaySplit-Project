@@ -163,6 +163,94 @@ def verify_saved_beneficiary_account(
     db.refresh(beneficiary)
     return beneficiary_response_data(beneficiary)
 
+
+@router.post(
+    "/{beneficiary_id}/provision-recipient",
+    response_model=BeneficiaryResponse,
+)
+def provision_beneficiary_recipient(
+    beneficiary_id: int,
+    current_user: User = Depends(
+        require_eligibility(FinancialOperation.MANAGE_BENEFICIARIES)
+    ),
+    db: Session = Depends(get_db),
+):
+    """Create and persist the Paystack recipient reference for a verified beneficiary.
+
+    This endpoint never initiates a transfer. A provider timeout can leave an
+    orphaned recipient at Paystack; because Paystack does not document an
+    idempotency key for recipient creation, callers must not blindly loop
+    retries after an ambiguous provider outcome.
+    """
+    beneficiary = db.scalar(
+        select(Beneficiary)
+        .where(
+            Beneficiary.id == beneficiary_id,
+            Beneficiary.user_id == current_user.id,
+            Beneficiary.archived_at.is_(None),
+        )
+        .with_for_update()
+    )
+    if beneficiary is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Beneficiary not found.",
+        )
+
+    if (
+        beneficiary.account_validation_status != "verified"
+        or beneficiary.account_verified_at is None
+        or beneficiary.payout_provider != "paystack"
+        or not beneficiary.bank_code
+        or not beneficiary.account_name
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Verify the beneficiary bank account before provisioning a payout recipient.",
+        )
+
+    if beneficiary.provider_recipient_code:
+        return beneficiary_response_data(beneficiary)
+
+    account_number = decrypt_value(beneficiary.account_number_encrypted)
+    try:
+        provider = get_payout_provider()
+        try:
+            recipient = provider.create_recipient(
+                name=beneficiary.account_name,
+                account_number=account_number,
+                bank_code=beneficiary.bank_code,
+                currency_code="NGN",
+            )
+        finally:
+            close = getattr(provider, "close", None)
+            if close:
+                close()
+    except PayoutProviderError as exc:
+        db.rollback()
+        raise _provider_http_error(exc)
+
+    # Confirm the details have not changed while the provider request ran.
+    db.refresh(beneficiary)
+    if (
+        beneficiary.archived_at is not None
+        or beneficiary.account_validation_status != "verified"
+        or beneficiary.payout_provider != "paystack"
+        or beneficiary.bank_code != recipient.bank_code
+        or beneficiary.account_number_last4 != recipient.account_number_last4
+    ):
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Beneficiary details changed during recipient provisioning. Verify the account again.",
+        )
+
+    beneficiary.provider_recipient_code = recipient.recipient_code
+    beneficiary.updated_at = utc_now()
+    db.commit()
+    db.refresh(beneficiary)
+    return beneficiary_response_data(beneficiary)
+
 @router.post(
     "",
     response_model=BeneficiaryResponse,
