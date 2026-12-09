@@ -63,6 +63,7 @@ class PayoutTransfer(Base):
         UniqueConstraint("split_allocation_id", name="uq_payout_transfers_allocation"),
         UniqueConstraint("provider", "transfer_reference", name="uq_payout_transfers_provider_reference"),
         UniqueConstraint("provider", "provider_transfer_code", name="uq_payout_transfers_provider_code"),
+        UniqueConstraint("provider", "idempotency_key", name="uq_payout_transfers_provider_idempotency"),
         CheckConstraint("amount_minor > 0", name="ck_payout_transfers_amount_positive"),
         CheckConstraint("length(currency_code) = 3", name="ck_payout_transfers_currency_length"),
         Index("ix_payout_transfers_user_created", "user_id", "created_at"),
