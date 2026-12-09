@@ -26,6 +26,10 @@ def upgrade() -> None:
                 server_default="not_created",
             )
         )
+        batch_op.alter_column(
+            "provider_recipient_status",
+            server_default=None,
+        )
         batch_op.add_column(
             sa.Column(
                 "provider_recipient_attempted_at",
