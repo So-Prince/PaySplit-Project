@@ -3,7 +3,7 @@ import io
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -43,6 +43,47 @@ def _transaction_amount(db: Session, transaction_id: int) -> int:
         )
     )
     return int(amount or 0)
+
+
+def _user_ledger_totals(
+    db: Session,
+    *,
+    transaction_id: int,
+    user_id: int,
+) -> tuple[int, int]:
+    """Return debit and credit totals from this user's ledger accounts only."""
+    totals = db.execute(
+        select(
+            func.coalesce(
+                func.sum(
+                    case(
+                        (LedgerEntry.direction == LedgerEntryDirection.DEBIT,
+                         LedgerEntry.amount_minor),
+                        else_=0,
+                    )
+                ),
+                0,
+            ),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (LedgerEntry.direction == LedgerEntryDirection.CREDIT,
+                         LedgerEntry.amount_minor),
+                        else_=0,
+                    )
+                ),
+                0,
+            ),
+        )
+        .select_from(LedgerEntry)
+        .join(LedgerAccount, LedgerAccount.id == LedgerEntry.ledger_account_id)
+        .where(
+            LedgerEntry.journal_transaction_id == transaction_id,
+            LedgerAccount.scope == LedgerAccountScope.USER,
+            LedgerAccount.user_id == user_id,
+        )
+    ).one()
+    return int(totals[0] or 0), int(totals[1] or 0)
 
 
 def _list_item(db: Session, transaction: JournalTransaction) -> dict:
@@ -204,18 +245,27 @@ def export_transactions_csv(
         "status",
         "currency_code",
         "amount_minor",
+        "user_debit_minor",
+        "user_credit_minor",
         "description",
         "created_at",
         "posted_at",
     ])
     for transaction in transactions:
         item = _list_item(db, transaction)
+        user_debit_minor, user_credit_minor = _user_ledger_totals(
+            db,
+            transaction_id=transaction.id,
+            user_id=current_user.id,
+        )
         writer.writerow([
             _safe_csv_text(item["transaction_reference"]),
             _safe_csv_text(item["transaction_type"]),
             _safe_csv_text(item["status"]),
             _safe_csv_text(item["currency_code"]),
             item["amount_minor"],
+            user_debit_minor,
+            user_credit_minor,
             _safe_csv_text(item["description"]),
             item["created_at"].isoformat() if item["created_at"] else "",
             item["posted_at"].isoformat() if item["posted_at"] else "",
