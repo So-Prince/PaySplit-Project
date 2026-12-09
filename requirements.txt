@@ -7,6 +7,9 @@ SQLAlchemy>=2.0,<3.0
 psycopg[binary]>=3.2,<4.0
 alembic>=1.14,<2.0
 
+# PDF statements
+reportlab>=4.2,<5.0
+
 # Configuration and validation
 pydantic>=2.10,<3.0
 pydantic-settings>=2.7,<3.0
