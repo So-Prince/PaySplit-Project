@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from fastapi import (
     APIRouter,
     Depends,
@@ -14,6 +16,7 @@ from app.core.dependencies import require_eligibility
 from app.models.split_execution import (
     SplitExecution,
     SplitExecutionType,
+    SplitExecutionStatus,
 )
 from app.models.user import User
 from app.schemas.split_executions import (
@@ -96,6 +99,9 @@ def run_split_now(
 )
 def list_executions(
     execution_type: SplitExecutionType | None = Query(default=None),
+    execution_status: SplitExecutionStatus | None = Query(default=None, alias="status"),
+    from_date: datetime | None = Query(default=None),
+    to_date: datetime | None = Query(default=None),
     limit: int = Query(default=30, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     current_user: User = Depends(
@@ -111,6 +117,23 @@ def list_executions(
         statement = statement.where(
             SplitExecution.execution_type == execution_type
         )
+
+    if execution_status is not None:
+        statement = statement.where(
+            SplitExecution.status == execution_status
+        )
+
+    if from_date is not None and to_date is not None and from_date > to_date:
+        raise HTTPException(
+            status_code=422,
+            detail="from_date must not be later than to_date.",
+        )
+
+    if from_date is not None:
+        statement = statement.where(SplitExecution.created_at >= from_date)
+
+    if to_date is not None:
+        statement = statement.where(SplitExecution.created_at <= to_date)
 
     statement = (
         statement
