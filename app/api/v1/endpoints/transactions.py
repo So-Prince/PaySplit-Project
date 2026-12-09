@@ -26,11 +26,14 @@ router = APIRouter(prefix="/transactions", tags=["Transactions"])
 
 
 def _transaction_amount(db: Session, transaction_id: int) -> int:
-    # Journal entries are balanced; MAX returns the transaction amount
-    # once rather than summing both sides and double-counting it.
+    # The journal is balanced, but a transaction may contain multiple
+    # debit lines (for example, a principal amount plus other components).
+    # Summing one side gives the complete journal amount without counting
+    # both the debit and credit sides twice.
     amount = db.scalar(
-        select(func.max(LedgerEntry.amount_minor)).where(
-            LedgerEntry.journal_transaction_id == transaction_id
+        select(func.coalesce(func.sum(LedgerEntry.amount_minor), 0)).where(
+            LedgerEntry.journal_transaction_id == transaction_id,
+            LedgerEntry.direction == "debit",
         )
     )
     return int(amount or 0)
