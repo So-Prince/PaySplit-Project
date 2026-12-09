@@ -322,3 +322,139 @@ def test_account_number_cannot_be_set_to_null(client, caplog):
     )
 
     assert response.status_code == 422
+
+
+class FakePayoutProvider:
+    name = "paystack"
+
+    def __init__(self, account_name="Example Recipient"):
+        self.account_name = account_name
+        self.closed = False
+
+    def list_banks(self):
+        return [{"code": "058", "name": "Example Bank"}]
+
+    def resolve_account(self, *, account_number, bank_code):
+        from types import SimpleNamespace
+        assert account_number == "0123456789"
+        assert bank_code == "058"
+        return SimpleNamespace(
+            account_name=self.account_name,
+            account_number=account_number,
+            bank_code=bank_code,
+        )
+
+    def close(self):
+        self.closed = True
+
+
+def test_beneficiary_bank_lookup_returns_masked_account_name(
+    client, caplog, monkeypatch
+):
+    headers = create_verified_user(
+        client, caplog, "beneficiary-lookup@example.com"
+    )
+    provider = FakePayoutProvider()
+    monkeypatch.setattr(
+        "app.api.v1.endpoints.beneficiaries.get_payout_provider",
+        lambda: provider,
+    )
+
+    response = client.post(
+        "/api/v1/beneficiaries/resolve-account",
+        headers=headers,
+        json={"account_number": "0123456789", "bank_code": "058"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "account_name": "Example Recipient",
+        "account_number_masked": "******6789",
+        "bank_code": "058",
+    }
+    assert provider.closed is True
+
+
+def test_beneficiary_creation_requires_confirmed_verified_account_name(
+    client, caplog, monkeypatch
+):
+    headers = create_verified_user(
+        client, caplog, "beneficiary-verified-create@example.com"
+    )
+    provider = FakePayoutProvider()
+    monkeypatch.setattr(
+        "app.api.v1.endpoints.beneficiaries.get_payout_provider",
+        lambda: provider,
+    )
+    payload = beneficiary_payload()
+    payload["bank_code"] = "058"
+
+    response = client.post(
+        "/api/v1/beneficiaries",
+        headers=headers,
+        json=payload,
+    )
+
+    assert response.status_code == 201
+    data = response.json()
+    assert data["account_validation_status"] == "verified"
+    assert data["account_name_source"] == "paystack"
+    assert data["bank_code"] == "058"
+    assert data["account_verified_at"] is not None
+    assert data["account_number_masked"] == "******6789"
+
+
+def test_beneficiary_creation_rejects_account_name_mismatch(
+    client, caplog, monkeypatch
+):
+    headers = create_verified_user(
+        client, caplog, "beneficiary-name-mismatch@example.com"
+    )
+    provider = FakePayoutProvider(account_name="Different Account Holder")
+    monkeypatch.setattr(
+        "app.api.v1.endpoints.beneficiaries.get_payout_provider",
+        lambda: provider,
+    )
+    payload = beneficiary_payload()
+    payload["bank_code"] = "058"
+
+    response = client.post(
+        "/api/v1/beneficiaries",
+        headers=headers,
+        json=payload,
+    )
+
+    assert response.status_code == 422
+    assert "does not match" in response.json()["detail"]
+
+
+def test_changing_verified_bank_details_invalidates_verification(
+    client, caplog, monkeypatch
+):
+    headers = create_verified_user(
+        client, caplog, "beneficiary-verification-reset@example.com"
+    )
+    provider = FakePayoutProvider()
+    monkeypatch.setattr(
+        "app.api.v1.endpoints.beneficiaries.get_payout_provider",
+        lambda: provider,
+    )
+    payload = beneficiary_payload()
+    payload["bank_code"] = "058"
+    created = client.post(
+        "/api/v1/beneficiaries", headers=headers, json=payload
+    )
+    assert created.status_code == 201
+
+    response = client.patch(
+        f"/api/v1/beneficiaries/{created.json()['id']}",
+        headers=headers,
+        json={"account_number": "9876543210"},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["account_validation_status"] == "not_integrated"
+    assert data["account_name"] is None
+    assert data["account_verified_at"] is None
+    assert data["bank_code"] == "058"
