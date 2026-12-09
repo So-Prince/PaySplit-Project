@@ -1,0 +1,170 @@
+from datetime import datetime, timedelta, timezone
+
+from app.models.payout import OutboxEvent, OutboxEventStatus
+from app.services.payout_outbox import (
+    OutboxError,
+    claim_outbox_events,
+    complete_outbox_event,
+    retry_outbox_event,
+)
+from tests.conftest import TestingSessionLocal
+
+
+def _event(db, *, status=OutboxEventStatus.PENDING, attempts=0, available_at=None, locked_at=None):
+    event = OutboxEvent(
+        event_type="payout.dispatch_requested",
+        aggregate_type="payout_transfer",
+        aggregate_id="123",
+        deduplication_key=f"test-outbox-{db.query(OutboxEvent).count()}",
+        payload={"payout_transfer_id": 123},
+        status=status,
+        attempts=attempts,
+        available_at=available_at or datetime.now(timezone.utc) - timedelta(seconds=1),
+        locked_at=locked_at,
+    )
+    db.add(event)
+    db.flush()
+    return event
+
+
+def test_claim_marks_ready_event_processing_and_increments_attempt(client):
+    db = TestingSessionLocal()
+    try:
+        event = _event(db)
+        db.commit()
+
+        claimed = claim_outbox_events(db, now=datetime.now(timezone.utc))
+        db.commit()
+
+        db.refresh(event)
+        assert claimed == [event.id]
+        assert event.status == OutboxEventStatus.PROCESSING
+        assert event.attempts == 1
+        assert event.locked_at is not None
+    finally:
+        db.close()
+
+
+def test_claim_recovers_stale_processing_event(client):
+    db = TestingSessionLocal()
+    try:
+        now = datetime.now(timezone.utc)
+        event = _event(
+            db,
+            status=OutboxEventStatus.PROCESSING,
+            attempts=1,
+            locked_at=now - timedelta(minutes=10),
+        )
+        db.commit()
+
+        claimed = claim_outbox_events(db, now=now, stale_after_seconds=300)
+        db.commit()
+
+        db.refresh(event)
+        assert claimed == [event.id]
+        assert event.status == OutboxEventStatus.PROCESSING
+        assert event.attempts == 2
+        assert event.locked_at == now
+    finally:
+        db.close()
+
+
+def test_claim_does_not_reclaim_fresh_processing_event(client):
+    db = TestingSessionLocal()
+    try:
+        now = datetime.now(timezone.utc)
+        event = _event(
+            db,
+            status=OutboxEventStatus.PROCESSING,
+            attempts=1,
+            locked_at=now - timedelta(seconds=30),
+        )
+        db.commit()
+
+        assert claim_outbox_events(db, now=now, stale_after_seconds=300) == []
+        db.rollback()
+        db.refresh(event)
+        assert event.attempts == 1
+    finally:
+        db.close()
+
+
+def test_complete_requires_processing_and_is_idempotent(client):
+    db = TestingSessionLocal()
+    try:
+        event = _event(db)
+        db.commit()
+        claim_outbox_events(db)
+        db.commit()
+
+        completed = complete_outbox_event(db, event_id=event.id)
+        db.commit()
+        assert completed.status == OutboxEventStatus.COMPLETED
+        assert completed.completed_at is not None
+        assert complete_outbox_event(db, event_id=event.id).status == OutboxEventStatus.COMPLETED
+    finally:
+        db.close()
+
+
+def test_retry_uses_bounded_backoff_and_unknown_outcome_is_terminal(client):
+    db = TestingSessionLocal()
+    try:
+        event = _event(db)
+        db.commit()
+        claim_outbox_events(db)
+        db.commit()
+
+        now = datetime.now(timezone.utc)
+        retried = retry_outbox_event(
+            db, event_id=event.id, error="temporary", retryable=True, now=now
+        )
+        db.commit()
+        assert retried.status == OutboxEventStatus.PENDING
+        assert retried.available_at == now + timedelta(seconds=1)
+
+        claimed = claim_outbox_events(db, now=now + timedelta(seconds=2))
+        db.commit()
+        assert claimed == [event.id]
+        terminal = retry_outbox_event(
+            db, event_id=event.id, error="provider outcome unknown", retryable=False, now=now
+        )
+        db.commit()
+        assert terminal.status == OutboxEventStatus.FAILED
+        assert terminal.locked_at is None
+    finally:
+        db.close()
+
+
+def test_claim_exhausts_stale_event_at_attempt_limit(client):
+    db = TestingSessionLocal()
+    try:
+        now = datetime.now(timezone.utc)
+        event = _event(
+            db,
+            status=OutboxEventStatus.PROCESSING,
+            attempts=8,
+            locked_at=now - timedelta(minutes=10),
+        )
+        db.commit()
+
+        assert claim_outbox_events(db, now=now, max_attempts=8) == []
+        db.commit()
+        db.refresh(event)
+        assert event.status == OutboxEventStatus.FAILED
+        assert event.locked_at is None
+    finally:
+        db.close()
+
+
+def test_completion_rejects_pending_event(client):
+    db = TestingSessionLocal()
+    try:
+        event = _event(db)
+        db.commit()
+        try:
+            complete_outbox_event(db, event_id=event.id)
+            assert False, "Expected OutboxError"
+        except OutboxError:
+            db.rollback()
+    finally:
+        db.close()
