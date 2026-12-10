@@ -191,7 +191,7 @@ def test_user_can_start_bvn_verification(
 
     assert data["verification"]["identity_type"] == "bvn"
 
-    assert data["verification"]["status"] == "approved"
+    assert data["verification"]["status"] == "action_required"
 
     assert data["verification"]["country_code"] == "NG"
 
@@ -200,6 +200,8 @@ def test_user_can_start_bvn_verification(
     assert data["verification"]["provider_status"] == "accept"
 
     assert data["verification"]["submitted_at"] is not None
+    assert data["verification"]["liveness_required"] is True
+    assert data["verification"]["liveness_status"] == "not_started"
 
 
 def test_user_can_start_nin_verification(
