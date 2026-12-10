@@ -1,3 +1,4 @@
+from cryptography.fernet import Fernet
 from sqlalchemy import select
 
 from app.core.config import settings
@@ -10,7 +11,6 @@ from app.models.payment_event import (
 )
 from app.models.payout import OutboxEvent, OutboxEventStatus
 from app.models.salary_account import SalaryAccount, SalaryAccountStatus
-from app.models.user import User
 from app.services.salary_account_encryption import encrypt_salary_account_number
 from app.workers.paystack_salary_payments import (
     CHARGE_OUTBOX_EVENT,
@@ -39,9 +39,9 @@ class FakeVerifiedPaystack:
         }
 
 
-def _seed_charge(*, receiver_account_number="0123456789"):
+def _seed_charge(monkeypatch):
     monkeypatch_key = Fernet.generate_key().decode()
-    settings.salary_account_encryption_key = SecretStr(monkeypatch_key)
+    monkeypatch.setattr(settings, "salary_account_encryption_key", SecretStr(monkeypatch_key))
     user_id, _ = _create_user(email="paystack-charge-worker@example.com")
     db = TestingSessionLocal()
     try:
@@ -78,10 +78,8 @@ def _seed_charge(*, receiver_account_number="0123456789"):
         db.close()
 
 
-def test_verified_dva_charge_is_recorded_pending_without_salary_posting():
-    from cryptography.fernet import Fernet
-
-    user_id, account_id, outbox_id = _seed_charge()
+def test_verified_dva_charge_is_recorded_pending_without_salary_posting(monkeypatch):
+    user_id, account_id, outbox_id = _seed_charge(monkeypatch)
     provider = FakeVerifiedPaystack()
     db = TestingSessionLocal()
     try:
@@ -117,10 +115,8 @@ def test_verified_dva_charge_is_recorded_pending_without_salary_posting():
         db.close()
 
 
-def test_verified_charge_with_account_number_mismatch_goes_to_review():
-    from cryptography.fernet import Fernet
-
-    _user_id, _account_id, outbox_id = _seed_charge()
+def test_verified_charge_with_account_number_mismatch_goes_to_review(monkeypatch):
+    _user_id, _account_id, outbox_id = _seed_charge(monkeypatch)
     provider = FakeVerifiedPaystack(receiver_account_number="9999999999")
     db = TestingSessionLocal()
     try:
