@@ -197,7 +197,20 @@ digest plus minimal event metadata. Duplicate deliveries are idempotent. The eve
 outbox message are committed atomically. Unmatched events are retained for
 reconciliation.
 
-This is intake only: the events remain in the `received` state. No worker
+The asynchronous assignment worker is implemented in
+`app/workers/salary_accounts.py`. Run one bounded cycle with
+`python -m app.workers.salary_accounts --once`, or poll with
+`python -m app.workers.salary_accounts --poll-interval 5 --batch-size 20`.
+It marks a provisioning request as requiring reconciliation before the
+provider assignment POST. If the outcome is ambiguous or the process is
+interrupted, the worker will not blindly repeat the assignment request.
+
+The worker can submit the DVA assignment request, but it does not activate an
+account. The authenticated `dedicatedaccount.assign.success/failed` lifecycle
+and encrypted account-number persistence are still outstanding.
+
+This is intake and assignment initiation only: the identification event remains
+in the `received` state until the worker processes it. No worker
 currently processes identification success/failure, submits the follow-up
 `POST /dedicated_account`, or activates an account. The
 `dedicatedaccount.assign.success/failed` lifecycle, encrypted account-number
