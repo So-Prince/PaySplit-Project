@@ -156,28 +156,55 @@ and are not represented as delivered by this feature.
 
 
 
-## Nigeria identity-provider integration (work in progress)
+## Nigeria identity-provider integration (Ninja hosted KYC)
 
-The integration branch includes a server-side Ninja verify-mode adapter for
-BVN/NIN matching. Configure:
+PaySplit supports Nigerian BVN and NIN verification through Ninja's hosted
+KYC flows. The backend creates a one-time hosted link; the customer completes
+identity matching, selfie comparison and active liveness on Ninja's page.
+PaySplit accepts only the signed Ninja webhook as the authoritative result.
+A browser redirect is never treated as proof of verification.
+
+Configure two separate Ninja Sandbox flows, one for NIN and one for BVN. Both
+must enable `selfie_required=true` and `liveness_required=true`. Set the
+matching flow IDs and each flow's own webhook signing secret in the local
+untracked `.env` file:
 
 ```env
-NINJA_API_KEY=your_ninja_secret_key
+NINJA_API_KEY=sk_sandbox_your_sandbox_secret
 NINJA_BASE_URL=https://api.sandbox.ninja.boucloud.io
+NINJA_NIN_FLOW_ID=vf_your_nin_flow
+NINJA_NIN_WEBHOOK_SECRET=your_nin_flow_signing_secret
+NINJA_BVN_FLOW_ID=vf_your_bvn_flow
+NINJA_BVN_WEBHOOK_SECRET=your_bvn_flow_signing_secret
 KYC_LIVENESS_REQUIRED=true
 ```
 
-The API accepts one selected identifier (BVN or NIN), sends it to Ninja over
-HTTPS, and stores only the provider verdict and correlation reference. It
-does not persist the raw identifier or registry data. An `accept` verdict
-does not by itself unlock financial functionality while
-`KYC_LIVENESS_REQUIRED=true`; the user remains at the liveness-required
-stage. The liveness provider and completion workflow are not integrated yet.
-The current matching request uses first and last name; date-of-birth matching
-is not configured because the current PaySplit profile does not collect DOB.
+Sandbox credentials must use the Ninja sandbox host. Live credentials use
+`https://api.ninja.boucloud.io` and require Ninja KYB approval. Never commit
+Ninja credentials or flow secrets.
 
-Ninja sandbox mode is the default. Do not use a live key until the Ninja
-business account, KYB, pricing and data-processing requirements are approved.
+Authenticated Nigerian users with verified email and completed profiles can
+start a hosted NIN or BVN journey:
+
+- `POST /api/v1/verification/hosted-link?identity_type=nin`
+- `POST /api/v1/verification/hosted-link?identity_type=bvn`
+- `GET /api/v1/verification/me` — retrieve the latest verification status.
+- `GET /api/v1/onboarding/status` — retrieve consolidated onboarding,
+  KYC/liveness, financial eligibility and salary-account readiness.
+- Ninja webhook: `POST /api/v1/webhooks/ninja`.
+
+The backend stores provider/session references and verification outcomes, not
+raw BVN/NIN values, registry records, selfies, video or one-time hosted URLs.
+Restricted financial operations remain blocked until the authoritative KYC
+result and mandatory liveness result are approved. Review outcomes remain
+pending and do not grant financial access.
+
+See `docs/PHASE_2_NINJA_KYC_SETUP.md` for the flow configuration, webhook
+contract, migration and sandbox acceptance checklist. Actual Ninja Sandbox
+credentials, flow creation and provider-backed webhook delivery must be
+tested with the Ninja account before considering this integration accepted.
+International identity verification is not enabled by this Nigeria-specific
+BVN/NIN flow.
 
 ## HePaid payment gateway integration
 
