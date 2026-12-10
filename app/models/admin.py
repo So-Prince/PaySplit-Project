@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, JSON, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, JSON, String, Text, event
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -53,3 +53,13 @@ class AdminAuditLog(Base):
     outcome: Mapped[str] = mapped_column(String(30), nullable=False)
     metadata_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+@event.listens_for(AdminAuditLog, "before_update")
+def _prevent_admin_audit_update(mapper, connection, target):
+    raise ValueError("Administrator audit records are append-only.")
+
+
+@event.listens_for(AdminAuditLog, "before_delete")
+def _prevent_admin_audit_delete(mapper, connection, target):
+    raise ValueError("Administrator audit records are append-only.")
