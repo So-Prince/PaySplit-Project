@@ -247,3 +247,28 @@ def test_admin_api_ip_quota_covers_read_routes(client):
     assert all(response.status_code == 401 for response in responses[:120])
     assert responses[120].status_code == 429
     assert int(responses[120].headers["Retry-After"]) > 0
+
+
+def test_unknown_admin_login_is_audited_without_storing_submitted_email(client):
+    submitted_email = "nonexistent-admin-privacy@example.com"
+    response = client.post(
+        "/api/v1/admin/auth/login",
+        headers={"X-Request-ID": "unknown-admin-login-privacy-test"},
+        json={
+            "email": submitted_email,
+            "password": "incorrect-password",
+            "totp_code": "000000",
+        },
+    )
+    assert response.status_code == 401
+    db = TestingSessionLocal()
+    try:
+        record = db.query(AdminAuditLog).filter_by(
+            action="admin.login.failed",
+            request_id="unknown-admin-login-privacy-test",
+        ).one()
+        assert record.admin_id is None
+        assert record.metadata_json == {"account_match": False}
+        assert submitted_email not in str(record.metadata_json)
+    finally:
+        db.close()
