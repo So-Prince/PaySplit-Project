@@ -235,3 +235,15 @@ def test_support_read_only_role_cannot_access_payout_operations(client):
         headers={"Authorization": f"Bearer {token}"},
     )
     assert response.status_code == 403
+
+
+def test_admin_api_ip_quota_covers_read_routes(client):
+    # The router-level quota applies even when the request is unauthenticated,
+    # preventing cheap repeated probing of administrative endpoints.
+    responses = [
+        client.get("/api/v1/admin/operations/overview")
+        for _ in range(121)
+    ]
+    assert all(response.status_code == 401 for response in responses[:120])
+    assert responses[120].status_code == 429
+    assert int(responses[120].headers["Retry-After"]) > 0
