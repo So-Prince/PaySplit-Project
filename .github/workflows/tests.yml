@@ -1,4 +1,4 @@
-# CI validation for the provider integration, accounting changes and regression suite.
+# CI validation for provider integration, Alembic graph, accounting and regression suite.
 name: PaySplit tests
 
 on:
