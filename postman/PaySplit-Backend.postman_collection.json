@@ -92,7 +92,10 @@
                 "register"
               ]
             },
-            "description": "Creates a new account and queues an email-verification message. Registration does not itself verify the email."
+            "description": "Creates a new account and queues an email-verification message. Registration does not itself verify the email.",
+            "auth": {
+              "type": "noauth"
+            }
           },
           "response": []
         },
@@ -127,7 +130,10 @@
                 "verify-email"
               ]
             },
-            "description": "Paste the one-time token from the development email outbox or configured mailbox. Do not use real customer data."
+            "description": "Paste the one-time token from the development email outbox or configured mailbox. Do not use real customer data.",
+            "auth": {
+              "type": "noauth"
+            }
           },
           "response": []
         },
@@ -162,7 +168,10 @@
                 "login"
               ]
             },
-            "description": "Saves access and refresh tokens from the response for subsequent requests."
+            "description": "Saves access and refresh tokens from the response for subsequent requests.",
+            "auth": {
+              "type": "noauth"
+            }
           },
           "response": [],
           "event": [
@@ -200,14 +209,7 @@
             },
             "description": "",
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{accessToken}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             }
           },
           "response": []
@@ -243,9 +245,27 @@
                 "refresh"
               ]
             },
-            "description": "Refresh rotates the refresh session. The returned refresh token replaces the previous one; update collection variables from the response."
+            "description": "Refresh rotates the refresh session. The returned refresh token replaces the previous one; update collection variables from the response.",
+            "auth": {
+              "type": "noauth"
+            }
           },
-          "response": []
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  if (data.access_token) pm.collectionVariables.set('accessToken', data.access_token);",
+                  "  if (data.refresh_token) pm.collectionVariables.set('refreshToken', data.refresh_token);",
+                  "}"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Logout",
@@ -278,7 +298,10 @@
                 "logout"
               ]
             },
-            "description": "Revokes the supplied refresh session."
+            "description": "Revokes the supplied refresh session.",
+            "auth": {
+              "type": "noauth"
+            }
           },
           "response": []
         }
