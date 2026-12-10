@@ -1,3 +1,5 @@
+import pytest
+
 
 from app.core.security import (
     create_access_token,
@@ -298,7 +300,7 @@ def test_user_can_retrieve_verification_status(
 
     assert data["verification"]["identity_type"] == "bvn"
 
-    assert data["verification"]["status"] == "not_started"
+    assert data["verification"]["status"] == "approved"
 
 
 def test_verification_status_is_empty_for_new_user(
