@@ -47,3 +47,17 @@ def test_product_analytics_ignores_null_and_unsupported_properties():
         "status": None,
         "provider_payload": {"secret": "value"},
     }) is None
+
+
+def test_product_analytics_drops_non_primitive_values_and_bounds_strings():
+    class SensitiveProviderObject:
+        def __str__(self):
+            return "account=0123456789 token=should-not-be-stored"
+
+    properties = _safe_properties({
+        "provider": SensitiveProviderObject(),
+        "status": "x" * 500,
+        "outcome": float("inf"),
+    })
+
+    assert properties == {"status": "x" * 120}
