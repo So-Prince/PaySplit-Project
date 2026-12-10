@@ -1,0 +1,63 @@
+name: PaySplit OpenAPI export
+
+on:
+  push:
+    branches:
+      - "feature/hepaid-provider-integration"
+    paths:
+      - "app/**"
+      - "scripts/export_openapi.py"
+      - "requirements.txt"
+      - ".github/workflows/openapi-export.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export-openapi:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      APP_ENV: test
+      DEBUG: "false"
+      DATABASE_URL: sqlite:///./openapi_export.db
+      SECRET_KEY: openapi-export-ci-only-not-a-production-secret-123456789
+      SALARY_ACCOUNT_PROVIDER: simulation
+      PAYOUT_PROVIDER: disabled
+      HEPAID_LIVE_API_AVAILABLE: "false"
+      HEPAID_BALANCE_HELD_SETTLEMENT_CONFIRMED: "false"
+      PAYOUT_LIVE_ENABLED: "false"
+      PAYOUT_FUNDING_CONFIRMED: "false"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Export OpenAPI JSON from the application
+        run: python scripts/export_openapi.py --output docs/openapi.json
+      - name: Validate exported OpenAPI document
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          document = json.loads(Path("docs/openapi.json").read_text(encoding="utf-8"))
+          assert document.get("openapi"), "Missing OpenAPI version"
+          assert document.get("paths"), "OpenAPI document contains no paths"
+          print(f"OpenAPI {document['openapi']}: {len(document['paths'])} paths")
+          PY
+      - name: Upload OpenAPI specification
+        uses: actions/upload-artifact@v4
+        with:
+          name: paysplit-openapi-${{ github.sha }}
+          path: docs/openapi.json
+          if-no-files-found: error
+          retention-days: 30
