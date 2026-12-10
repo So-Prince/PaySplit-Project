@@ -85,3 +85,56 @@ def test_salary_account_rejects_empty_provider():
         build_settings(
             salary_account_provider=" ",
         )
+
+
+def test_demo_environment_allows_only_non_live_provider_configuration():
+    settings = build_settings(
+        app_env="demo",
+        debug=False,
+        salary_account_provider="disabled",
+        payout_provider="disabled",
+        payout_live_enabled=False,
+        payout_funding_confirmed=False,
+        hepaid_live_api_available=False,
+        hepaid_balance_held_settlement_confirmed=False,
+    )
+
+    assert settings.app_env == "demo"
+    assert settings.salary_account_provider == "disabled"
+    assert settings.payout_provider == "disabled"
+
+
+def test_demo_environment_rejects_debug_mode():
+    with pytest.raises(ValidationError):
+        build_settings(
+            app_env="demo",
+            debug=True,
+            salary_account_provider="disabled",
+        )
+
+
+def test_demo_environment_rejects_hepaid_payout_provider():
+    with pytest.raises(ValidationError):
+        build_settings(
+            app_env="demo",
+            salary_account_provider="disabled",
+            payout_provider="hepaid",
+        )
+
+
+def test_demo_environment_rejects_hepaid_credentials():
+    with pytest.raises(ValidationError):
+        build_settings(
+            app_env="demo",
+            salary_account_provider="disabled",
+            hepaid_secret_key="hp_test_sk_demo_only",
+        )
+
+
+def test_demo_environment_rejects_ninja_credentials():
+    with pytest.raises(ValidationError):
+        build_settings(
+            app_env="demo",
+            salary_account_provider="disabled",
+            ninja_api_key="sk_sandbox_demo_only",
+        )
