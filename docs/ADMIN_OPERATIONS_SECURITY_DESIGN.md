@@ -111,3 +111,8 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 Store the resulting value as `ADMIN_MFA_ENCRYPTION_KEY` in the deployment secret manager. Do not commit it, place it in `.env.example`, or send it in chat. Preserve the key across deployments and backups. Rotating it requires a controlled re-encryption procedure for every stored administrator MFA secret; replacing it without re-encryption will prevent existing administrators from authenticating.
 
 In production, the administrator MFA encryption service fails closed if this dedicated key is absent. Development may derive a domain-separated key from `SECRET_KEY`; that fallback is not the production key-management strategy.
+
+
+## Automated verification
+
+GitHub Actions run `48588755033` completed successfully on commit `a769ec44`: PostgreSQL migration application succeeded and the complete test suite reported 420 passed, 9 skipped and 6 warnings. A subsequent fail-closed response adjustment for missing production MFA encryption configuration is being verified separately. This CI result is not a penetration test, external security audit, production deployment approval or provider certification.
