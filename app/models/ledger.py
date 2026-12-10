@@ -34,6 +34,7 @@ class LedgerAccountType(str, Enum):
     PROVIDER_CLEARING = "provider_clearing"
     BENEFICIARY_PAYABLE = "beneficiary_payable"
     PLATFORM_FEE_REVENUE = "platform_fee_revenue"
+    PROVIDER_FEE_EXPENSE = "provider_fee_expense"
     SUSPENSE = "suspense"
 
 

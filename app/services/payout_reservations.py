@@ -111,13 +111,26 @@ def reserve_beneficiary_payout(
         beneficiary.archived_at is not None
         or beneficiary.account_validation_status != "verified"
         or beneficiary.account_verified_at is None
-        or beneficiary.payout_provider != "paystack"
-        or beneficiary.provider_recipient_status != "provisioned"
-        or not beneficiary.provider_recipient_code
+        or beneficiary.payout_provider not in {"paystack", "hepaid"}
         or not beneficiary.bank_code
+        or not beneficiary.account_name
     ):
         raise PayoutReservationError(
-            "Beneficiary must have a verified Paystack recipient before reservation."
+            "Beneficiary must have a verified bank account before reservation."
+        )
+    if beneficiary.payout_provider == "paystack" and (
+        beneficiary.provider_recipient_status != "provisioned"
+        or not beneficiary.provider_recipient_code
+    ):
+        raise PayoutReservationError(
+            "Paystack beneficiaries must have a provisioned recipient before reservation."
+        )
+    if beneficiary.payout_provider == "hepaid" and (
+        beneficiary.provider_recipient_status != "not_required"
+        or beneficiary.provider_recipient_code is not None
+    ):
+        raise PayoutReservationError(
+            "HePaid beneficiaries must not have a provider recipient record."
         )
     if (
         salary_ledger.scope != LedgerAccountScope.USER
@@ -246,7 +259,7 @@ def reserve_beneficiary_payout(
         beneficiary_id=beneficiary.id,
         salary_receipt_transaction_id=execution.salary_receipt_transaction_id,
         reservation_journal_transaction_id=reservation.id,
-        provider="paystack",
+        provider=beneficiary.payout_provider,
         transfer_reference=transfer_reference,
         provider_recipient_code=beneficiary.provider_recipient_code,
         idempotency_key=idempotency_key,

@@ -39,6 +39,7 @@ class ProviderTransfer:
     status: str
     amount_minor: int
     currency_code: str
+    fee_minor: int = 0
 
 
 class PayoutProvider(Protocol):
@@ -322,9 +323,9 @@ class PaystackProvider:
 class HePaidPayoutDirectoryProvider:
     """HePaid bank-directory and account-resolution adapter.
 
-    HePaid does not create reusable recipient objects. Transfer initiation is
-    intentionally handled by the HePaid transfer workflow, not this legacy
-    recipient-oriented interface.
+    HePaid does not create reusable recipient objects. This adapter resolves
+    bank accounts and sends transfers using the verified bank details captured
+    by PaySplit's beneficiary and payout reservation workflow.
     """
 
     name = "hepaid"
@@ -382,10 +383,49 @@ class HePaidPayoutDirectoryProvider:
             code="recipient_provisioning_not_required",
         )
 
-    def initiate_transfer(self, **kwargs) -> ProviderTransfer:
-        raise PayoutProviderError(
-            "HePaid transfer dispatch requires the beneficiary bank details and a persisted HePaid idempotency key.",
-            code="hepaid_transfer_dispatch_not_wired",
+    def initiate_transfer(
+        self, *, amount_minor: int, recipient_code: str | None = None,
+        reference: str, reason: str, currency_code: str,
+        bank_code: str | None = None, account_number: str | None = None,
+        account_name: str | None = None, idempotency_key: str | None = None,
+    ) -> ProviderTransfer:
+        if not all((bank_code, account_number, account_name, idempotency_key)):
+            raise PayoutProviderError(
+                "HePaid transfers require verified bank details and a persisted idempotency key.",
+                code="invalid_recipient",
+            )
+        try:
+            transfer = self._client.create_transfer(
+                reference=reference,
+                amount_minor=amount_minor,
+                currency=currency_code,
+                bank_code=bank_code,
+                account_number=account_number,
+                account_name=account_name,
+                narration=reason,
+                idempotency_key=idempotency_key,
+                metadata={"source": "paysplit_beneficiary_payout"},
+            )
+        except HePaidError as exc:
+            code = (
+                "provider_outcome_unknown"
+                if exc.code in {
+                    "provider_outcome_unknown", "gateway_unavailable",
+                    "idempotency_in_progress", "idempotency_key_reused",
+                    "duplicate_reference", "internal_error",
+                } or exc.retryable
+                else exc.code
+            )
+            raise PayoutProviderError(
+                str(exc), code=code, retryable=False
+            ) from exc
+        return ProviderTransfer(
+            reference=transfer.reference,
+            provider_code=transfer.provider_id,
+            status=transfer.status.lower(),
+            amount_minor=transfer.amount_minor,
+            currency_code=transfer.currency_code,
+            fee_minor=transfer.fee_minor,
         )
 
     def verify_transfer(self, *, reference: str) -> ProviderTransfer:
@@ -401,6 +441,7 @@ class HePaidPayoutDirectoryProvider:
             status=result.status.lower(),
             amount_minor=result.amount_minor,
             currency_code=result.currency_code,
+            fee_minor=result.fee_minor,
         )
 
     def get_balance_minor(self, *, currency_code: str) -> int:

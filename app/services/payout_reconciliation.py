@@ -62,6 +62,7 @@ def apply_verified_transfer(
     provider_status = provider_transfer.status.strip().lower()
     if provider_status not in _PENDING_PROVIDER_STATUSES | {
         "success",
+        "succeeded",
         "failed",
         "reversed",
     }:
@@ -69,13 +70,41 @@ def apply_verified_transfer(
             f"Provider returned an unsupported transfer status: {provider_status or 'empty'}."
         )
 
-    # Reversals require a separate, authoritative reversal reference and
-    # funding evidence. Do not mutate attempt or payout state on this path.
     if provider_status == "reversed":
-        raise PayoutReconciliationError(
-            "Provider reports a reversal; authoritative reversal evidence and "
-            "the provider funding reconciliation must be reviewed before posting."
-        )
+        if payout.provider != "hepaid":
+            raise PayoutReconciliationError(
+                "Paystack reversal requires the legacy operator reconciliation workflow."
+            )
+        if not provider_transfer.provider_code:
+            raise PayoutReconciliationError(
+                "HePaid reversal response has no authoritative transfer identifier."
+            )
+        # HePaid documents that a reversal returns the transfer amount but
+        # retains the fee. If the reversal event arrives before the success
+        # event, first book the verified payout and its fee, then reverse only
+        # the amount. This preserves the retained fee as an expense.
+        try:
+            from app.services.payout_accounting import reverse_successful_payout
+            if payout.status == PayoutTransferStatus.REVERSED:
+                return reverse_successful_payout(
+                    db,
+                    payout_transfer_id=payout.id,
+                    provider_reversal_reference=provider_transfer.provider_code,
+                )
+            if payout.status != PayoutTransferStatus.SUCCESSFUL:
+                settle_successful_payout(
+                    db,
+                    payout_transfer_id=payout.id,
+                    provider_transfer_code=provider_transfer.provider_code,
+                    provider_fee_minor=provider_transfer.fee_minor,
+                )
+            return reverse_successful_payout(
+                db,
+                payout_transfer_id=payout.id,
+                provider_reversal_reference=provider_transfer.provider_code,
+            )
+        except PayoutAccountingError as exc:
+            raise PayoutReconciliationError(str(exc)) from exc
 
     _reconcile_latest_attempt(
         db,
@@ -99,12 +128,13 @@ def apply_verified_transfer(
         db.flush()
         return payout
 
-    if provider_status == "success":
+    if provider_status in {"success", "succeeded"}:
         try:
             return settle_successful_payout(
                 db,
                 payout_transfer_id=payout.id,
                 provider_transfer_code=provider_transfer.provider_code,
+                provider_fee_minor=provider_transfer.fee_minor,
             )
         except PayoutAccountingError as exc:
             raise PayoutReconciliationError(str(exc)) from exc
@@ -115,7 +145,7 @@ def apply_verified_transfer(
                 db,
                 payout_transfer_id=payout.id,
                 failure_code="provider_transfer_failed",
-                failure_message="Paystack confirmed that the transfer failed.",
+                failure_message=f"{payout.provider.title()} confirmed that the transfer failed.",
             )
         except PayoutAccountingError as exc:
             raise PayoutReconciliationError(str(exc)) from exc
@@ -156,6 +186,7 @@ def _reconcile_latest_attempt(
             "status": provider_status,
             "amount": provider_transfer.amount_minor,
             "currency": provider_transfer.currency_code,
+            "fee": provider_transfer.fee_minor,
         }
     attempt.finished_at = attempt.finished_at or datetime.now(timezone.utc)
     payout.provider_transfer_code = (

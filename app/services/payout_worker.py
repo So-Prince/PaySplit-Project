@@ -15,12 +15,19 @@ def payout_dispatch_enabled(config=settings) -> bool:
     It deliberately does not infer funding readiness from a reserved ledger
     balance or from the existence of a Paystack API key.
     """
-    return bool(
+    provider_ready = (
         config.payout_provider == "paystack"
-        and config.payout_live_enabled
-        and config.payout_funding_confirmed
         and config.paystack_secret_key is not None
         and config.paystack_webhook_secret is not None
+    ) or (
+        config.payout_provider == "hepaid"
+        and config.hepaid_secret_key is not None
+        and config.hepaid_webhook_secret is not None
+    )
+    return bool(
+        provider_ready
+        and config.payout_live_enabled
+        and config.payout_funding_confirmed
     )
 
 
@@ -68,7 +75,13 @@ def claim_payout_provider_event_batch(
     dispatch/funding flags. It requires only the Paystack adapter to be
     configured so an already-received event can be verified safely.
     """
-    if config.payout_provider != "paystack" or config.paystack_secret_key is None:
+    if config.payout_provider == "paystack":
+        configured = config.paystack_secret_key is not None
+    elif config.payout_provider == "hepaid":
+        configured = config.hepaid_secret_key is not None
+    else:
+        configured = False
+    if not configured:
         return []
 
     return claim_outbox_events(

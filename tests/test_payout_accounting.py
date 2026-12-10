@@ -182,3 +182,50 @@ def test_successful_payout_cannot_be_failed(client):
         db.rollback()
     finally:
         db.close()
+
+
+def test_hepaid_success_books_provider_fee_and_reversal_retains_it(client):
+    db = TestingSessionLocal()
+    try:
+        execution, allocation, beneficiary, salary_ledger = _prepared_payout(db)
+        beneficiary.payout_provider = "hepaid"
+        beneficiary.provider_recipient_status = "not_required"
+        beneficiary.provider_recipient_code = None
+        payout = reserve_beneficiary_payout(
+            db, execution=execution, allocation=allocation,
+            beneficiary=beneficiary, salary_ledger=salary_ledger,
+        )
+        db.commit()
+
+        payout = settle_successful_payout(
+            db, payout_transfer_id=payout.id,
+            provider_transfer_code="hepaid-transfer-id",
+            provider_fee_minor=250,
+        )
+        db.commit()
+        assert payout.provider_fee_minor == 250
+        assert payout.provider_fee_journal_transaction_id is not None
+        fee_journal = db.get(JournalTransaction, payout.provider_fee_journal_transaction_id)
+        assert fee_journal.status == JournalTransactionStatus.POSTED
+        fee_entries = db.scalars(select(LedgerEntry).where(
+            LedgerEntry.journal_transaction_id == fee_journal.id
+        )).all()
+        assert len(fee_entries) == 2
+        expense = db.scalar(select(LedgerAccount).where(
+            LedgerAccount.account_type == LedgerAccountType.PROVIDER_FEE_EXPENSE
+        ))
+        assert expense is not None
+        assert get_ledger_account_balance(db, expense.id).balance_minor == 250
+
+        payout = reverse_successful_payout(
+            db, payout_transfer_id=payout.id,
+            provider_reversal_reference="hepaid-transfer-id",
+        )
+        db.commit()
+        assert payout.status == PayoutTransferStatus.REVERSED
+        assert payout.provider_fee_journal_transaction_id == fee_journal.id
+        assert fee_journal.status == JournalTransactionStatus.POSTED
+        assert get_ledger_account_balance(db, expense.id).balance_minor == 250
+        assert get_ledger_account_balance(db, salary_ledger.id, user_id=execution.user_id).balance_minor == 25_000_000
+    finally:
+        db.close()

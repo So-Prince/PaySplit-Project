@@ -1,6 +1,8 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.encryption import decrypt_value
+from app.models.destinations import Beneficiary
 from app.models.payout import (
     OutboxEvent,
     OutboxEventStatus,
@@ -84,13 +86,55 @@ def process_payout_dispatch_outbox_item(
         db.commit()
         return "already_handled"
 
-    if (
-        payout.status not in {PayoutTransferStatus.CREATED, PayoutTransferStatus.QUEUED,
-                              PayoutTransferStatus.PROCESSING}
-        or not payout.provider_recipient_code
-    ):
+    if payout.status not in {
+        PayoutTransferStatus.CREATED, PayoutTransferStatus.QUEUED,
+        PayoutTransferStatus.PROCESSING,
+    }:
+        raise PayoutDispatchWorkerError("Payout is not eligible for dispatch.")
+
+    bank_code = account_number = account_name = None
+    if provider.name == "hepaid":
+        beneficiary = db.scalar(
+            select(Beneficiary)
+            .where(
+                Beneficiary.id == payout.beneficiary_id,
+                Beneficiary.user_id == payout.user_id,
+                Beneficiary.archived_at.is_(None),
+            )
+            .with_for_update()
+        )
+        if (
+            beneficiary is None
+            or beneficiary.payout_provider != "hepaid"
+            or beneficiary.account_validation_status != "verified"
+            or beneficiary.account_verified_at is None
+            or beneficiary.provider_recipient_status != "not_required"
+            or beneficiary.provider_recipient_code is not None
+            or beneficiary.bank_code != payout.bank_code_snapshot
+            or beneficiary.account_name != payout.account_name_snapshot
+            or beneficiary.account_number_last4 != payout.account_number_last4_snapshot
+        ):
+            raise PayoutDispatchWorkerError(
+                "HePaid beneficiary verification no longer matches the reserved payout snapshot."
+            )
+        try:
+            account_number = decrypt_value(beneficiary.account_number_encrypted)
+        except Exception as exc:
+            raise PayoutDispatchWorkerError(
+                "HePaid beneficiary account number could not be decrypted."
+            ) from exc
+        if (
+            len(account_number) != 10 or not account_number.isdigit()
+            or account_number[-4:] != payout.account_number_last4_snapshot
+        ):
+            raise PayoutDispatchWorkerError(
+                "HePaid beneficiary account number does not match the reserved snapshot."
+            )
+        bank_code = beneficiary.bank_code
+        account_name = beneficiary.account_name
+    elif not payout.provider_recipient_code:
         raise PayoutDispatchWorkerError(
-            "Payout is not eligible for dispatch or has no provisioned recipient."
+            "Paystack payout is not eligible for dispatch or has no provisioned recipient."
         )
 
     existing_attempt = db.scalar(
@@ -130,18 +174,31 @@ def process_payout_dispatch_outbox_item(
     transfer_reference = payout.transfer_reference
     currency_code = payout.currency_code
     reason = payout.narration_snapshot or "PaySplit beneficiary payout"
+    attempt_idempotency_key = attempt.idempotency_key
 
     # Persist STARTED before any provider network request.
     db.commit()
 
     try:
-        transfer = provider.initiate_transfer(
-            amount_minor=amount_minor,
-            recipient_code=recipient_code,
-            reference=transfer_reference,
-            reason=reason,
-            currency_code=currency_code,
-        )
+        if provider.name == "hepaid":
+            transfer = provider.initiate_transfer(
+                amount_minor=amount_minor,
+                reference=transfer_reference,
+                reason=reason,
+                currency_code=currency_code,
+                bank_code=bank_code,
+                account_number=account_number,
+                account_name=account_name,
+                idempotency_key=attempt_idempotency_key,
+            )
+        else:
+            transfer = provider.initiate_transfer(
+                amount_minor=amount_minor,
+                recipient_code=recipient_code,
+                reference=transfer_reference,
+                reason=reason,
+                currency_code=currency_code,
+            )
     except PayoutProviderError as exc:
         if exc.code == "provider_outcome_unknown":
             record_payout_attempt_unknown(
@@ -191,6 +248,7 @@ def process_payout_dispatch_outbox_item(
                     "status": transfer.status,
                     "amount": transfer.amount_minor,
                     "currency": transfer.currency_code,
+                    "fee": transfer.fee_minor,
                 },
             )
             outcome = "needs_reconciliation"
@@ -205,7 +263,9 @@ def process_payout_dispatch_outbox_item(
                     "status": transfer.status,
                     "amount": transfer.amount_minor,
                     "currency": transfer.currency_code,
+                    "fee": transfer.fee_minor,
                 },
+                provider_fee_minor=transfer.fee_minor,
             )
             outcome = "accepted"
 

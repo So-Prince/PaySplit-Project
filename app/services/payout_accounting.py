@@ -253,26 +253,38 @@ def settle_successful_payout(
     *,
     payout_transfer_id: int,
     provider_transfer_code: str | None = None,
+    provider_fee_minor: int = 0,
 ) -> PayoutTransfer:
     """Clear Beneficiary Payable only after authoritative provider success.
 
     The caller owns the transaction and must commit or roll back.
     """
     payout = _load_payout(db, payout_transfer_id)
+    if provider_fee_minor < 0:
+        raise PayoutAccountingError("Provider fee cannot be negative.")
+    if payout.provider != "hepaid" and provider_fee_minor:
+        raise PayoutAccountingError("Only the HePaid adapter may report a provider fee in this integration.")
     if payout.status in {PayoutTransferStatus.FAILED, PayoutTransferStatus.REVERSED}:
         raise PayoutAccountingError("A failed or reversed payout cannot be settled.")
     if payout.journal_transaction_id is not None:
         existing = db.get(JournalTransaction, payout.journal_transaction_id)
         if existing is None or existing.status != JournalTransactionStatus.POSTED:
             raise PayoutAccountingError("Existing payout settlement is inconsistent.")
+        if payout.provider_fee_minor != provider_fee_minor:
+            raise PayoutAccountingError("Verified provider fee does not match the recorded payout fee.")
         payout.status = PayoutTransferStatus.SUCCESSFUL
         return payout
 
     _, _, payable = _load_reservation(db, payout)
+    clearing_code = (
+        f"hepaid-clearing:{payout.currency_code.lower()}"
+        if payout.provider == "hepaid"
+        else f"paystack-clearing:{payout.currency_code.lower()}"
+    )
     provider_clearing = _platform_account(
         db,
-        account_code=f"paystack-clearing:{payout.currency_code.lower()}",
-        name=f"Paystack payout clearing ({payout.currency_code})",
+        account_code=clearing_code,
+        name=f"{payout.provider.title()} payout clearing ({payout.currency_code})",
         account_type=LedgerAccountType.PROVIDER_CLEARING,
         normal_balance=LedgerNormalBalance.DEBIT,
         currency_code=payout.currency_code,
@@ -293,6 +305,30 @@ def settle_successful_payout(
     )
     payout.journal_transaction_id = settlement.id
     payout.provider_transfer_code = provider_transfer_code or payout.provider_transfer_code
+    payout.provider_fee_minor = provider_fee_minor
+    if provider_fee_minor:
+        fee_expense = _platform_account(
+            db,
+            account_code=f"{payout.provider}-payout-fee-expense:{payout.currency_code.lower()}",
+            name=f"{payout.provider.title()} payout fee expense ({payout.currency_code})",
+            account_type=LedgerAccountType.PROVIDER_FEE_EXPENSE,
+            normal_balance=LedgerNormalBalance.DEBIT,
+            currency_code=payout.currency_code,
+        )
+        fee_journal = _post_two_line_journal(
+            db,
+            reference=f"psfee_{payout.id}",
+            transaction_type=JournalTransactionType.ADJUSTMENT,
+            currency_code=payout.currency_code,
+            description=f"{payout.provider.title()} beneficiary transfer fee",
+            idempotency_scope="beneficiary_payout_provider_fee",
+            idempotency_key=f"payout-provider-fee:{payout.id}",
+            user_id=payout.user_id,
+            debit_account=fee_expense,
+            credit_account=provider_clearing,
+            amount_minor=provider_fee_minor,
+        )
+        payout.provider_fee_journal_transaction_id = fee_journal.id
     payout.status = PayoutTransferStatus.SUCCESSFUL
     payout.confirmed_at = utc_now()
     payout.failure_code = None

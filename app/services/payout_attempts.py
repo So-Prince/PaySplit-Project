@@ -93,9 +93,12 @@ def record_payout_attempt_accepted(
     attempt_id: int,
     provider_transfer_code: str | None,
     response_metadata: dict | None = None,
+    provider_fee_minor: int = 0,
     now: datetime | None = None,
 ) -> PayoutAttempt:
     attempt, payout = _load_attempt_and_payout(db, attempt_id)
+    if provider_fee_minor < 0:
+        raise PayoutAttemptError("Provider fee cannot be negative.")
     if attempt.status == PayoutAttemptStatus.ACCEPTED:
         return attempt
     if attempt.status != PayoutAttemptStatus.STARTED:
@@ -105,6 +108,7 @@ def record_payout_attempt_accepted(
     attempt.response_metadata = _safe_metadata(response_metadata)
     attempt.finished_at = now or utc_now()
     payout.provider_transfer_code = provider_transfer_code or payout.provider_transfer_code
+    payout.provider_fee_minor = provider_fee_minor
     payout.status = PayoutTransferStatus.PENDING
     db.flush()
     return attempt
@@ -200,6 +204,7 @@ def _safe_metadata(value: dict | None) -> dict | None:
         "currency",
         "message",
         "gateway_response",
+        "fee",
     }
     return {
         str(key): item

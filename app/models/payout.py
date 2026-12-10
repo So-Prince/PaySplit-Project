@@ -97,6 +97,9 @@ class PayoutTransfer(Base):
     journal_transaction_id: Mapped[int | None] = mapped_column(
         ForeignKey("journal_transactions.id", ondelete="RESTRICT"), nullable=True
     )
+    provider_fee_journal_transaction_id: Mapped[int | None] = mapped_column(
+        ForeignKey("journal_transactions.id", ondelete="RESTRICT"), nullable=True
+    )
 
     provider: Mapped[str] = mapped_column(String(30), nullable=False)
     transfer_reference: Mapped[str] = mapped_column(String(100), nullable=False)
@@ -106,6 +109,7 @@ class PayoutTransfer(Base):
 
     idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
     amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    provider_fee_minor: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
     currency_code: Mapped[str] = mapped_column(String(3), nullable=False)
 
     beneficiary_name_snapshot: Mapped[str] = mapped_column(String(150), nullable=False)
