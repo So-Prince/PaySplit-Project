@@ -147,3 +147,17 @@ def test_invalid_trusted_proxy_configuration_fails_safe(monkeypatch):
     monkeypatch.setattr(settings, "trusted_proxy_cidrs", "not-a-cidr")
     request = _request("10.0.0.5", "198.51.100.8")
     assert get_trusted_client_host(request) == "10.0.0.5"
+
+
+def test_settings_reject_invalid_trusted_proxy_cidr():
+    import pytest
+    from pydantic import ValidationError
+
+    from app.core.config import Settings
+
+    with pytest.raises(ValidationError, match="TRUSTED_PROXY_CIDRS"):
+        Settings(
+            database_url="sqlite://",
+            secret_key="test-secret-key-for-settings-validation",
+            trusted_proxy_cidrs="not-a-network",
+        )
