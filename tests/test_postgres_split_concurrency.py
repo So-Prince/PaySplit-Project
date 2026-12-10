@@ -29,6 +29,7 @@ from app.models.ledger import (
     LedgerAccountScope,
     LedgerAccountType,
     LedgerNormalBalance,
+    LedgerAccountType,
 )
 from app.models.salary_account import SalaryAccount, SalaryAccountStatus
 from app.models.split_execution import (
@@ -37,6 +38,7 @@ from app.models.split_execution import (
 )
 from app.models.user import User
 from app.services import split_execution as split_service
+from app.services.ledger_posting import post_journal_transaction
 
 
 POSTGRES_URL = os.getenv("PAY_SPLIT_POSTGRES_TEST_URL")
@@ -118,29 +120,49 @@ def test_concurrent_manual_split_attempts_create_one_execution(monkeypatch):
         setup.add(salary_ledger)
         setup.flush()
 
+        clearing_ledger = LedgerAccount(
+            account_code=f"concurrency-clearing-{suffix}",
+            name="Test salary clearing",
+            scope=LedgerAccountScope.PLATFORM,
+            account_type=LedgerAccountType.SUSPENSE,
+            normal_balance=LedgerNormalBalance.CREDIT,
+            currency_code="NGN",
+        )
+        setup.add(clearing_ledger)
+        setup.flush()
+
         receipt = JournalTransaction(
             transaction_reference=f"salary-concurrency-{suffix}",
             transaction_type=JournalTransactionType.SALARY_RECEIPT,
-            status=JournalTransactionStatus.POSTED,
+            status=JournalTransactionStatus.PENDING,
             currency_code="NGN",
             description="PostgreSQL concurrency test receipt",
             idempotency_scope=f"concurrency-test:{suffix}",
             idempotency_key=suffix,
             user_id=user.id,
-            posted_at=now,
         )
         setup.add(receipt)
         setup.flush()
-        setup.add(
+        setup.add_all([
+            LedgerEntry(
+                journal_transaction_id=receipt.id,
+                ledger_account_id=clearing_ledger.id,
+                line_number=1,
+                direction=LedgerEntryDirection.DEBIT,
+                amount_minor=250_000,
+                currency_code="NGN",
+            ),
             LedgerEntry(
                 journal_transaction_id=receipt.id,
                 ledger_account_id=salary_ledger.id,
-                line_number=1,
+                line_number=2,
                 direction=LedgerEntryDirection.CREDIT,
                 amount_minor=250_000,
                 currency_code="NGN",
-            )
-        )
+            ),
+        ])
+        setup.flush()
+        post_journal_transaction(setup, receipt.id)
         setup.commit()
 
         user_id = user.id
