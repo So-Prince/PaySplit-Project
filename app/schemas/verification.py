@@ -1,7 +1,7 @@
 from datetime import datetime
 from enum import Enum
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.verification import (
     IdentityType,
@@ -17,6 +17,8 @@ class NigerianIdentityType(str, Enum):
 
 class VerificationStartRequest(BaseModel):
     identity_type: NigerianIdentityType
+    # Used only for the live provider request; never persisted or returned.
+    id_number: str = Field(min_length=11, max_length=11, pattern=r"^\d{11}$")
 
 
 class VerificationRecordResponse(BaseModel):
