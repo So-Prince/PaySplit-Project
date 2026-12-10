@@ -91,3 +91,59 @@ def test_account_rate_limit_is_shared_across_source_ips():
         )[0] is False
     finally:
         db.close()
+
+
+def _request(peer, forwarded=None):
+    from starlette.requests import Request
+
+    headers = []
+    if forwarded is not None:
+        headers.append((b"x-forwarded-for", forwarded.encode("ascii")))
+    return Request({
+        "type": "http",
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": "/",
+        "raw_path": b"/",
+        "query_string": b"",
+        "headers": headers,
+        "client": (peer, 12345),
+        "server": ("testserver", 80),
+    })
+
+
+def test_forwarded_ip_is_ignored_when_direct_peer_is_not_trusted(monkeypatch):
+    from app.core.config import settings
+    from app.services.rate_limiting import get_trusted_client_host
+
+    monkeypatch.setattr(settings, "trusted_proxy_cidrs", "10.0.0.0/8")
+    request = _request("203.0.113.20", "198.51.100.99")
+    assert get_trusted_client_host(request) == "203.0.113.20"
+
+
+def test_forwarded_ip_is_used_only_through_trusted_proxy_chain(monkeypatch):
+    from app.core.config import settings
+    from app.services.rate_limiting import get_trusted_client_host
+
+    monkeypatch.setattr(settings, "trusted_proxy_cidrs", "10.0.0.0/8,192.0.2.0/24")
+    request = _request("10.0.0.5", "198.51.100.8, 192.0.2.10")
+    assert get_trusted_client_host(request) == "198.51.100.8"
+
+
+def test_malformed_forwarded_ip_falls_back_to_direct_peer(monkeypatch):
+    from app.core.config import settings
+    from app.services.rate_limiting import get_trusted_client_host
+
+    monkeypatch.setattr(settings, "trusted_proxy_cidrs", "10.0.0.0/8")
+    request = _request("10.0.0.5", "not-an-ip, 192.0.2.10")
+    assert get_trusted_client_host(request) == "10.0.0.5"
+
+
+def test_invalid_trusted_proxy_configuration_fails_safe(monkeypatch):
+    from app.core.config import settings
+    from app.services.rate_limiting import get_trusted_client_host
+
+    monkeypatch.setattr(settings, "trusted_proxy_cidrs", "not-a-cidr")
+    request = _request("10.0.0.5", "198.51.100.8")
+    assert get_trusted_client_host(request) == "10.0.0.5"
