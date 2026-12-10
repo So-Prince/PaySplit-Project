@@ -17,6 +17,9 @@ from app.models.payment_event import (
 )
 from app.models.salary_account import SalaryAccount, SalaryAccountStatus
 from app.models.user import User
+from app.models.destinations import Beneficiary, BeneficiaryCategory
+from app.models.split_rule import AllocationType, SplitRule, SplitRuleStatus
+from app.models.payout import OutboxEvent, PayoutTransfer, PayoutTransferStatus
 from app.models.notification import Notification
 from app.models.verification import (
     IdentityType, VerificationRecord, VerificationStatus,
@@ -471,3 +474,134 @@ def test_percentage_allocation_rounds_down_to_minor_unit():
 def test_fixed_amount_converts_to_minor_units():
     assert _minor_units(Decimal("50000.00")) == 5_000_000
     assert _minor_units(Decimal("1250.50")) == 125_050
+
+
+def _create_hepaid_beneficiary_rule(db, user_id):
+    beneficiary = Beneficiary(
+        user_id=user_id,
+        name="HePaid Test Beneficiary",
+        category=BeneficiaryCategory.FAMILY,
+        bank_name="Test Bank",
+        bank_code="058",
+        payout_provider="hepaid",
+        provider_recipient_code=None,
+        provider_recipient_status="not_required",
+        account_verified_at=datetime.now(timezone.utc),
+        account_number_encrypted="encrypted-test-account",
+        account_number_last4="6789",
+        account_name="TEST BENEFICIARY",
+        narration="Salary split",
+        account_validation_status="verified",
+        account_name_source="hepaid",
+    )
+    db.add(beneficiary)
+    db.flush()
+    rule = SplitRule(
+        user_id=user_id,
+        name="Family support",
+        wallet_id=None,
+        beneficiary_id=beneficiary.id,
+        allocation_type=AllocationType.FIXED,
+        allocation_value=Decimal("50000.00"),
+        priority=1,
+        status=SplitRuleStatus.ACTIVE,
+    )
+    db.add(rule)
+    db.commit()
+    return beneficiary, rule
+
+
+def test_automatic_salary_split_reserves_hepaid_beneficiary_payout_atomically(
+    client, monkeypatch
+):
+    import app.services.split_execution as split_execution_service
+
+    monkeypatch.setattr(
+        split_execution_service, "payout_dispatch_enabled", lambda config=None: True
+    )
+    db = TestingSessionLocal()
+    try:
+        user, _ = make_owner(db)
+        beneficiary, _ = _create_hepaid_beneficiary_rule(db, user.id)
+
+        receipt_event, created = process(db, make_event())
+        assert created is True
+        assert receipt_event.processing_status == PaymentEventStatus.POSTED
+
+        execution = db.scalar(
+            select(SplitExecution).where(
+                SplitExecution.salary_receipt_transaction_id
+                == receipt_event.journal_transaction_id
+            )
+        )
+        payout = db.scalar(
+            select(PayoutTransfer).where(
+                PayoutTransfer.beneficiary_id == beneficiary.id
+            )
+        )
+        allocation = db.scalar(
+            select(SplitAllocation).where(
+                SplitAllocation.split_execution_id == execution.id,
+                SplitAllocation.destination_id_snapshot == beneficiary.id,
+            )
+        )
+        dispatch_event = db.scalar(
+            select(OutboxEvent).where(
+                OutboxEvent.event_type == "payout.dispatch_requested",
+                OutboxEvent.aggregate_type == "payout_transfer",
+                OutboxEvent.aggregate_id == str(payout.id),
+            )
+        )
+
+        assert payout is not None
+        assert payout.provider == "hepaid"
+        assert payout.status == PayoutTransferStatus.CREATED
+        assert payout.amount_minor == 5_000_000
+        assert allocation is not None
+        assert allocation.status == SplitAllocationStatus.PENDING
+        assert allocation.allocated_minor == 5_000_000
+        assert execution.status == SplitExecutionStatus.PENDING
+        assert execution.completed_at is None
+        assert execution.allocated_minor == 5_000_000
+        assert execution.remaining_minor == 20_000_000
+        assert dispatch_event is not None
+        assert dispatch_event.status.value == "pending"
+        assert dispatch_event.payload == {"payout_transfer_id": payout.id}
+    finally:
+        db.close()
+
+
+def test_beneficiary_split_is_not_reserved_when_hepaid_dispatch_is_disabled(
+    client, monkeypatch
+):
+    import app.services.split_execution as split_execution_service
+
+    monkeypatch.setattr(
+        split_execution_service, "payout_dispatch_enabled", lambda config=None: False
+    )
+    db = TestingSessionLocal()
+    try:
+        user, _ = make_owner(db)
+        beneficiary, _ = _create_hepaid_beneficiary_rule(db, user.id)
+
+        receipt_event, _ = process(db, make_event())
+        execution = db.scalar(
+            select(SplitExecution).where(
+                SplitExecution.salary_receipt_transaction_id
+                == receipt_event.journal_transaction_id
+            )
+        )
+        allocation = db.scalar(
+            select(SplitAllocation).where(
+                SplitAllocation.split_execution_id == execution.id,
+                SplitAllocation.destination_id_snapshot == beneficiary.id,
+            )
+        )
+        assert allocation.status == SplitAllocationStatus.SKIPPED
+        assert allocation.skip_reason == "payout_dispatch_disabled"
+        assert allocation.allocated_minor == 0
+        assert db.query(PayoutTransfer).filter_by(
+            beneficiary_id=beneficiary.id
+        ).count() == 0
+    finally:
+        db.close()
