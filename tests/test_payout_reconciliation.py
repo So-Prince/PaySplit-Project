@@ -1,4 +1,6 @@
 import pytest
+from sqlalchemy import select
+from app.models.notification import Notification
 
 from app.models.payout import (
     PayoutAttempt,
@@ -220,5 +222,11 @@ def test_hepaid_reversal_resolves_unknown_attempt_and_retains_fee(client):
         assert attempt.status == PayoutAttemptStatus.ACCEPTED
         assert result.provider_fee_minor == 250
         assert result.provider_fee_journal_transaction_id is not None
+        reversal_notice = db.scalar(
+            select(Notification).where(
+                Notification.notification_type == "beneficiary_payout_reversed"
+            )
+        )
+        assert reversal_notice is not None
     finally:
         db.close()
