@@ -79,6 +79,35 @@ class PaystackSalaryAccountProvider:
         data = body.get("data")
         return data if isinstance(data, dict) else {}
 
+    def assign_dedicated_account(self, *, customer_code: str) -> dict:
+        """Request DVA assignment after Paystack confirms customer identification.
+
+        The caller must persist an assignment-started marker before this
+        network call and must never blindly repeat it after an ambiguous
+        response. Assignment completion is confirmed by Paystack webhook.
+        """
+        if (
+            not isinstance(customer_code, str)
+            or not customer_code.startswith("CUS_")
+            or len(customer_code) > 150
+        ):
+            raise PaystackProviderError("A valid Paystack customer reference is required.")
+
+        data = self._post(
+            "/dedicated_account",
+            {
+                "customer": customer_code,
+                "preferred_bank": self.preferred_bank,
+            },
+        )
+        # Do not return the complete provider response to generic logs or
+        # outbox payloads. The assignment webhook supplies the account details.
+        return {
+            "customer_code": customer_code,
+            "assignment_requested": True,
+            "provider_reference": str(data.get("id") or "")[:100] or None,
+        }
+
     def request_salary_account(
         self,
         request: SalaryAccountProvisioningRequest,
