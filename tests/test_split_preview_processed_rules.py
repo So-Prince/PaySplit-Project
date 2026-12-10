@@ -44,7 +44,7 @@ def test_preview_excludes_rule_already_skipped_by_automatic_execution(client):
             SplitAllocation.split_rule_id == rule.id
         ).one()
         assert allocation.status == SplitAllocationStatus.SKIPPED
-        assert allocation.skip_reason == "payout_provider_not_configured"
+        assert allocation.skip_reason == "payout_dispatch_disabled"
 
         preview = preview_split_for_salary_receipt(
             db,
