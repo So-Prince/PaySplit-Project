@@ -48,7 +48,7 @@ def test_hosted_link_creates_correlated_pending_kyc(client, monkeypatch):
         },
     )
     user_id, headers = _user_headers()
-    response = client.post("/api/v1/verification/hosted-link?identity_type=nIN", headers=headers)
+    response = client.post("/api/v1/verification/hosted-link?identity_type=nin", headers=headers)
     assert response.status_code == 201
     body = response.json()
     assert body["verification"]["status"] == "in_progress"
