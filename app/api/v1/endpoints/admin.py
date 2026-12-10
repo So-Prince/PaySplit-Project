@@ -1,0 +1,180 @@
+from datetime import datetime, timedelta, timezone
+
+import jwt
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.core.security import verify_password
+from app.models.admin import AdminSession, AdminUser
+from app.models.payout import PayoutTransfer
+from app.models.provider_funding_reconciliation import ProviderFundingStatement
+from app.models.product_event import ProductEvent
+from app.models.user import User
+from app.schemas.admin import AdminLoginRequest, AdminMessageResponse, AdminOverviewResponse, AdminTokenResponse
+from app.services.admin_audit import record_admin_audit
+from app.services.admin_security import create_admin_access_token, decrypt_totp_secret, verify_totp
+
+router = APIRouter(prefix="/admin", tags=["Administrator Operations"])
+admin_bearer = HTTPBearer(auto_error=False)
+ADMIN_ROLES = {"support_read_only", "operations", "compliance", "finance", "super_admin"}
+
+
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def get_current_admin(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(admin_bearer),
+    db: Session = Depends(get_db),
+) -> AdminUser:
+    unauthorized = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Administrator authentication required.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    if credentials is None:
+        raise unauthorized
+    try:
+        from app.services.admin_security import decode_admin_access_token
+        payload = decode_admin_access_token(credentials.credentials)
+        admin_id = int(payload["sub"])
+        session_id = int(payload["sid"])
+    except (jwt.InvalidTokenError, ValueError, KeyError, TypeError):
+        raise unauthorized
+    admin = db.get(AdminUser, admin_id)
+    session = db.get(AdminSession, session_id)
+    now = datetime.now(timezone.utc)
+    if (
+        admin is None or not admin.is_active or admin.role not in ADMIN_ROLES
+        or session is None or session.admin_id != admin.id
+        or session.revoked_at is not None or _aware(session.expires_at) <= now
+    ):
+        raise unauthorized
+    return admin
+
+
+def require_admin_roles(*roles: str):
+    allowed = set(roles)
+    if not allowed or not allowed.issubset(ADMIN_ROLES):
+        raise ValueError("A valid administrator role allowlist is required.")
+
+    def dependency(admin: AdminUser = Depends(get_current_admin)) -> AdminUser:
+        if admin.role not in allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Your administrator role does not permit this action.",
+            )
+        return admin
+    return dependency
+
+
+@router.post("/auth/login", response_model=AdminTokenResponse)
+def admin_login(
+    payload: AdminLoginRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    email = str(payload.email).strip().lower()
+    admin = db.scalar(select(AdminUser).where(AdminUser.email == email).with_for_update())
+    valid_password = bool(admin and verify_password(payload.password, admin.password_hash))
+    counter = None
+    if admin and admin.is_active and valid_password and admin.role in ADMIN_ROLES:
+        try:
+            secret = decrypt_totp_secret(admin.totp_secret_encrypted)
+            counter = verify_totp(secret, payload.totp_code)
+        except ValueError:
+            counter = None
+    if not (admin and admin.is_active and valid_password and counter is not None):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid administrator credentials or MFA code.",
+        )
+    if admin.last_totp_counter is not None and counter <= admin.last_totp_counter:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="MFA code has already been used.",
+        )
+    admin.last_totp_counter = counter
+    session = AdminSession(
+        admin_id=admin.id,
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=8),
+    )
+    db.add(session)
+    db.flush()
+    record_admin_audit(
+        db, admin_id=admin.id, action="admin.login", purpose_code="authentication",
+        outcome="success", request_id=request.headers.get("x-request-id"),
+        metadata={"role": admin.role},
+    )
+    token = create_admin_access_token(admin.id, session.id)
+    db.commit()
+    return AdminTokenResponse(
+        access_token=token, expires_in=600, admin_id=admin.id,
+        email=admin.email, role=admin.role,
+    )
+
+
+@router.post("/auth/logout", response_model=AdminMessageResponse)
+def admin_logout(
+    request: Request,
+    admin: AdminUser = Depends(get_current_admin),
+    credentials: HTTPAuthorizationCredentials | None = Depends(admin_bearer),
+    db: Session = Depends(get_db),
+):
+    try:
+        from app.services.admin_security import decode_admin_access_token
+        payload = decode_admin_access_token(credentials.credentials)
+        session = db.get(AdminSession, int(payload["sid"]))
+    except (jwt.InvalidTokenError, ValueError, KeyError, TypeError, AttributeError):
+        session = None
+    if session is not None and session.admin_id == admin.id and session.revoked_at is None:
+        session.revoked_at = datetime.now(timezone.utc)
+        record_admin_audit(
+            db, admin_id=admin.id, action="admin.logout", purpose_code="authentication",
+            outcome="success", request_id=request.headers.get("x-request-id"),
+        )
+        db.commit()
+    return AdminMessageResponse(message="Administrator session revoked.")
+
+
+@router.get("/operations/overview", response_model=AdminOverviewResponse)
+def operations_overview(
+    request: Request,
+    admin: AdminUser = Depends(require_admin_roles(
+        "support_read_only", "operations", "compliance", "finance", "super_admin"
+    )),
+    db: Session = Depends(get_db),
+):
+    now = datetime.now(timezone.utc)
+    payouts = db.execute(
+        select(PayoutTransfer.status, func.count(PayoutTransfer.id)).group_by(PayoutTransfer.status)
+    ).all()
+    statements = db.execute(
+        select(ProviderFundingStatement.status, func.count(ProviderFundingStatement.id)).group_by(ProviderFundingStatement.status)
+    ).all()
+    customers_total = db.scalar(select(func.count(User.id))) or 0
+    customers_active = db.scalar(select(func.count(User.id)).where(User.is_active.is_(True))) or 0
+    events_24h = db.scalar(
+        select(func.count(ProductEvent.id)).where(
+            ProductEvent.occurred_at >= now - timedelta(hours=24)
+        )
+    ) or 0
+    record_admin_audit(
+        db, admin_id=admin.id, action="admin.operations.overview.read",
+        purpose_code="operational_monitoring", outcome="success",
+        request_id=request.headers.get("x-request-id"),
+        metadata={"role": admin.role, "resource": "aggregate_overview"},
+    )
+    db.commit()
+    return AdminOverviewResponse(
+        generated_at=now.isoformat(),
+        customers_total=int(customers_total),
+        customers_active=int(customers_active),
+        payouts_by_status={str(key.value if hasattr(key, "value") else key): int(value) for key, value in payouts},
+        funding_statements_by_status={str(key.value if hasattr(key, "value") else key): int(value) for key, value in statements},
+        product_events_last_24h=int(events_24h),
+    )
