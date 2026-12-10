@@ -4,7 +4,7 @@ from pydantic import BaseModel, EmailStr, Field
 class AdminLoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
-    totp_code: str = Field(pattern=r"^\\d{6}$")
+    totp_code: str = Field(pattern=r"^\d{6}$")
 
 
 class AdminTokenResponse(BaseModel):
