@@ -148,3 +148,77 @@ def test_paystack_provider_rejects_invalid_customer_code_before_assignment():
             provider.assign_dedicated_account(customer_code="not-a-customer")
     finally:
         provider.client.close()
+
+
+
+def test_paystack_transaction_verification_uses_server_side_get_and_normalizes_dva_credit():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "status": True,
+                "data": {
+                    "reference": "T123456789",
+                    "status": "success",
+                    "amount": 250000,
+                    "currency": "NGN",
+                    "customer": {"customer_code": "CUS_customer_001"},
+                    "authorization": {
+                        "channel": "dedicated_nuban",
+                        "receiver_bank_account_number": "0123456789",
+                    },
+                    "paid_at": "2026-12-10T08:00:00.000Z",
+                },
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        provider = PaystackSalaryAccountProvider(
+            secret_key="sk_test_example",
+            client=client,
+        )
+        result = provider.verify_transaction(reference="T123456789")
+
+    assert calls[0].method == "GET"
+    assert calls[0].url.path == "/transaction/verify/T123456789"
+    assert result == {
+        "reference": "T123456789",
+        "amount_minor": 250000,
+        "currency_code": "NGN",
+        "customer_code": "CUS_customer_001",
+        "receiver_account_number": "0123456789",
+        "channel": "dedicated_nuban",
+        "paid_at": "2026-12-10T08:00:00.000Z",
+    }
+
+
+def test_paystack_transaction_verification_rejects_non_dva_credit():
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "status": True,
+                "data": {
+                    "reference": "T123456789",
+                    "status": "success",
+                    "amount": 250000,
+                    "currency": "NGN",
+                    "customer": {"customer_code": "CUS_customer_001"},
+                    "authorization": {
+                        "channel": "card",
+                        "receiver_bank_account_number": "0123456789",
+                    },
+                },
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        provider = PaystackSalaryAccountProvider(
+            secret_key="sk_test_example",
+            client=client,
+        )
+        with pytest.raises(PaystackProviderError):
+            provider.verify_transaction(reference="T123456789")
