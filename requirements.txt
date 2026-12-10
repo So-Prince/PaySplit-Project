@@ -26,4 +26,4 @@ pwdlib[argon2]>=0.2,<1.0
 PyJWT>=2.10,<3.0
 
 # Encryption dependency
-cryptography>=44.0,<47.0
+cryptography>=50.0.0,<51.0
