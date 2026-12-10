@@ -7,13 +7,13 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.security import verify_password
-from app.models.admin import AdminAuditLog, AdminSession, AdminUser
+from app.core.security import generate_random_token, hash_token, verify_password
+from app.models.admin import AdminAuditLog, AdminRefreshToken, AdminSession, AdminUser
 from app.models.payout import PayoutTransfer
 from app.models.provider_funding_reconciliation import ProviderFundingStatement
 from app.models.product_event import ProductEvent
 from app.models.user import User
-from app.schemas.admin import AdminAuditPage, AdminLoginRequest, AdminMessageResponse, AdminOverviewResponse, AdminTokenResponse
+from app.schemas.admin import AdminAuditPage, AdminLoginRequest, AdminMessageResponse, AdminOverviewResponse, AdminRefreshRequest, AdminTokenResponse
 from app.services.admin_audit import record_admin_audit
 from app.services.admin_security import create_admin_access_token, decrypt_totp_secret, verify_totp
 
@@ -127,6 +127,14 @@ def admin_login(
     )
     db.add(session)
     db.flush()
+    refresh_token = generate_random_token()
+    db.add(
+        AdminRefreshToken(
+            admin_session_id=session.id,
+            token_hash=hash_token(refresh_token),
+            expires_at=session.expires_at,
+        )
+    )
     record_admin_audit(
         db, admin_id=admin.id, action="admin.login", purpose_code="authentication",
         outcome="success", request_id=request.headers.get("x-request-id"),
@@ -135,8 +143,89 @@ def admin_login(
     token = create_admin_access_token(admin.id, session.id)
     db.commit()
     return AdminTokenResponse(
-        access_token=token, expires_in=600, admin_id=admin.id,
-        email=admin.email, role=admin.role,
+        access_token=token, refresh_token=refresh_token, expires_in=600,
+        admin_id=admin.id, email=admin.email, role=admin.role,
+    )
+
+
+@router.post("/auth/refresh", response_model=AdminTokenResponse)
+def admin_refresh(
+    payload: AdminRefreshRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    now = datetime.now(timezone.utc)
+    token_record = db.scalar(
+        select(AdminRefreshToken)
+        .where(AdminRefreshToken.token_hash == hash_token(payload.refresh_token))
+        .with_for_update()
+    )
+    if token_record is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid administrator refresh token.",
+        )
+
+    session = db.get(AdminSession, token_record.admin_session_id)
+    if token_record.revoked_at is not None:
+        if token_record.replaced_by_token_id is not None and session is not None:
+            session.revoked_at = now
+            active_tokens = db.scalars(
+                select(AdminRefreshToken)
+                .where(
+                    AdminRefreshToken.admin_session_id == session.id,
+                    AdminRefreshToken.revoked_at.is_(None),
+                )
+                .with_for_update()
+            ).all()
+            for active_token in active_tokens:
+                active_token.revoked_at = now
+            record_admin_audit(
+                db, admin_id=session.admin_id, action="admin.refresh.replay",
+                purpose_code="authentication", outcome="denied",
+                request_id=request.headers.get("x-request-id"),
+            )
+            db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Administrator refresh token has been revoked.",
+        )
+
+    if _aware(token_record.expires_at) <= now or session is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Administrator refresh token has expired.",
+        )
+    admin = db.get(AdminUser, session.admin_id)
+    if (
+        admin is None or not admin.is_active or admin.role not in ADMIN_ROLES
+        or session.revoked_at is not None or _aware(session.expires_at) <= now
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Administrator session is unavailable.",
+        )
+
+    token_record.revoked_at = now
+    new_refresh_token = generate_random_token()
+    replacement = AdminRefreshToken(
+        admin_session_id=session.id,
+        token_hash=hash_token(new_refresh_token),
+        expires_at=session.expires_at,
+    )
+    db.add(replacement)
+    db.flush()
+    token_record.replaced_by_token_id = replacement.id
+    record_admin_audit(
+        db, admin_id=admin.id, action="admin.refresh",
+        purpose_code="authentication", outcome="success",
+        request_id=request.headers.get("x-request-id"),
+    )
+    access_token = create_admin_access_token(admin.id, session.id)
+    db.commit()
+    return AdminTokenResponse(
+        access_token=access_token, refresh_token=new_refresh_token,
+        expires_in=600, admin_id=admin.id, email=admin.email, role=admin.role,
     )
 
 
@@ -154,7 +243,18 @@ def admin_logout(
     except (jwt.InvalidTokenError, ValueError, KeyError, TypeError, AttributeError):
         session = None
     if session is not None and session.admin_id == admin.id and session.revoked_at is None:
-        session.revoked_at = datetime.now(timezone.utc)
+        now = datetime.now(timezone.utc)
+        session.revoked_at = now
+        refresh_tokens = db.scalars(
+            select(AdminRefreshToken)
+            .where(
+                AdminRefreshToken.admin_session_id == session.id,
+                AdminRefreshToken.revoked_at.is_(None),
+            )
+            .with_for_update()
+        ).all()
+        for refresh_token in refresh_tokens:
+            refresh_token.revoked_at = now
         record_admin_audit(
             db, admin_id=admin.id, action="admin.logout", purpose_code="authentication",
             outcome="success", request_id=request.headers.get("x-request-id"),
