@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from app.core.security import hash_password
 from app.models.admin import AdminAuditLog, AdminUser
 from app.services.admin_security import encrypt_totp_secret, verify_totp
-from conftest import TestingSessionLocal
+from tests.conftest import TestingSessionLocal
 
 
 def _code(secret: str, timestamp: int) -> str:
