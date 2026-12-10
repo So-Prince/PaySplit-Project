@@ -44,6 +44,21 @@ def upgrade() -> None:
     op.create_index("ix_admin_sessions_admin_active", "admin_sessions", ["admin_id", "revoked_at"])
 
     op.create_table(
+        "admin_refresh_tokens",
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("admin_session_id", sa.Integer(), nullable=False),
+        sa.Column("token_hash", sa.String(length=64), nullable=False),
+        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("replaced_by_token_id", sa.Integer(), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(["admin_session_id"], ["admin_sessions.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["replaced_by_token_id"], ["admin_refresh_tokens.id"]),
+        sa.UniqueConstraint("token_hash", name="uq_admin_refresh_tokens_hash"),
+    )
+    op.create_index("ix_admin_refresh_tokens_session_active", "admin_refresh_tokens", ["admin_session_id", "revoked_at"])
+
+    op.create_table(
         "admin_audit_logs",
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("admin_id", sa.Integer(), nullable=True),
@@ -85,6 +100,8 @@ def downgrade() -> None:
     op.drop_index("ix_admin_audit_logs_action_created", table_name="admin_audit_logs")
     op.drop_index("ix_admin_audit_logs_admin_created", table_name="admin_audit_logs")
     op.drop_table("admin_audit_logs")
+    op.drop_index("ix_admin_refresh_tokens_session_active", table_name="admin_refresh_tokens")
+    op.drop_table("admin_refresh_tokens")
     op.drop_index("ix_admin_sessions_admin_active", table_name="admin_sessions")
     op.drop_table("admin_sessions")
     op.drop_index("ix_admin_users_email_active", table_name="admin_users")
