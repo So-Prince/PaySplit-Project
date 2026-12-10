@@ -97,3 +97,16 @@ Implemented in the backend:
 - The current operations overview is aggregate-only. Customer support case access, compliance case management, finance close and maker/checker workflows are not yet implemented.
 - No live admin identities should be provisioned until deployment secrets, database migration, access ownership, security monitoring and incident procedures are approved.
 - No administrator UI or frontend code is being built as part of this roadmap.
+
+
+### Administrator MFA key management
+
+Generate a Fernet key in a trusted environment:
+
+```bash
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Store the resulting value as `ADMIN_MFA_ENCRYPTION_KEY` in the deployment secret manager. Do not commit it, place it in `.env.example`, or send it in chat. Preserve the key across deployments and backups. Rotating it requires a controlled re-encryption procedure for every stored administrator MFA secret; replacing it without re-encryption will prevent existing administrators from authenticating.
+
+In production, the administrator MFA encryption service fails closed if this dedicated key is absent. Development may derive a domain-separated key from `SECRET_KEY`; that fallback is not the production key-management strategy.
