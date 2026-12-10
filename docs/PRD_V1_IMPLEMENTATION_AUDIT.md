@@ -336,3 +336,10 @@ Additional changes after the initial batch:
 - Added Phase 10 regression coverage for UTC reporting period bounds, invalid date ranges and undefined rates when the denominator is zero.
 
 These changes have been committed, but their CI run is separate from the earlier successful run for commit `7c91e62`. Do not treat them as passing until the latest workflow completes successfully.
+
+### Additional reconciliation validation — 2026-12-10
+
+- Phase 5 now rejects provider funding statements with zero lines and rejects non-iterable line collections with a domain-specific reconciliation error.
+- Added regression tests proving that empty and malformed statements create no statement or statement-line records.
+- This is input-integrity hardening only. It does not authenticate provider statements, reconcile HePaid's live settlement account, or post/adjust financial journals.
+- The latest CI run must be checked against the final branch head because a workflow triggered by the service commit may not include a later test-only commit.
