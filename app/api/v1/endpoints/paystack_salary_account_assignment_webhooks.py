@@ -184,7 +184,10 @@ async def receive_salary_account_assignment_webhook(
         or not isinstance(bank_name, str)
         or not bank_name.strip()
         or len(bank_name) > 150
+        or isinstance(account_id, bool)
         or not isinstance(account_id, (str, int))
+        or not str(account_id).strip()
+        or len(str(account_id)) > 150
     ):
         raise HTTPException(
             status_code=422,
