@@ -12,6 +12,7 @@ from app.models.user import User
 
 from app.models.verification import (
     IdentityType,
+    LivenessStatus,
     VerificationRecord,
     VerificationStatus,
 )
@@ -141,6 +142,12 @@ def start_identity_verification(
         provider_reference=None,
         provider_status="submitted",
         identity_reference=None,
+        liveness_required=settings.kyc_liveness_required,
+        liveness_status=(
+            LivenessStatus.NOT_STARTED
+            if settings.kyc_liveness_required
+            else LivenessStatus.NOT_REQUIRED
+        ),
         submitted_at=utc_now(),
     )
     db.add(verification)
@@ -184,7 +191,11 @@ def start_identity_verification(
     verification.decision_at = utc_now()
 
     if recommendation == "accept":
-        verification.status = VerificationStatus.APPROVED
+        verification.status = (
+            VerificationStatus.ACTION_REQUIRED
+            if verification.liveness_required
+            else VerificationStatus.APPROVED
+        )
         verification.failure_reason_code = None
     elif recommendation == "review":
         verification.status = VerificationStatus.PENDING_REVIEW
@@ -197,7 +208,12 @@ def start_identity_verification(
     db.refresh(verification)
 
     message = {
-        "accept": "Your identity was successfully verified.",
+        "accept": (
+            "Your identity was verified. Complete the required liveness check "
+            "before using restricted financial features."
+            if verification.liveness_required
+            else "Your identity was successfully verified."
+        ),
         "review": "Your identity verification requires additional review.",
         "reject": "Your identity details could not be verified.",
         "not_found": "No matching identity record was found.",
