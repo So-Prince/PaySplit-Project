@@ -440,6 +440,115 @@ def create_salary_provisioning_request(
     return provisioning_request
 
 
+def reconcile_hepaid_salary_provisioning_request(
+    db: Session,
+    *,
+    request_id: int,
+) -> SalaryProvisioningRequest:
+    """Reconcile one unresolved HePaid virtual-account request by reference.
+
+    This is a read-only provider lookup. It never repeats account creation.
+    """
+    request_record = db.scalar(
+        select(SalaryProvisioningRequest)
+        .where(SalaryProvisioningRequest.id == request_id)
+        .with_for_update()
+    )
+    if request_record is None:
+        raise ValueError("Salary provisioning request was not found.")
+    if request_record.provider_name != "hepaid":
+        raise ValueError("Only HePaid provisioning requests can use this reconciler.")
+    if request_record.status != SalaryProvisioningStatus.PENDING:
+        return request_record
+    if not request_record.requires_reconciliation:
+        return request_record
+    reference = request_record.provider_request_reference
+    if not isinstance(reference, str) or not reference:
+        raise ValueError("HePaid provisioning reference is missing.")
+
+    provider = get_salary_account_provider()
+    try:
+        account = provider.get_virtual_account(reference)
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        close = getattr(provider, "close", None)
+        if callable(close):
+            close()
+
+    if account.reference != reference or account.currency_code != "NGN":
+        raise ValueError("HePaid virtual-account lookup returned mismatched identity or currency.")
+
+    if account.status == "Pending":
+        return request_record
+
+    if account.status in {"Failed", "Deallocated"}:
+        request_record.status = SalaryProvisioningStatus.FAILED
+        request_record.failure_code = "hepaid_virtual_account_failed"
+        request_record.failure_message = (
+            "HePaid reported that the virtual account is no longer available."
+        )
+        request_record.requires_reconciliation = False
+        request_record.completed_at = utc_now()
+        db.commit()
+        db.refresh(request_record)
+        return request_record
+
+    if account.status != "Active" or not account.accounts:
+        raise ValueError("HePaid marked the virtual account active without account details.")
+
+    bank_account = account.accounts[0]
+    account_number = bank_account.get("accountNumber", "")
+    bank_name = bank_account.get("bankName", "")
+    account_name = bank_account.get("accountName", "")
+    if (
+        len(account_number) != 10 or not account_number.isdigit()
+        or not bank_name.strip() or not account_name.strip()
+    ):
+        raise ValueError("HePaid returned incomplete active virtual-account details.")
+
+    existing_account = db.scalar(
+        select(SalaryAccount).where(
+            SalaryAccount.provider_name == "hepaid",
+            SalaryAccount.provider_account_reference == reference,
+        )
+    )
+    if existing_account is not None:
+        if existing_account.user_id != request_record.user_id:
+            raise ValueError("HePaid virtual account is already associated with another user.")
+        if existing_account.status != SalaryAccountStatus.ACTIVE:
+            raise ValueError("Existing HePaid salary account is not active.")
+        request_record.status = SalaryProvisioningStatus.SUCCEEDED
+        request_record.requires_reconciliation = False
+        request_record.completed_at = request_record.completed_at or utc_now()
+        db.commit()
+        db.refresh(request_record)
+        return request_record
+
+    encrypted_number = encrypt_salary_account_number(account_number)
+    db.add(SalaryAccount(
+        user_id=request_record.user_id,
+        provider_name="hepaid",
+        provider_account_reference=reference,
+        bank_name=bank_name,
+        account_name=account_name,
+        account_number_encrypted=encrypted_number,
+        account_number_last4=account_number[-4:],
+        currency_code=account.currency_code,
+        status=SalaryAccountStatus.ACTIVE,
+        provisioned_at=utc_now(),
+    ))
+    request_record.status = SalaryProvisioningStatus.SUCCEEDED
+    request_record.failure_code = None
+    request_record.failure_message = None
+    request_record.requires_reconciliation = False
+    request_record.completed_at = utc_now()
+    db.commit()
+    db.refresh(request_record)
+    return request_record
+
+
 def record_salary_provisioning_event(
     db: Session,
     *,
