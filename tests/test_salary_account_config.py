@@ -12,6 +12,7 @@ def build_settings(**overrides):
         "salary_account_provider": "simulation",
         "salary_account_simulation_outcome": "pending",
         "salary_account_currency_code": "NGN",
+        "payment_webhook_provider": "disabled",
     }
 
     values.update(overrides)

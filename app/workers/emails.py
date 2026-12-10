@@ -1,5 +1,6 @@
 import argparse
 import logging
+import re
 import smtplib
 import time
 from email.message import EmailMessage
@@ -18,6 +19,32 @@ from app.services.payout_outbox import (
 from app.services.email_outbox import AUTH_EMAIL_EVENT
 
 logger = logging.getLogger("paysplit.workers.emails")
+
+
+def _smtp_error_details(exc: Exception) -> tuple[int | None, str | None]:
+    """Extract safe SMTP diagnostics without exposing message contents."""
+    smtp_code = getattr(exc, "smtp_code", None)
+    smtp_error = getattr(exc, "smtp_error", None)
+
+    if isinstance(smtp_error, bytes):
+        smtp_error = smtp_error.decode("utf-8", errors="replace")
+
+    if smtp_error is not None:
+        smtp_error = str(smtp_error)
+        smtp_error = re.sub(
+            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+            "[redacted-email]",
+            smtp_error,
+        )
+        smtp_error = re.sub(
+            r"token=[^&\s]+",
+            "token=[redacted]",
+            smtp_error,
+            flags=re.IGNORECASE,
+        )
+        smtp_error = smtp_error[:300]
+
+    return smtp_code, smtp_error
 
 
 def validate_email_worker_configuration(config=settings) -> None:
@@ -129,7 +156,15 @@ def run_email_worker_once(*, config=settings, session_factory=SessionLocal, limi
             finally:
                 state_db.close()
             failed += 1
-            logger.warning("Email delivery failed for outbox event %s.", event_id)
+            smtp_code, smtp_response = _smtp_error_details(exc)
+            logger.warning(
+                "Email delivery failed for outbox event %s: "
+                "exception_type=%s smtp_code=%s smtp_response=%s",
+                event_id,
+                type(exc).__name__,
+                smtp_code,
+                smtp_response or "unavailable",
+            )
             continue
 
         state_db = session_factory()

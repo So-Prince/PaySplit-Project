@@ -32,7 +32,7 @@ from app.schemas.auth import (
     VerifyEmailRequest,
 )
 from app.services.email_outbox import queue_auth_email
-
+from app.services.product_analytics import record_product_event
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -96,6 +96,12 @@ def create_token_response(db: Session, user: User) -> TokenResponse:
 )
 def register(request: RegisterRequest, db: Session = Depends(get_db)):
     email = str(request.email).strip().lower()
+    record_product_event(
+        db,
+        event_name="signup_attempt",
+        entity_type="signup_attempt",
+    )
+    db.commit()
 
     existing_user = db.scalar(select(User).where(User.email == email))
     if existing_user:
