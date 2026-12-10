@@ -112,11 +112,29 @@ class PaystackSalaryAccountProvider:
                 "Paystack customer creation returned no valid customer reference."
             )
 
+        # PaySplit is onboarded under Paystack's Financial Services
+        # category. Validate the customer's BVN against a bank account
+        # before requesting the DVA. Paystack completes this asynchronously.
+        if (
+            request.consent_to_dva_identity_validation is not True
+            or not request.bvn
+            or not request.bank_account_number
+            or not request.bank_code
+        ):
+            raise PaystackProviderError(
+                "Explicit consent and BVN-linked bank details are required."
+            )
+
         self._post(
-            "/dedicated_account",
+            f"/customer/{customer_code}/identification",
             {
-                "customer": customer_code,
-                "preferred_bank": self.preferred_bank,
+                "country": "NG",
+                "type": "bank_account",
+                "account_number": request.bank_account_number,
+                "bvn": request.bvn,
+                "bank_code": request.bank_code,
+                "first_name": request.first_name,
+                "last_name": request.last_name,
             },
         )
 
