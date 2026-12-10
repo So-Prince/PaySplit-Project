@@ -61,3 +61,53 @@ def test_product_analytics_drops_non_primitive_values_and_bounds_strings():
     })
 
     assert properties == {"status": "x" * 120}
+
+
+def test_split_execution_terminal_status_reflects_allocation_and_skips():
+    from app.models.split_execution import SplitExecutionStatus
+    from app.services.split_execution import _execution_status
+
+    assert _execution_status(0, 0) == SplitExecutionStatus.SUCCESSFUL
+    assert _execution_status(5_000, 0) == SplitExecutionStatus.SUCCESSFUL
+    assert _execution_status(0, 1) == SplitExecutionStatus.FAILED
+    assert _execution_status(5_000, 1) == SplitExecutionStatus.PARTIALLY_COMPLETED
+
+
+def test_split_percentage_never_exceeds_original_salary_at_one_hundred_percent():
+    from app.services.split_execution import _percentage_minor
+
+    for salary_minor in (1, 99, 100, 101, 10_001, 25_000_000):
+        assert _percentage_minor(salary_minor, Decimal("100")) == salary_minor
+
+
+def test_split_percentage_is_monotonic_for_increasing_valid_percentages():
+    from app.services.split_execution import _percentage_minor
+
+    salary_minor = 9_999_999
+    values = [
+        _percentage_minor(salary_minor, Decimal(str(percent)))
+        for percent in (0, 1, 10, 25, 50, 75, 99, 100)
+    ]
+
+    assert values == sorted(values)
+    assert values[0] == 0
+    assert values[-1] == salary_minor
+
+
+def test_analytics_report_date_bounds_and_zero_denominator_are_explicit():
+    from datetime import date
+    import pytest
+    from app.analytics.report import _bounds, _rate
+
+    start, end = _bounds(date(2026, 12, 1), date(2026, 12, 31))
+    assert start.isoformat() == "2026-12-01T00:00:00+00:00"
+    assert end.isoformat() == "2027-01-01T00:00:00+00:00"
+
+    with pytest.raises(ValueError):
+        _bounds(date(2026, 12, 31), date(2026, 12, 1))
+
+    assert _rate(0, 0) == {
+        "numerator": 0,
+        "denominator": 0,
+        "rate": None,
+    }
