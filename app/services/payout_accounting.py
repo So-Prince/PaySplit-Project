@@ -288,6 +288,7 @@ def settle_successful_payout(
     payout_transfer_id: int,
     provider_transfer_code: str | None = None,
     provider_fee_minor: int = 0,
+    defer_execution_refresh: bool = False,
 ) -> PayoutTransfer:
     """Clear Beneficiary Payable only after authoritative provider success.
 
@@ -379,7 +380,28 @@ def settle_successful_payout(
     allocation.allocated_minor = payout.amount_minor
     allocation.skip_reason = None
     allocation.journal_transaction_id = settlement.id
-    _refresh_split_execution(db, payout)
+    if not defer_execution_refresh:
+        _refresh_split_execution(db, payout)
+    create_notification(
+        db,
+        user_id=payout.user_id,
+        notification_type="beneficiary_payout_reversed",
+        title="Beneficiary transfer reversed",
+        body=(
+            f"A beneficiary transfer of {payout.currency_code} "
+            f"{payout.amount_minor / 100:,.2f} was reversed. "
+            "The transfer amount has been restored to your Salary Account; "
+            "the provider fee remains charged."
+        ),
+        deduplication_key=f"beneficiary_payout_reversed:{payout.id}",
+        data={
+            "payout_transfer_id": payout.id,
+            "currency_code": payout.currency_code,
+            "amount_minor": payout.amount_minor,
+            "provider_fee_minor": payout.provider_fee_minor,
+            "status": payout.status.value,
+        },
+    )
     db.flush()
     return payout
 
