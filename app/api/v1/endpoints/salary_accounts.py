@@ -32,6 +32,7 @@ from app.schemas.salary_account import (
     SalaryProvisioningRequestResponse,
     SalarySettingsResponse,
     SalarySettingsUpdateRequest,
+    PaystackDvaValidationRequest,
 )
 from app.services.salary_accounts import (
     get_current_salary_account,
@@ -282,6 +283,7 @@ def update_salary_account_settings(
     status_code=status.HTTP_202_ACCEPTED,
 )
 def create_provisioning_request(
+    provisioning_details: PaystackDvaValidationRequest | None = None,
     idempotency_key: str = Header(
         alias="Idempotency-Key",
         min_length=16,
@@ -303,6 +305,26 @@ def create_provisioning_request(
         db=db,
         user=current_user,
         idempotency_key=idempotency_key,
+        bvn=(
+            provisioning_details.bvn
+            if provisioning_details is not None
+            else None
+        ),
+        bank_account_number=(
+            provisioning_details.bank_account_number
+            if provisioning_details is not None
+            else None
+        ),
+        bank_code=(
+            provisioning_details.bank_code
+            if provisioning_details is not None
+            else None
+        ),
+        consent_to_dva_identity_validation=(
+            provisioning_details.consent_to_identity_validation
+            if provisioning_details is not None
+            else False
+        ),
     )
 
     return provisioning_request_response_data(request_record)
