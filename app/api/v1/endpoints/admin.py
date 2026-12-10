@@ -80,6 +80,16 @@ def admin_login(
 ):
     email = str(payload.email).strip().lower()
     admin = db.scalar(select(AdminUser).where(AdminUser.email == email).with_for_update())
+    now = datetime.now(timezone.utc)
+    if admin and admin.locked_until is not None and _aware(admin.locked_until) > now:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Administrator sign-in is temporarily locked. Try again later.",
+        )
+    if admin and admin.locked_until is not None and _aware(admin.locked_until) <= now:
+        admin.locked_until = None
+        admin.failed_login_attempts = 0
+
     valid_password = bool(admin and verify_password(payload.password, admin.password_hash))
     counter = None
     if admin and admin.is_active and valid_password and admin.role in ADMIN_ROLES:
@@ -88,16 +98,28 @@ def admin_login(
             counter = verify_totp(secret, payload.totp_code)
         except ValueError:
             counter = None
-    if not (admin and admin.is_active and valid_password and counter is not None):
+    valid_mfa = bool(
+        counter is not None
+        and (admin.last_totp_counter is None or counter > admin.last_totp_counter)
+    )
+    if not (admin and admin.is_active and valid_password and valid_mfa):
+        if admin is not None:
+            admin.failed_login_attempts += 1
+            if admin.failed_login_attempts >= 5:
+                admin.locked_until = now + timedelta(minutes=15)
+            record_admin_audit(
+                db, admin_id=admin.id, action="admin.login.failed",
+                purpose_code="authentication", outcome="denied",
+                request_id=request.headers.get("x-request-id"),
+                metadata={"role": admin.role},
+            )
+            db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid administrator credentials or MFA code.",
         )
-    if admin.last_totp_counter is not None and counter <= admin.last_totp_counter:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="MFA code has already been used.",
-        )
+    admin.failed_login_attempts = 0
+    admin.locked_until = None
     admin.last_totp_counter = counter
     session = AdminSession(
         admin_id=admin.id,
