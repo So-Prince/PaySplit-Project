@@ -179,20 +179,22 @@ business account, KYB, pricing and data-processing requirements are approved.
 
 ## Paystack salary-account integration (not production-ready)
 
-The integration branch includes an initial Paystack customer/DVA request
-adapter. DVA assignment is asynchronous; a successful API acknowledgement
-is not proof that an account has been assigned. The account must remain
-pending until the authenticated assignment event is processed and reconciled.
-The Paystack DVA assignment webhook, encrypted account persistence,
-incoming `charge.success` normalization and salary-credit reconciliation
-are not yet complete. Do not set `SALARY_ACCOUNT_PROVIDER=paystack` for a
-shared or production environment yet.
+PaySplit's approved Paystack business category is Financial Services.
+Paystack therefore requires customer validation using a BVN and a bank
+account linked to that BVN before DVA assignment. The provisioning endpoint
+accepts these values only in the request body and requires explicit consent.
+They are forwarded to Paystack and are not written to PaySplit database
+records or application logs. The current adapter creates the Paystack customer
+and submits the bank-account/BVN validation request; it deliberately stops
+before DVA assignment.
 
-Paystack's DVA onboarding requirements depend on the merchant's business
-category. Certain categories, including Financial Services, require
-additional customer identity validation and bank-account details before
-assignment. Confirm PaySplit's approved Paystack business category and the
-applicable flow before enabling DVA provisioning.
+The following production-critical pieces remain outstanding: authenticated
+handling of `customeridentification.success/failed` and
+`dedicatedaccount.assign.success/failed`, the follow-up DVA assignment,
+encrypted account-number persistence, incoming `charge.success`
+verification/normalization, salary classification, and settlement/funding
+reconciliation. Do not set `SALARY_ACCOUNT_PROVIDER=paystack` in a shared
+or production environment yet.
 
 ## Paystack payout outbox worker
 
