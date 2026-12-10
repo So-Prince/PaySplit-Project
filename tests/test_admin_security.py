@@ -4,12 +4,12 @@ import hmac
 import struct
 from datetime import datetime, timezone
 
-from fastapi.testclient import TestClient
+import pytest
 
 from app.core.security import hash_password
 from app.models.admin import AdminAuditLog, AdminUser
 from app.services.admin_security import encrypt_totp_secret, verify_totp
-from tests.conftest import TestingSessionLocal
+from tests.conftest import TestingSessionLocal, get_auth_email_token
 
 
 def _code(secret: str, timestamp: int) -> str:
@@ -39,7 +39,20 @@ def _create_admin(role="operations"):
         db.close()
 
 
-def test_totp_verification_accepts_current_code_and_rejects_replay_shape():
+def _login(client, code=None):
+    if code is None:
+        code = _code("JBSWY3DPEHPK3PXP", int(datetime.now(timezone.utc).timestamp()))
+    return client.post(
+        "/api/v1/admin/auth/login",
+        json={
+            "email": "ops@example.com",
+            "password": "a-very-long-test-password",
+            "totp_code": code,
+        },
+    )
+
+
+def test_totp_verification_accepts_current_code_and_rejects_invalid_code():
     secret = "JBSWY3DPEHPK3PXP"
     timestamp = 1_800_000_000
     code = _code(secret, timestamp)
@@ -47,15 +60,9 @@ def test_totp_verification_accepts_current_code_and_rejects_replay_shape():
     assert verify_totp(secret, "000000", now=timestamp) is None
 
 
-def test_admin_login_requires_password_and_totp_and_creates_audit():
-    secret = _create_admin()
-    now = int(datetime.now(timezone.utc).timestamp())
-    code = _code(secret, now)
-    with TestClient(__import__("app.main", fromlist=["app"]).app) as client:
-        response = client.post(
-            "/api/v1/admin/auth/login",
-            json={"email": "ops@example.com", "password": "a-very-long-test-password", "totp_code": code},
-        )
+def test_admin_login_requires_password_and_totp_and_creates_audit(client):
+    _create_admin()
+    response = _login(client)
     assert response.status_code == 200
     assert response.json()["role"] == "operations"
     db = TestingSessionLocal()
@@ -65,98 +72,97 @@ def test_admin_login_requires_password_and_totp_and_creates_audit():
         db.close()
 
 
-def test_customer_access_token_cannot_access_admin_operations():
-    from app.main import app
-    with TestClient(app) as client:
-        response = client.get("/api/v1/admin/operations/overview")
+def test_customer_access_token_cannot_access_admin_operations(client):
+    registration = client.post(
+        "/api/v1/auth/register",
+        json={
+            "first_name": "Test",
+            "last_name": "Customer",
+            "email": "customer@example.com",
+            "password": "a-very-long-customer-password",
+            "confirm_password": "a-very-long-customer-password",
+        },
+    )
+    assert registration.status_code == 201
+    verification_token = get_auth_email_token("customer@example.com", "email_verification")
+    verified = client.post("/api/v1/auth/verify-email", json={"token": verification_token})
+    assert verified.status_code == 200
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "customer@example.com", "password": "a-very-long-customer-password"},
+    )
+    assert login.status_code == 200
+    customer_token = login.json()["access_token"]
+    response = client.get(
+        "/api/v1/admin/operations/overview",
+        headers={"Authorization": f"Bearer {customer_token}"},
+    )
     assert response.status_code == 401
 
 
-def test_admin_role_is_checked_server_side():
+def test_admin_role_is_checked_server_side(client):
     _create_admin(role="support_read_only")
-    now = int(datetime.now(timezone.utc).timestamp())
-    code = _code("JBSWY3DPEHPK3PXP", now)
-    from app.main import app
-    with TestClient(app) as client:
-        login = client.post(
-            "/api/v1/admin/auth/login",
-            json={"email": "ops@example.com", "password": "a-very-long-test-password", "totp_code": code},
-        )
-        assert login.status_code == 200
-        token = login.json()["access_token"]
-        response = client.get(
-            "/api/v1/admin/audit-logs",
-            headers={"Authorization": f"Bearer {token}"},
-        )
+    login = _login(client)
+    assert login.status_code == 200
+    token = login.json()["access_token"]
+    response = client.get(
+        "/api/v1/admin/audit-logs",
+        headers={"Authorization": f"Bearer {token}"},
+    )
     assert response.status_code == 403
 
 
-def test_admin_logout_revokes_session_immediately():
+def test_admin_logout_revokes_session_immediately(client):
     _create_admin()
-    now = int(datetime.now(timezone.utc).timestamp())
-    code = _code("JBSWY3DPEHPK3PXP", now)
-    from app.main import app
-    with TestClient(app) as client:
-        login = client.post(
-            "/api/v1/admin/auth/login",
-            json={"email": "ops@example.com", "password": "a-very-long-test-password", "totp_code": code},
-        )
-        token = login.json()["access_token"]
-        headers = {"Authorization": f"Bearer {token}"}
-        logout = client.post("/api/v1/admin/auth/logout", headers=headers)
-        after = client.get("/api/v1/admin/operations/overview", headers=headers)
+    login = _login(client)
+    assert login.status_code == 200
+    token = login.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    logout = client.post("/api/v1/admin/auth/logout", headers=headers)
+    after = client.get("/api/v1/admin/operations/overview", headers=headers)
     assert logout.status_code == 200
     assert after.status_code == 401
 
 
-def test_compliance_role_can_read_paginated_audit_logs():
+def test_compliance_role_can_read_paginated_audit_logs(client):
     _create_admin(role="compliance")
-    now = int(datetime.now(timezone.utc).timestamp())
-    code = _code("JBSWY3DPEHPK3PXP", now)
-    from app.main import app
-    with TestClient(app) as client:
-        login = client.post(
-            "/api/v1/admin/auth/login",
-            json={"email": "ops@example.com", "password": "a-very-long-test-password", "totp_code": code},
-        )
-        token = login.json()["access_token"]
-        response = client.get(
-            "/api/v1/admin/audit-logs?limit=10&offset=0",
-            headers={"Authorization": f"Bearer {token}"},
-        )
+    login = _login(client)
+    assert login.status_code == 200
+    token = login.json()["access_token"]
+    response = client.get(
+        "/api/v1/admin/audit-logs?limit=10&offset=0",
+        headers={"Authorization": f"Bearer {token}"},
+    )
     assert response.status_code == 200
     assert response.json()["limit"] == 10
 
 
-def test_totp_code_cannot_be_reused_for_second_admin_login():
+def test_totp_code_cannot_be_reused_for_second_admin_login(client):
     _create_admin()
-    now = int(datetime.now(timezone.utc).timestamp())
-    code = _code("JBSWY3DPEHPK3PXP", now)
-    from app.main import app
-    with TestClient(app) as client:
-        payload = {"email": "ops@example.com", "password": "a-very-long-test-password", "totp_code": code}
-        first = client.post("/api/v1/admin/auth/login", json=payload)
-        second = client.post("/api/v1/admin/auth/login", json=payload)
+    code = _code("JBSWY3DPEHPK3PXP", int(datetime.now(timezone.utc).timestamp()))
+    first = _login(client, code)
+    second = _login(client, code)
     assert first.status_code == 200
     assert second.status_code == 401
 
 
-def test_five_failed_admin_logins_trigger_temporary_lockout():
+def test_five_failed_admin_logins_trigger_temporary_lockout(client):
     _create_admin()
-    from app.main import app
-    with TestClient(app) as client:
-        payload = {"email": "ops@example.com", "password": "incorrect-password", "totp_code": "000000"}
-        statuses = [
-            client.post("/api/v1/admin/auth/login", json=payload).status_code
-            for _ in range(5)
-        ]
-        locked = client.post("/api/v1/admin/auth/login", json=payload)
+    payload = {
+        "email": "ops@example.com",
+        "password": "incorrect-password",
+        "totp_code": "000000",
+    }
+    statuses = [
+        client.post("/api/v1/admin/auth/login", json=payload).status_code
+        for _ in range(5)
+    ]
+    locked = client.post("/api/v1/admin/auth/login", json=payload)
     assert statuses == [401, 401, 401, 401, 401]
     assert locked.status_code == 429
 
 
 def test_admin_audit_records_reject_orm_updates():
-    from app.models.admin import AdminAuditLog
     db = TestingSessionLocal()
     try:
         record = AdminAuditLog(
@@ -167,7 +173,6 @@ def test_admin_audit_records_reject_orm_updates():
         db.add(record)
         db.commit()
         record.outcome = "tampered"
-        import pytest
         with pytest.raises(ValueError, match="append-only"):
             db.commit()
         db.rollback()
@@ -175,32 +180,25 @@ def test_admin_audit_records_reject_orm_updates():
         db.close()
 
 
-def test_admin_refresh_rotation_and_reuse_revokes_session_family():
+def test_admin_refresh_rotation_and_reuse_revokes_session_family(client):
     _create_admin()
-    now = int(datetime.now(timezone.utc).timestamp())
-    code = _code("JBSWY3DPEHPK3PXP", now)
-    from app.main import app
-    with TestClient(app) as client:
-        login = client.post(
-            "/api/v1/admin/auth/login",
-            json={"email": "ops@example.com", "password": "a-very-long-test-password", "totp_code": code},
-        )
-        assert login.status_code == 200
-        old_refresh = login.json()["refresh_token"]
-        rotated = client.post(
-            "/api/v1/admin/auth/refresh",
-            json={"refresh_token": old_refresh},
-        )
-        assert rotated.status_code == 200
-        new_refresh = rotated.json()["refresh_token"]
-        replay = client.post(
-            "/api/v1/admin/auth/refresh",
-            json={"refresh_token": old_refresh},
-        )
-        after_replay = client.post(
-            "/api/v1/admin/auth/refresh",
-            json={"refresh_token": new_refresh},
-        )
+    login = _login(client)
+    assert login.status_code == 200
+    old_refresh = login.json()["refresh_token"]
+    rotated = client.post(
+        "/api/v1/admin/auth/refresh",
+        json={"refresh_token": old_refresh},
+    )
+    assert rotated.status_code == 200
+    new_refresh = rotated.json()["refresh_token"]
+    replay = client.post(
+        "/api/v1/admin/auth/refresh",
+        json={"refresh_token": old_refresh},
+    )
+    after_replay = client.post(
+        "/api/v1/admin/auth/refresh",
+        json={"refresh_token": new_refresh},
+    )
     assert new_refresh != old_refresh
     assert replay.status_code == 401
     assert after_replay.status_code == 401
