@@ -188,13 +188,22 @@ records or application logs. The current adapter creates the Paystack customer
 and submits the bank-account/BVN validation request; it deliberately stops
 before DVA assignment.
 
-The following production-critical pieces remain outstanding: authenticated
-handling of `customeridentification.success/failed` and
-`dedicatedaccount.assign.success/failed`, the follow-up DVA assignment,
-encrypted account-number persistence, incoming `charge.success`
-verification/normalization, salary classification, and settlement/funding
-reconciliation. Do not set `SALARY_ACCOUNT_PROVIDER=paystack` in a shared
-or production environment yet.
+The customer-identification webhook intake is now implemented at
+`POST /api/v1/webhooks/paystack/salary-account-identification`. It verifies
+Paystack's `x-paystack-signature` using HMAC-SHA512 over the exact raw body,
+accepts only the two customer-identification event types, correlates the
+Paystack customer code to a provisioning request, and stores only a payload
+digest plus minimal event metadata. Duplicate deliveries are idempotent.
+Unmatched events are retained for reconciliation.
+
+This is intake only: the events remain in the `received` state. No worker
+currently processes identification success/failure, submits the follow-up
+`POST /dedicated_account`, or activates an account. The
+`dedicatedaccount.assign.success/failed` lifecycle, encrypted account-number
+persistence, incoming `charge.success` verification/normalization, salary
+classification, and settlement/funding reconciliation also remain
+outstanding. Do not set `SALARY_ACCOUNT_PROVIDER=paystack` in a shared or
+production environment yet.
 
 ## Paystack payout outbox worker
 
