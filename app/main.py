@@ -53,7 +53,7 @@ def create_application() -> FastAPI:
             "Cross-Origin-Resource-Policy",
             "same-origin",
         )
-        if settings.app_env.lower() in {"production", "prod"}:
+        if settings.app_env.lower() in {"production", "prod", "demo"}:
             response.headers.setdefault(
                 "Strict-Transport-Security",
                 "max-age=31536000; includeSubDomains",
