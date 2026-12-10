@@ -66,6 +66,7 @@ class PayoutTransfer(Base):
         UniqueConstraint("provider", "idempotency_key", name="uq_payout_transfers_provider_idempotency"),
         UniqueConstraint("provider", "provider_reversal_reference", name="uq_payout_transfers_provider_reversal_reference"),
         CheckConstraint("amount_minor > 0", name="ck_payout_transfers_amount_positive"),
+        CheckConstraint("provider_fee_minor >= 0", name="ck_payout_transfers_provider_fee_nonnegative"),
         CheckConstraint("length(currency_code) = 3", name="ck_payout_transfers_currency_length"),
         Index("ix_payout_transfers_user_created", "user_id", "created_at"),
         Index("ix_payout_transfers_status_created", "status", "created_at"),

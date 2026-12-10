@@ -299,7 +299,8 @@ def create_provisioning_request(
     KYC and mandatory liveness eligibility are enforced by the
     provisioning service.
 
-    The endpoint does not activate a salary account.
+    An Active HePaid virtual account is encrypted and activated from the
+    authenticated provider response.
     """
 
     request_record = create_salary_provisioning_request(
@@ -308,17 +309,17 @@ def create_provisioning_request(
         idempotency_key=idempotency_key,
         bvn=(
             provisioning_details.bvn
-            if provisioning_details is not None
+            if isinstance(provisioning_details, PaystackDvaValidationRequest)
             else None
         ),
         bank_account_number=(
             provisioning_details.bank_account_number
-            if provisioning_details is not None
+            if isinstance(provisioning_details, PaystackDvaValidationRequest)
             else None
         ),
         bank_code=(
             provisioning_details.bank_code
-            if provisioning_details is not None
+            if isinstance(provisioning_details, PaystackDvaValidationRequest)
             else None
         ),
         consent_to_dva_identity_validation=(

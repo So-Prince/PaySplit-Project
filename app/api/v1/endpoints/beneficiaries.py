@@ -381,6 +381,11 @@ def create_beneficiary(
         narration=request.narration,
         account_validation_status=account_validation_status,
         payout_provider=payout_provider,
+        provider_recipient_status=(
+            "not_required" if payout_provider == "hepaid"
+            else "not_created" if payout_provider == "paystack"
+            else "not_created"
+        ),
         account_verified_at=utc_now() if verified_account_name else None,
     )
 

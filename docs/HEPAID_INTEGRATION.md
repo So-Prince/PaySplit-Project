@@ -4,52 +4,63 @@ Branch: `feature/hepaid-provider-integration`
 
 ## Implemented in this branch
 
-- A strict HePaid v1 HTTP client for the documented bank directory, account
-  resolution, virtual-account creation, transaction verification, transfer
-  creation and transfer lookup endpoints.
-- Server-side secret-key prefix and test/live API URL compatibility checks.
-- Required `Idempotency-Key` enforcement for write operations.
-- Exact HePaid raw-body HMAC-SHA256 webhook signature verification, including
-  the `whsec_` prefix and five-minute timestamp tolerance.
-- A HePaid webhook intake endpoint at `POST /api/v1/webhooks/hepaid`. It
-  checks event headers against the signed body, acknowledges irrelevant event
-  types, and queues supported collection/transfer notifications without
-  posting ledger entries inside the request.
-- HePaid bank directory and account-resolution support in beneficiary bank
-  lookup when `PAYOUT_PROVIDER=hepaid`.
-- HePaid beneficiaries do not require a provider recipient object.
+- HePaid v1 client for bank listing, bank-account resolution, virtual-account
+  creation, transaction verification, transfer creation and transfer lookup.
+- Secret-key prefix and test/live base-URL checks; write requests require an
+  `Idempotency-Key`.
+- Raw-body HMAC-SHA256 webhook verification using the full `whsec_` secret
+  and a five-minute timestamp tolerance.
+- `POST /api/v1/webhooks/hepaid` verifies event headers against the signed
+  body, deduplicates provider event IDs, and writes supported events to the
+  transactional outbox. Unrelated documented events are acknowledged without
+  financial side effects.
+- Salary-account provisioning uses HePaid virtual accounts and the documented
+  `identity.number` / `identity.type` fields. Explicit BVN/NIN consent is
+  required; raw identity data is not persisted. An Active account is encrypted
+  and activated atomically from the provider response.
+- `python -m app.workers.hepaid_events --once` verifies each virtual-account
+  credit with a fresh idempotency key and checks the reference, amount,
+  amountPaid, NGN currency, Succeeded status and VirtualAccount source before
+  calling PaySplit's existing incoming-payment ledger service.
+- Beneficiary bank listing and account resolution use HePaid's bank codes and
+  exact resolved account names. HePaid recipient provisioning is skipped.
+- Payout dispatch sends verified beneficiary bank details directly to HePaid
+  with a persisted attempt idempotency key.
+- Payout webhooks are treated as notifications only. The payout worker fetches
+  the latest transfer state from HePaid before changing financial state.
+- The fee ledger migration adds a provider-fee expense account and payout fee
+  journal reference. Successful transfers book the fee; failed transfers do
+  not book an expense; reversals restore the transfer amount but retain the
+  fee expense.
 
-## Not yet complete; live money movement must remain disabled
+## Not yet complete; production must remain disabled
 
-- The supplied virtual-account documentation identifies `identity` /
-  `identities` as request fields, but the exact nested identity object schema
-  must be used by the salary provisioning adapter. The client accepts that
-  object without inventing its structure; the existing salary provisioning
-  API still has a Paystack-specific BVN request contract.
-- The HePaid virtual-account credit outbox consumer now calls transaction
-  verification with a fresh per-call idempotency key, validates reference,
-  amount, amountPaid, currency, status and source, and then passes verified
-  salary credits into PaySplit's existing incoming-payment ledger service.
-  Run it with `python -m app.workers.hepaid_events --once`.
-- The payout dispatch worker adaptation. HePaid accepts bank details directly
-  and does not create recipient codes; the existing dispatch worker is still
-  recipient-code oriented.
-- Provider-fee accounting. HePaid deducts the transfer amount plus fee on
-  success, refunds amount plus fee on failure, and refunds amount but retains
-  the fee on reversal. This requires explicit fee journals and a reversal
-  accounting update before dispatch can be enabled.
-- Complete HePaid transfer-event reconciliation and operator handling for
-  unknown/out-of-order outcomes.
-- Removal of obsolete Paystack-specific provider routes, adapters, workers,
-  configuration and tests while retaining historical Paystack ledger/event
-  records.
-- Automated test execution and sandbox end-to-end verification.
+- HePaid's supplied API documentation does not expose an organization balance
+  endpoint. Automated available-balance preflight is therefore unavailable.
+- Provider funding-statement ingestion and the Model A pooled-funding movement
+  still require authenticated HePaid statement evidence and reconciliation.
+  Do not infer available funds or mark funding confirmed without this evidence.
+- HePaid's organization must be confirmed as balance-held settlement.
+  Direct-split organizations cannot use virtual accounts or transfers.
+- The old Paystack-specific routes, adapters, workers, configuration fields,
+  documentation and tests have not yet been fully removed. Historical
+  Paystack ledger and provider-event records must remain auditable.
+- The test suite has not yet been observed passing on this branch, and no
+  HePaid sandbox API transaction or bank transfer has been executed.
+- Production API availability, credentials, webhook registration, operational
+  support and settlement reports remain unconfirmed.
 
-## Safety
+## Safe deployment configuration
 
-- `PAYOUT_PROVIDER=disabled`, `PAYOUT_LIVE_ENABLED=false`, and
-  `PAYOUT_FUNDING_CONFIRMED=false` remain the safe deployment settings.
-- The HePaid production API is not deployed according to the supplied docs.
-- The HePaid organization must be confirmed as balance-held settlement;
-  direct-split organizations cannot use virtual accounts or transfers.
-- Do not place API keys or webhook signing secrets in source control.
+```env
+SALARY_ACCOUNT_PROVIDER=hepaid
+PAYOUT_PROVIDER=hepaid
+PAYOUT_LIVE_ENABLED=false
+PAYOUT_FUNDING_CONFIRMED=false
+HEPAID_LIVE_API_AVAILABLE=false
+```
+
+Keep secret keys and webhook signing secrets in the deployment secret store,
+never in source control. Do not enable live payout execution until the
+production API is deployed, the HePaid organization settlement model is
+confirmed, and funding reconciliation has been validated.

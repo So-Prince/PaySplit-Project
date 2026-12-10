@@ -85,6 +85,8 @@ def apply_verified_transfer(
         # the amount. This preserves the retained fee as an expense.
         try:
             from app.services.payout_accounting import reverse_successful_payout
+            if payout.status == PayoutTransferStatus.SUCCESSFUL and payout.provider_fee_minor != provider_transfer.fee_minor:
+                raise PayoutReconciliationError("HePaid reversal fee does not match the settled payout fee.")
             if payout.status == PayoutTransferStatus.REVERSED:
                 return reverse_successful_payout(
                     db,
@@ -174,7 +176,7 @@ def _reconcile_latest_attempt(
     if provider_status == "failed":
         attempt.status = PayoutAttemptStatus.REJECTED
         attempt.error_code = "provider_transfer_failed"
-        attempt.error_message = "Paystack confirmed that the transfer failed."
+        attempt.error_message = f"{payout.provider.title()} confirmed that the transfer failed."
     else:
         # A verified transfer record proves the initiation was accepted,
         # even if the original HTTP response timed out.

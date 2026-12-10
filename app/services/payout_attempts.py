@@ -108,8 +108,13 @@ def record_payout_attempt_accepted(
     attempt.response_metadata = _safe_metadata(response_metadata)
     attempt.finished_at = now or utc_now()
     payout.provider_transfer_code = provider_transfer_code or payout.provider_transfer_code
-    payout.provider_fee_minor = provider_fee_minor
-    payout.status = PayoutTransferStatus.PENDING
+    if payout.status not in {
+        PayoutTransferStatus.SUCCESSFUL,
+        PayoutTransferStatus.FAILED,
+        PayoutTransferStatus.REVERSED,
+    }:
+        payout.provider_fee_minor = provider_fee_minor
+        payout.status = PayoutTransferStatus.PENDING
     db.flush()
     return attempt
 
@@ -128,17 +133,33 @@ def record_payout_attempt_rejected(
         return attempt
     if attempt.status != PayoutAttemptStatus.STARTED:
         raise PayoutAttemptError("Only a started attempt can be definitively rejected.")
-    attempt.status = PayoutAttemptStatus.REJECTED
-    attempt.error_code = (error_code or "provider_rejected")[:100]
-    attempt.error_message = (error_message or "Provider rejected transfer.")[:500]
+    terminal_payout = payout.status in {
+        PayoutTransferStatus.SUCCESSFUL,
+        PayoutTransferStatus.FAILED,
+        PayoutTransferStatus.REVERSED,
+    }
+    attempt.status = (
+        PayoutAttemptStatus.UNKNOWN if terminal_payout
+        else PayoutAttemptStatus.REJECTED
+    )
+    attempt.error_code = (
+        "provider_response_conflicts_with_final_state" if terminal_payout
+        else (error_code or "provider_rejected")
+    )[:100]
+    attempt.error_message = (
+        "Provider response conflicted with a payout state already confirmed by reconciliation."
+        if terminal_payout
+        else (error_message or "Provider rejected transfer.")
+    )[:500]
     attempt.response_metadata = _safe_metadata(response_metadata)
     attempt.finished_at = now or utc_now()
-    fail_reserved_payout(
-        db,
-        payout_transfer_id=payout.id,
-        failure_code=attempt.error_code,
-        failure_message=attempt.error_message,
-    )
+    if not terminal_payout:
+        fail_reserved_payout(
+            db,
+            payout_transfer_id=payout.id,
+            failure_code=attempt.error_code,
+            failure_message=attempt.error_message,
+        )
     db.flush()
     return attempt
 
@@ -164,9 +185,14 @@ def record_payout_attempt_unknown(
     )[:500]
     attempt.response_metadata = _safe_metadata(response_metadata)
     attempt.finished_at = now or utc_now()
-    payout.status = PayoutTransferStatus.UNKNOWN
-    payout.failure_code = attempt.error_code
-    payout.failure_message = attempt.error_message
+    if payout.status not in {
+        PayoutTransferStatus.SUCCESSFUL,
+        PayoutTransferStatus.FAILED,
+        PayoutTransferStatus.REVERSED,
+    }:
+        payout.status = PayoutTransferStatus.UNKNOWN
+        payout.failure_code = attempt.error_code
+        payout.failure_message = attempt.error_message
     db.flush()
     return attempt
 
