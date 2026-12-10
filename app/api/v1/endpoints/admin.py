@@ -24,6 +24,7 @@ from app.schemas.admin import (
 )
 from app.services.admin_audit import record_admin_audit
 from app.services.admin_security import create_admin_access_token, decrypt_totp_secret, verify_totp
+from app.services.rate_limiting import rate_limit
 
 router = APIRouter(prefix="/admin", tags=["Administrator Operations"])
 admin_bearer = HTTPBearer(auto_error=False)
@@ -85,6 +86,7 @@ def admin_login(
     payload: AdminLoginRequest,
     request: Request,
     db: Session = Depends(get_db),
+    _rate_limit: None = Depends(rate_limit("admin_login", limit=5, window_seconds=60)),
 ):
     email = str(payload.email).strip().lower()
     admin = db.scalar(select(AdminUser).where(AdminUser.email == email).with_for_update())
@@ -166,6 +168,7 @@ def admin_refresh(
     payload: AdminRefreshRequest,
     request: Request,
     db: Session = Depends(get_db),
+    _rate_limit: None = Depends(rate_limit("admin_refresh", limit=20, window_seconds=60)),
 ):
     now = datetime.now(timezone.utc)
     token_record = db.scalar(
