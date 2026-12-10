@@ -375,3 +375,42 @@ def test_statement_rejects_non_positive_or_non_integer_minor_units(
         assert db.query(ProviderFundingStatement).count() == 0
     finally:
         db.close()
+
+
+def test_empty_provider_statement_is_rejected_without_persistence(client):
+    db = TestingSessionLocal()
+    try:
+        with pytest.raises(
+            ProviderFundingReconciliationError,
+            match="at least one line",
+        ):
+            reconcile_provider_funding_statement(
+                db,
+                provider="hepaid",
+                statement_reference="hepaid-empty-statement",
+                currency_code="NGN",
+                lines=[],
+            )
+        assert db.query(ProviderFundingStatement).count() == 0
+        assert db.query(ProviderFundingStatementLine).count() == 0
+    finally:
+        db.close()
+
+
+def test_non_iterable_provider_statement_lines_are_rejected(client):
+    db = TestingSessionLocal()
+    try:
+        with pytest.raises(
+            ProviderFundingReconciliationError,
+            match="iterable of statement-line objects",
+        ):
+            reconcile_provider_funding_statement(
+                db,
+                provider="hepaid",
+                statement_reference="hepaid-invalid-lines",
+                currency_code="NGN",
+                lines=None,
+            )
+        assert db.query(ProviderFundingStatement).count() == 0
+    finally:
+        db.close()
