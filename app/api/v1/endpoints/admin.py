@@ -147,7 +147,16 @@ def admin_login(
                 request_id=request.headers.get("x-request-id"),
                 metadata={"role": admin.role},
             )
-            db.commit()
+        else:
+            # Record rejected attempts without persisting the submitted email
+            # or another attacker-controlled account identifier.
+            record_admin_audit(
+                db, admin_id=None, action="admin.login.failed",
+                purpose_code="authentication", outcome="denied",
+                request_id=request.headers.get("x-request-id"),
+                metadata={"account_match": False},
+            )
+        db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid administrator credentials or MFA code.",
