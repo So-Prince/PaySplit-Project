@@ -57,8 +57,27 @@ class HePaidSalaryAccountProvider:
                 metadata={"paysplit_user_id": request.user_reference},
             )
         except HePaidError as exc:
-            # Keep provider errors safe; never retain or expose identity data.
-            raise RuntimeError(f"HePaid virtual-account request failed: {exc.code}") from exc
+            # Definitive 4xx validation/business rejections are terminal for
+            # this idempotency key. Persist a failed request so the user can
+            # correct the input and submit a new key. Ambiguous/transient
+            # outcomes remain unresolved and must not trigger a second create.
+            if exc.retryable or exc.code in {
+                "provider_outcome_unknown",
+                "idempotency_in_progress",
+                "idempotency_key_reused",
+                "duplicate_reference",
+            }:
+                raise RuntimeError(
+                    f"HePaid virtual-account outcome requires reconciliation: {exc.code}"
+                ) from exc
+            return SalaryAccountProviderResult(
+                provider_name=self.provider_name,
+                status=ProviderProvisioningStatus.FAILED,
+                provider_request_reference=reference,
+                currency_code=request.currency_code,
+                failure_code=f"hepaid_{exc.code}"[:100],
+                failure_message="HePaid rejected the virtual-account provisioning request.",
+            )
 
         if account.reference != reference or account.currency_code != request.currency_code.upper():
             raise RuntimeError("HePaid virtual-account response did not match the request.")
