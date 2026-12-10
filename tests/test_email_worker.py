@@ -41,3 +41,33 @@ def test_build_email_rejects_invalid_payload():
     with pytest.raises(ValueError):
         emails._build_message(event, SimpleNamespace(frontend_base_url="http://localhost:3000",
                                                        smtp_from_email="noreply@example.test"))
+
+
+def test_smtp_error_diagnostics_redact_addresses_and_tokens():
+    smtp_error = SimpleNamespace(
+        smtp_code=550,
+        smtp_error=(
+            b"delivery rejected for person@example.test "
+            b"token=super-secret-token"
+        ),
+    )
+
+    code, response = emails._smtp_error_details(smtp_error)
+
+    assert code == 550
+    assert "person@example.test" not in response
+    assert "super-secret-token" not in response
+    assert "[redacted-email]" in response
+    assert "token=[redacted]" in response
+
+
+def test_smtp_error_diagnostics_bound_provider_response_length():
+    smtp_error = SimpleNamespace(
+        smtp_code=451,
+        smtp_error="x" * 1000,
+    )
+
+    code, response = emails._smtp_error_details(smtp_error)
+
+    assert code == 451
+    assert len(response) == 300
