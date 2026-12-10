@@ -56,3 +56,40 @@ def test_hepaid_salary_provider_creates_and_maps_active_virtual_account():
     assert result.provider_account_reference == result.provider_request_reference
     assert result.account_number == "0123456789"
     assert result.bank_name == "GTBank"
+
+
+def test_hepaid_salary_provider_maps_definitive_4xx_to_failed_result():
+    def handler(request):
+        return httpx.Response(422, json={
+            "success": False,
+            "data": None,
+            "error": {
+                "code": "identity_required",
+                "message": "An identity is required.",
+                "details": None,
+            },
+        })
+
+    client = HePaidClient(
+        secret_key="hp_test_sk_unit_test_only",
+        transport=httpx.MockTransport(handler),
+    )
+    provider = HePaidSalaryAccountProvider(client=client)
+    try:
+        result = provider.request_salary_account(SalaryAccountProvisioningRequest(
+            user_reference="42",
+            idempotency_key="new-identity-request-key",
+            currency_code="NGN",
+            email="user@example.com",
+            first_name="Test",
+            identity_type="NIN",
+            identity_number="12345678901",
+        ))
+    finally:
+        provider.close()
+
+    assert result.status == ProviderProvisioningStatus.FAILED
+    assert result.failure_code == "hepaid_identity_required"
+    assert result.failure_message == (
+        "HePaid rejected the virtual-account provisioning request."
+    )
