@@ -65,11 +65,11 @@ def upgrade() -> None:
     if op.get_bind().dialect.name == "postgresql":
         op.execute("""
             CREATE FUNCTION paysplit_reject_admin_audit_mutation()
-            RETURNS trigger AS $
-            BEGIN
-                RAISE EXCEPTION 'administrator audit records are append-only';
-            END;
-            $ LANGUAGE plpgsql
+            RETURNS trigger
+            LANGUAGE plpgsql
+            AS 'BEGIN
+                RAISE EXCEPTION ''administrator audit records are append-only'';
+            END;'
         """)
         op.execute("""
             CREATE TRIGGER trg_admin_audit_append_only
