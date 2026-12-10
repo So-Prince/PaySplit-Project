@@ -9,11 +9,11 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.security import generate_random_token, hash_token, verify_password
 from app.models.admin import AdminAuditLog, AdminRefreshToken, AdminSession, AdminUser
-from app.models.payout import PayoutTransfer
-from app.models.provider_funding_reconciliation import ProviderFundingStatement
+from app.models.payout import PayoutTransfer, PayoutTransferStatus
+from app.models.provider_funding_reconciliation import (\n    ProviderFundingStatement,\n    ProviderFundingStatementLine,\n    ProviderFundingStatementLineStatus,\n)
 from app.models.product_event import ProductEvent
 from app.models.user import User
-from app.schemas.admin import AdminAuditPage, AdminLoginRequest, AdminMessageResponse, AdminOverviewResponse, AdminRefreshRequest, AdminTokenResponse
+from app.schemas.admin import (\n    AdminAuditPage, AdminLoginRequest, AdminMessageResponse, AdminOverviewResponse,\n    AdminPayoutQueuePage, AdminReconciliationExceptionPage, AdminRefreshRequest,\n    AdminTokenResponse,\n)
 from app.services.admin_audit import record_admin_audit
 from app.services.admin_security import create_admin_access_token, decrypt_totp_secret, verify_totp
 
@@ -337,6 +337,122 @@ def list_admin_audit_logs(
                 "created_at": row.created_at.isoformat(),
             }
             for row in rows
+        ],
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/operations/payouts", response_model=AdminPayoutQueuePage)
+def list_payout_operations(
+    request: Request,
+    status_filter: str | None = Query(default=None, alias="status"),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=10000),
+    admin: AdminUser = Depends(require_admin_roles("operations", "finance", "super_admin")),
+    db: Session = Depends(get_db),
+):
+    query = select(PayoutTransfer).order_by(
+        PayoutTransfer.created_at.desc(), PayoutTransfer.id.desc()
+    )
+    if status_filter is not None:
+        try:
+            selected_status = PayoutTransferStatus(status_filter)
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Unsupported payout status filter.",
+            )
+        query = query.where(PayoutTransfer.status == selected_status)
+    rows = db.scalars(query.offset(offset).limit(limit)).all()
+    record_admin_audit(
+        db, admin_id=admin.id, action="admin.operations.payouts.read",
+        purpose_code="payout_operations", outcome="success",
+        request_id=request.headers.get("x-request-id"),
+        metadata={
+            "role": admin.role,
+            "resource": "payout_queue",
+            "result_count": len(rows),
+            "status_filter": status_filter or "all",
+        },
+    )
+    db.commit()
+    return AdminPayoutQueuePage(
+        items=[
+            {
+                "id": row.id,
+                "transfer_reference": row.transfer_reference,
+                "provider": row.provider,
+                "amount_minor": row.amount_minor,
+                "currency_code": row.currency_code,
+                "status": row.status.value if hasattr(row.status, "value") else str(row.status),
+                "failure_code": row.failure_code,
+                "created_at": row.created_at.isoformat(),
+            }
+            for row in rows
+        ],
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get(
+    "/operations/reconciliation-exceptions",
+    response_model=AdminReconciliationExceptionPage,
+)
+def list_reconciliation_exceptions(
+    request: Request,
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=10000),
+    admin: AdminUser = Depends(require_admin_roles("operations", "finance", "compliance", "super_admin")),
+    db: Session = Depends(get_db),
+):
+    rows = db.execute(
+        select(ProviderFundingStatement, ProviderFundingStatementLine)
+        .join(
+            ProviderFundingStatementLine,
+            ProviderFundingStatementLine.statement_id == ProviderFundingStatement.id,
+        )
+        .where(
+            ProviderFundingStatementLine.status.in_([
+                ProviderFundingStatementLineStatus.UNMATCHED,
+                ProviderFundingStatementLineStatus.MISMATCH,
+                ProviderFundingStatementLineStatus.DUPLICATE,
+            ])
+        )
+        .order_by(
+            ProviderFundingStatementLine.created_at.desc(),
+            ProviderFundingStatementLine.id.desc(),
+        )
+        .offset(offset)
+        .limit(limit)
+    ).all()
+    record_admin_audit(
+        db, admin_id=admin.id,
+        action="admin.operations.reconciliation_exceptions.read",
+        purpose_code="reconciliation_review", outcome="success",
+        request_id=request.headers.get("x-request-id"),
+        metadata={
+            "role": admin.role,
+            "resource": "provider_reconciliation_exceptions",
+            "result_count": len(rows),
+        },
+    )
+    db.commit()
+    return AdminReconciliationExceptionPage(
+        items=[
+            {
+                "statement_reference": statement.statement_reference,
+                "provider": line.provider,
+                "provider_entry_reference": line.provider_entry_reference,
+                "direction": line.direction,
+                "amount_minor": line.amount_minor,
+                "currency_code": line.currency_code,
+                "status": line.status.value if hasattr(line.status, "value") else str(line.status),
+                "discrepancy_code": line.discrepancy_code,
+                "created_at": line.created_at.isoformat(),
+            }
+            for statement, line in rows
         ],
         limit=limit,
         offset=offset,
