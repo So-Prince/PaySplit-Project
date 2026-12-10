@@ -159,7 +159,7 @@ Use a separate test database for that command; never point test execution at a d
 
 All versioned API routes are under `/api/v1`. Start the application and use Swagger UI at `/docs` to inspect request schemas, authenticate and exercise available endpoints. The API requires valid authentication for protected operations. Do not treat a successful HTTP response from a simulated or test path as proof of a real bank transfer or provider settlement.
 
-A committed Postman collection and a complete curl-based API exercise guide are not yet included. The generated OpenAPI JSON at `/openapi.json` is the current interactive contract source.
+An importable Postman collection is provided at `postman/PaySplit-Backend.postman_collection.json`; follow `docs/API_EXERCISE_GUIDE.md` for setup, authentication, request order and safety boundaries. The generated OpenAPI JSON at `/openapi.json` is the current interactive contract source.
 
 ## Main backend capabilities
 
@@ -217,7 +217,8 @@ A local or hosted demonstration must use isolated test data and clearly identify
 |---|---|
 | `docs/PRD_V1_IMPLEMENTATION_AUDIT.md` | FR-01 to FR-33 implementation traceability and phase status |
 | `docs/PRD_SUCCESS_METRICS.md` | Metric definitions, event sources, formulas and limitations |
-| `docs/API_EXERCISE_GUIDE.md` | OpenAPI export, Postman import, request sequence and API testing notes |\n| `postman/PaySplit-Backend.postman_collection.json` | Importable Postman collection for core API workflows |\n| `scripts/export_openapi.py` | Reproducible exporter for the FastAPI OpenAPI JSON document |\n| `.github/workflows/openapi-export.yml` | CI workflow that validates and uploads a downloadable OpenAPI artifact |\n| `docs/PHASE_2_NINJA_KYC_SETUP.md` | Ninja Sandbox/Live setup, hosted flows and webhook acceptance |
+| `docs/API_EXERCISE_GUIDE.md` | OpenAPI export, Postman import, request sequence and API testing notes |
+| `docs/TOOL_SELECTION_AND_TECHNICAL_APPROACH.md` | Technology choices, architecture, provider sandboxes, testing and hosting rationale |\n| `postman/PaySplit-Backend.postman_collection.json` | Importable Postman collection for core API workflows |\n| `scripts/export_openapi.py` | Reproducible exporter for the FastAPI OpenAPI JSON document |\n| `.github/workflows/openapi-export.yml` | CI workflow that validates and uploads a downloadable OpenAPI artifact |\n| `docs/PHASE_2_NINJA_KYC_SETUP.md` | Ninja Sandbox/Live setup, hosted flows and webhook acceptance |
 | `docs/PHASE_3_6_PROVIDER_ACCEPTANCE_RUNBOOK.md` | HePaid collection and payout acceptance matrices |
 | `docs/PHASE_9_PRODUCTION_SECURITY_RUNBOOK.md` | Security controls, operational prerequisites and remaining gaps |
 | `docs/PHASE_11_REGULATORY_PRODUCTION_READINESS.md` | Regulatory, partner, operational and production release gates |
