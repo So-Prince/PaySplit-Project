@@ -16,7 +16,7 @@
 | 4 | Split engine edge-case and financial correctness | Substantial implementation and tests exist; full PRD scenario matrix and PostgreSQL concurrency proof remain | Critical |
 | 5 | Ledger and end-to-end reconciliation | Double-entry ledger and provider-funding reconciliation foundation exist; end-to-end provider reconciliation incomplete | Critical |
 | 6 | Beneficiary payout and transaction lifecycle | Substantial HePaid payout lifecycle implementation; sandbox transfer and funding/settlement validation blocked | Critical |
-| 7 | Admin dashboard and operational controls | Not present in the inspected API router/tree; requires dedicated admin implementation | High |
+| 7 | Admin and operational controls (backend only) | Backend security foundation and aggregate operational APIs implemented; customer/admin UI explicitly out of scope | High |
 | 8 | Notifications, receipts and statements | In-app notifications, transaction receipts, CSV/PDF statements and email outbox foundation exist; PRD transactional-email coverage incomplete/unverified | High |
 | 9 | Security, privacy and performance audit | Security controls exist in code/tests; formal threat, access-control, privacy and performance audit not completed | Critical |
 | 10 | Analytics dashboards, baselines and launch thresholds | Event instrumentation and CLI report exist; dashboard, support event integration, baselines and approved thresholds remain | High |
@@ -62,11 +62,11 @@
 | FR-26 | Data protection/access controls | Implemented foundation | User-scoped APIs, eligibility, encrypted salary-account details and webhook protections exist. Requires formal object-level authorization, secrets/logging, retention and threat-model audit. |
 | FR-27 | Double-entry ledger | Implemented foundation | Journal/ledger models, posting, balances, reversals and PostgreSQL trigger integration tests exist. Complete independent accounting review and end-to-end statement/provider reconciliation. |
 | FR-28 | Duplicate prevention/failure handling | Implemented foundation | Idempotency, event dedupe, payout attempts, outbox and reconciliation services/tests exist. HePaid sandbox, reversal and concurrent/replay scenarios remain unverified externally. |
-| FR-29 | Admin authentication/access | Not present in inspected backend | No admin router, admin role model or admin auth routes were found in the inspected API tree. |
-| FR-30 | Admin users/details/overview | Not present in inspected backend | No admin user-search/overview endpoints found. |
-| FR-31 | Admin salary transactions/destinations/rules | Not present in inspected backend | No admin-scoped inspection endpoints found. |
-| FR-32 | Admin salary pay-in/test runs | Not present / Blocked | No admin pay-in workflow found. Requires isolated provider test-mode capability and strict eligibility/audit controls. |
-| FR-33 | Admin profile/settings | Not present in inspected backend | No admin profile/settings implementation found. |
+| FR-29 | Admin authentication/access | Implemented foundation | Separate admin identity/session models, out-of-band provisioning, password + TOTP MFA, replay prevention, temporary lockout, rotating refresh tokens, session revocation and role dependencies. Final CI and production security review remain required. |
+| FR-30 | Admin users/details/overview | Partial | Aggregate-only operational overview API exists. Individual customer search/detail and support case access are intentionally not exposed yet. |
+| FR-31 | Admin salary transactions/destinations/rules | Not present / Deferred | No individual transaction, beneficiary, destination or split-rule inspection endpoints have been exposed to admins. |
+| FR-32 | Admin salary pay-in/test runs | Blocked | No admin pay-in or synthetic-credit endpoint. Requires HePaid-confirmed isolated sandbox capability, provider verification and the ordinary incoming-payment processing path. |
+| FR-33 | Admin profile/settings | Not present | Admin self-service profile/settings and access-review workflow remain unimplemented. |
 
 ### Phase 1 audit exit criteria
 1. Confirm whether a separate frontend repository exists and inspect it before marking UI acceptance criteria.
@@ -366,3 +366,15 @@ Not yet complete:
 - No admin pay-in, payout retry, account mutation or customer impersonation endpoint has been implemented.
 
 The migration and new tests must pass the final branch CI before this work is considered verified. The implementation is not production-approved.
+
+
+### Phase 1 follow-up — administrator FR evidence update
+
+The FR-29 to FR-33 statuses above were updated after implementation of the backend-only administrator foundation. The current route evidence is:
+- `POST /api/v1/admin/auth/login`: password + TOTP.
+- `POST /api/v1/admin/auth/refresh`: rotating refresh token; replay revokes its session family.
+- `POST /api/v1/admin/auth/logout`: immediate server-side session revocation.
+- `GET /api/v1/admin/operations/overview`: aggregate-only operations metrics.
+- `GET /api/v1/admin/audit-logs`: compliance/super-admin only, bounded pagination.
+
+The source-to-test traceability remains incomplete for all 33 FRs. This update is limited to the administrator requirements evidenced by the new backend implementation. Frontend acceptance criteria remain out of scope for this implementation.
