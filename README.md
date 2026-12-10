@@ -227,9 +227,9 @@ have been independently confirmed.
   before salary-account provisioning or payout dispatch is enabled.
 - Virtual accounts and transfers are unavailable to direct-split organizations.
   PaySplit must use a balance-held settlement organization.
-- The supplied API documentation does not expose an organization balance
-  endpoint. Do not infer provider balance or mark funding confirmed from the
-  PaySplit ledger alone.
+- The HePaid documentation index lists a transfer Get balances endpoint, but
+  its full contract has not yet been reviewed or integrated. Do not infer
+  provider balance or mark funding confirmed from the PaySplit ledger alone.
 - Use HePaid statements or authenticated operational evidence to reconcile
   the Model A pooled-funding movement.
 - Existing Paystack salary accounts are not automatically deactivated.

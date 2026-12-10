@@ -460,8 +460,8 @@ class HePaidPayoutDirectoryProvider:
 
     def get_balance_minor(self, *, currency_code: str) -> int:
         raise PayoutProviderError(
-            "HePaid balance retrieval is not part of the supplied API contract; use provider statements/reconciliation.",
-            code="balance_endpoint_not_documented",
+            "HePaid Get balances contract has not yet been integrated.",
+            code="hepaid_balance_contract_pending",
         )
 
 

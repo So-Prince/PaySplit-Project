@@ -38,8 +38,9 @@ Branch: `feature/hepaid-provider-integration`
 - HePaid's supplied API documentation does not expose an organization balance
   endpoint. Automated available-balance preflight is therefore unavailable.
 - Provider funding-statement ingestion and the Model A pooled-funding movement
-  still require authenticated HePaid statement evidence and reconciliation.
-  Do not infer available funds or mark funding confirmed without this evidence.
+  still require the Get balances contract plus authenticated HePaid statement
+  evidence and reconciliation. Do not infer available funds or mark funding
+  confirmed without this evidence.
 - HePaid's organization must be confirmed as balance-held settlement.
   Direct-split organizations cannot use virtual accounts or transfers.
 - Paystack is disabled in provider configuration and its webhook routes are no
