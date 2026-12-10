@@ -3,6 +3,8 @@ import pytest
 from pydantic import ValidationError
 
 from app.schemas.salary_account import HePaidVirtualAccountIdentityRequest
+from app.core.config import Settings
+from pydantic import SecretStr
 
 from app.providers.hepaid import HePaidClient, HePaidError
 
@@ -157,3 +159,51 @@ def test_hepaid_virtual_account_identity_requires_exactly_eleven_digits():
                 identity_type="BVN",
                 identity_number=value,
             )
+
+
+def _settings(**overrides):
+    values = {
+        "database_url": "sqlite:///./test.db",
+        "secret_key": SecretStr("unit-test-secret-key-with-more-than-thirty-two-characters"),
+    }
+    values.update(overrides)
+    return Settings(_env_file=None, **values)
+
+
+def test_hepaid_live_key_is_rejected_outside_production():
+    with pytest.raises(ValueError, match="Live HePaid credentials require production"):
+        _settings(
+            app_env="development",
+            hepaid_secret_key=SecretStr("hp_live_sk_unit_test"),
+            hepaid_base_url="https://api.hepaid.com/v1",
+            hepaid_live_api_available=True,
+        )
+
+
+def test_hepaid_live_key_requires_explicit_api_availability():
+    with pytest.raises(ValueError, match="Live HePaid credentials require production"):
+        _settings(
+            app_env="production",
+            hepaid_secret_key=SecretStr("hp_live_sk_unit_test"),
+            hepaid_base_url="https://api.hepaid.com/v1",
+            hepaid_live_api_available=False,
+        )
+
+
+def test_hepaid_live_key_requires_production_api_url():
+    with pytest.raises(ValueError, match="Live HePaid credentials require production"):
+        _settings(
+            app_env="production",
+            hepaid_secret_key=SecretStr("hp_live_sk_unit_test"),
+            hepaid_base_url="https://hepaid-be-dev-14573850302.europe-west1.run.app/v1",
+            hepaid_live_api_available=True,
+        )
+
+
+def test_hepaid_test_key_is_limited_to_test_api():
+    with pytest.raises(ValueError, match="test credentials can only use"):
+        _settings(
+            app_env="development",
+            hepaid_secret_key=SecretStr("hp_test_sk_unit_test"),
+            hepaid_base_url="https://api.hepaid.com/v1",
+        )
