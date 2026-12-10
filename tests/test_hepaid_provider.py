@@ -209,3 +209,38 @@ def test_hepaid_test_key_is_limited_to_test_api():
             hepaid_secret_key=SecretStr("hp_test_sk_unit_test"),
             hepaid_base_url="https://api.hepaid.com/v1",
         )
+
+
+def test_hepaid_get_timeout_is_retryable():
+    client = _client(lambda request: (_ for _ in ()).throw(
+        httpx.ReadTimeout("read timed out")
+    ))
+    try:
+        with pytest.raises(HePaidError) as error:
+            client.get_transfer(reference="payout_1")
+        assert error.value.code == "gateway_unavailable"
+        assert error.value.retryable is True
+    finally:
+        client.close()
+
+
+def test_hepaid_post_timeout_is_unknown_and_not_blindly_retryable():
+    client = _client(lambda request: (_ for _ in ()).throw(
+        httpx.ReadTimeout("write timed out")
+    ))
+    try:
+        with pytest.raises(HePaidError) as error:
+            client.create_transfer(
+                reference="payout_1",
+                amount_minor=50000,
+                currency="NGN",
+                bank_code="058",
+                account_number="0123456789",
+                account_name="PERSON NAME",
+                narration="Salary split",
+                idempotency_key="payout:1:attempt:1",
+            )
+        assert error.value.code == "provider_outcome_unknown"
+        assert error.value.retryable is False
+    finally:
+        client.close()
