@@ -1,5 +1,8 @@
 import httpx
 import pytest
+from pydantic import ValidationError
+
+from app.schemas.salary_account import HePaidVirtualAccountIdentityRequest
 
 from app.providers.hepaid import HePaidClient, HePaidError
 
@@ -137,3 +140,20 @@ def test_hepaid_server_error_500_is_retryable():
         assert error.value.retryable is True
     finally:
         client.close()
+
+
+def test_hepaid_virtual_account_identity_requires_exactly_eleven_digits():
+    valid = HePaidVirtualAccountIdentityRequest(
+        consent_to_identity_validation=True,
+        identity_type="NIN",
+        identity_number="12345678901",
+    )
+    assert valid.identity_number == "12345678901"
+
+    for value in ("1234567890", "1234567890A", "123456789012", "abcdefghijk"):
+        with pytest.raises(ValidationError):
+            HePaidVirtualAccountIdentityRequest(
+                consent_to_identity_validation=True,
+                identity_type="BVN",
+                identity_number=value,
+            )
