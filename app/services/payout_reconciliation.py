@@ -71,6 +71,13 @@ def apply_verified_transfer(
             f"Provider returned an unsupported transfer status: {provider_status or 'empty'}."
         )
 
+    _reconcile_latest_attempt(
+        db,
+        payout=payout,
+        provider_transfer=provider_transfer,
+        provider_status=provider_status,
+    )
+
     if provider_status == "reversed":
         if payout.provider != "hepaid":
             raise PayoutReconciliationError(
@@ -108,13 +115,6 @@ def apply_verified_transfer(
             )
         except PayoutAccountingError as exc:
             raise PayoutReconciliationError(str(exc)) from exc
-
-    _reconcile_latest_attempt(
-        db,
-        payout=payout,
-        provider_transfer=provider_transfer,
-        provider_status=provider_status,
-    )
 
     if provider_status in _PENDING_PROVIDER_STATUSES:
         if payout.status not in {
