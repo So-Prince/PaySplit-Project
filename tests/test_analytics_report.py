@@ -52,6 +52,11 @@ def test_report_uses_half_open_utc_period_and_reports_zero_denominators():
         )
         _event(
             db,
+            name="signup_attempt",
+            occurred_at=datetime(2026, 12, 10, 11, tzinfo=timezone.utc),
+        )
+        _event(
+            db,
             name="signup_completed",
             occurred_at=datetime(2026, 12, 10, 12, tzinfo=timezone.utc),
             user_id=user.id,
@@ -74,8 +79,8 @@ def test_report_uses_half_open_utc_period_and_reports_zero_denominators():
 
         assert metrics["signup_completion_rate"] == {
             "numerator": 1,
-            "denominator": 0,
-            "rate": None,
+            "denominator": 1,
+            "rate": 1.0,
         }
         assert metrics["email_verification_rate"]["denominator"] == 1
         assert metrics["email_verification_rate"]["numerator"] == 0
