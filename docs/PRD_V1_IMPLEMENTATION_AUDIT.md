@@ -325,3 +325,14 @@ The new regression tests and split-service cleanup were committed to the feature
 - Complete provider-backed HePaid sandbox collection, transfer and reconciliation tests.
 - Complete the formal security, privacy, performance and operational reviews.
 - Keep all HePaid production and payout gates disabled until written provider and settlement evidence is approved.
+
+## Implementation batch 1 — follow-up hardening (2026-12-10)
+
+Additional changes after the initial batch:
+- Expanded Phase 4 regression coverage for split terminal-state derivation, percentage allocation monotonicity and the 100% ceiling across small and large salary amounts.
+- Expanded Phase 5 statement validation coverage: duplicate entry references within one statement are rejected before persistence, and zero, negative, boolean, fractional and string amounts are rejected as invalid minor-unit values.
+- Expanded Phase 8 email-worker diagnostics coverage: SMTP error responses must redact email addresses and token values and are bounded to 300 characters.
+- Added `docs/ADMIN_OPERATIONS_SECURITY_DESIGN.md` to define the required administrator identity boundary, deny-by-default role model, PII masking, append-only audit evidence and safe provider-test pay-in sequence. This is a design artifact, not an implemented admin feature.
+- Added Phase 10 regression coverage for UTC reporting period bounds, invalid date ranges and undefined rates when the denominator is zero.
+
+These changes have been committed, but their CI run is separate from the earlier successful run for commit `7c91e62`. Do not treat them as passing until the latest workflow completes successfully.
