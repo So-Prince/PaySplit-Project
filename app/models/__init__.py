@@ -150,5 +150,5 @@ __all__ += [
 from app.models.product_event import ProductEvent
 __all__ += ["ProductEvent"]
 
-from app.models.admin import AdminUser, AdminSession, AdminAuditLog
-__all__ += ["AdminUser", "AdminSession", "AdminAuditLog"]
+from app.models.admin import AdminUser, AdminSession, AdminAuditLog, AdminRefreshToken
+__all__ += ["AdminUser", "AdminSession", "AdminAuditLog", "AdminRefreshToken"]
