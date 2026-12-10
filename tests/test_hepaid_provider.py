@@ -66,7 +66,7 @@ def test_write_requires_idempotency_key_and_sends_it():
         result = client.create_virtual_account(
             reference="pay_1", customer_email="person@example.com",
             customer_name="Person", external_id="u-1", idempotency_key="virtual-account:user:1",
-            identity={"opaque_identity_payload": "example"},
+            identity={"number": "12345678901"},
         )
         assert result.reference == "pay_1"
     finally:

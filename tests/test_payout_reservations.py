@@ -214,7 +214,7 @@ def test_reservation_rejects_unverified_beneficiary(client):
         execution, allocation, beneficiary, salary_ledger = _prepared_payout(
             db, verified=False
         )
-        with pytest.raises(PayoutReservationError, match="verified Paystack recipient"):
+        with pytest.raises(PayoutReservationError, match="verified bank account"):
             reserve_beneficiary_payout(
                 db,
                 execution=execution,
