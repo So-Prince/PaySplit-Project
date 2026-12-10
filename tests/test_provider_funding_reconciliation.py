@@ -330,3 +330,48 @@ def test_currency_mismatch_is_detected_against_reference(client):
         assert line.discrepancy_code == "funding_transfer_details_mismatch"
     finally:
         db.close()
+
+
+def test_statement_rejects_duplicate_entry_references_within_one_file(client):
+    db = TestingSessionLocal()
+    try:
+        with pytest.raises(
+            ProviderFundingReconciliationError,
+            match="duplicate entry reference",
+        ):
+            reconcile_provider_funding_statement(
+                db,
+                provider="simulation",
+                statement_reference="simulation-statement-internal-duplicate",
+                currency_code="NGN",
+                lines=[
+                    _line("same-entry-reference"),
+                    _line("same-entry-reference"),
+                ],
+            )
+        assert db.query(ProviderFundingStatement).count() == 0
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize("invalid_amount", [0, -1, True, 1.5, "100"])
+def test_statement_rejects_non_positive_or_non_integer_minor_units(
+    client,
+    invalid_amount,
+):
+    db = TestingSessionLocal()
+    try:
+        with pytest.raises(
+            ProviderFundingReconciliationError,
+            match="positive integer in minor units",
+        ):
+            reconcile_provider_funding_statement(
+                db,
+                provider="simulation",
+                statement_reference=f"simulation-invalid-amount-{str(invalid_amount)}",
+                currency_code="NGN",
+                lines=[_line("invalid-amount-entry", amount_minor=invalid_amount)],
+            )
+        assert db.query(ProviderFundingStatement).count() == 0
+    finally:
+        db.close()
