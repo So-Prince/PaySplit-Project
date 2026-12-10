@@ -68,7 +68,7 @@ def process_charge_outbox_item(
     db.commit()
     try:
         verified = provider.verify_transaction(reference=reference)
-    except Exception as exc:
+    except Exception:
         db.rollback()
         retry_outbox_event(
             db,
