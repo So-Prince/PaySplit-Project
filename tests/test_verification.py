@@ -303,6 +303,72 @@ def test_user_can_retrieve_verification_status(
     assert data["verification"]["status"] == "approved"
 
 
+def test_ninja_review_verdict_requires_manual_review(client, caplog, monkeypatch):
+    monkeypatch.setattr(
+        NinjaIdentityProvider,
+        "verify",
+        lambda self, **kwargs: ("review", "ninja-review-reference"),
+    )
+    headers = _register_and_login(
+        client, caplog, "review-kyc@example.com"
+    )
+    _complete_profile(client, headers)
+
+    response = client.post(
+        "/api/v1/verification/me",
+        headers=headers,
+        json={
+            "identity_type": "nin",
+            "id_number": "77777777777",
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["verification"]["status"] == "pending_review"
+    assert response.json()["verification"]["provider_status"] == "review"
+
+
+def test_ninja_provider_timeout_is_not_treated_as_rejection(
+    client, caplog, monkeypatch
+):
+    from app.providers.ninja_identity import NinjaProviderError
+
+    def raise_provider_error(self, **kwargs):
+        raise NinjaProviderError("provider unavailable")
+
+    monkeypatch.setattr(
+        NinjaIdentityProvider, "verify", raise_provider_error
+    )
+    headers = _register_and_login(
+        client, caplog, "timeout-kyc@example.com"
+    )
+    _complete_profile(client, headers)
+
+    response = client.post(
+        "/api/v1/verification/me",
+        headers=headers,
+        json={
+            "identity_type": "bvn",
+            "id_number": "77777777777",
+        },
+    )
+
+    assert response.status_code == 503
+    db = TestingSessionLocal()
+    try:
+        record = (
+            db.query(VerificationRecord)
+            .filter(VerificationRecord.provider_name == "ninja")
+            .one()
+        )
+        assert record.status == VerificationStatus.PENDING_REVIEW
+        assert record.provider_status == "outcome_unknown"
+        assert record.identity_reference is None
+        assert "77777777777" not in str(record.__dict__)
+    finally:
+        db.close()
+
+
 def test_verification_status_is_empty_for_new_user(
     client,
     caplog,
