@@ -1,19 +1,19 @@
 from datetime import datetime, timedelta, timezone
 
 import jwt
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import verify_password
-from app.models.admin import AdminSession, AdminUser
+from app.models.admin import AdminAuditLog, AdminSession, AdminUser
 from app.models.payout import PayoutTransfer
 from app.models.provider_funding_reconciliation import ProviderFundingStatement
 from app.models.product_event import ProductEvent
 from app.models.user import User
-from app.schemas.admin import AdminLoginRequest, AdminMessageResponse, AdminOverviewResponse, AdminTokenResponse
+from app.schemas.admin import AdminAuditPage, AdminLoginRequest, AdminMessageResponse, AdminOverviewResponse, AdminTokenResponse
 from app.services.admin_audit import record_admin_audit
 from app.services.admin_security import create_admin_access_token, decrypt_totp_secret, verify_totp
 
@@ -177,4 +177,45 @@ def operations_overview(
         payouts_by_status={str(key.value if hasattr(key, "value") else key): int(value) for key, value in payouts},
         funding_statements_by_status={str(key.value if hasattr(key, "value") else key): int(value) for key, value in statements},
         product_events_last_24h=int(events_24h),
+    )
+
+
+@router.get("/audit-logs", response_model=AdminAuditPage)
+def list_admin_audit_logs(
+    request: Request,
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=10000),
+    admin: AdminUser = Depends(require_admin_roles("compliance", "super_admin")),
+    db: Session = Depends(get_db),
+):
+    rows = db.scalars(
+        select(AdminAuditLog)
+        .order_by(AdminAuditLog.created_at.desc(), AdminAuditLog.id.desc())
+        .offset(offset)
+        .limit(limit)
+    ).all()
+    record_admin_audit(
+        db, admin_id=admin.id, action="admin.audit_logs.read",
+        purpose_code="audit_review", outcome="success",
+        request_id=request.headers.get("x-request-id"),
+        metadata={"role": admin.role, "resource": "admin_audit_logs", "result_count": len(rows)},
+    )
+    db.commit()
+    return AdminAuditPage(
+        items=[
+            {
+                "id": row.id,
+                "admin_id": row.admin_id,
+                "action": row.action,
+                "target_type": row.target_type,
+                "target_id": row.target_id,
+                "purpose_code": row.purpose_code,
+                "request_id": row.request_id,
+                "outcome": row.outcome,
+                "created_at": row.created_at.isoformat(),
+            }
+            for row in rows
+        ],
+        limit=limit,
+        offset=offset,
     )
