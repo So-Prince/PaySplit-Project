@@ -25,6 +25,7 @@ from app.models.split_execution import (
     SplitExecutionStatus,
 )
 from app.services.ledger_posting import post_journal_transaction
+from app.services.notifications import create_notification
 
 
 class PayoutAccountingError(Exception):
@@ -46,6 +47,7 @@ def _refresh_split_execution(db: Session, payout: PayoutTransfer) -> None:
     if execution is None:
         raise PayoutAccountingError("Payout split execution was not found.")
 
+    previous_status = execution.status
     allocations = db.scalars(
         select(SplitAllocation)
         .where(SplitAllocation.split_execution_id == execution.id)
@@ -76,6 +78,38 @@ def _refresh_split_execution(db: Session, payout: PayoutTransfer) -> None:
         else:
             execution.status = SplitExecutionStatus.SUCCESSFUL
         execution.completed_at = utc_now()
+
+        # A split containing beneficiary transfers is not complete until
+        # every payout is terminal. Emit its completion notification only
+        # when the last pending payout has been reconciled.
+        if previous_status == SplitExecutionStatus.PENDING:
+            allocated_amount = allocated_minor / 100
+            remaining_amount = execution.remaining_minor / 100
+            status_label = execution.status.value.replace("_", " ")
+            create_notification(
+                db,
+                user_id=execution.user_id,
+                notification_type="split_execution_completed",
+                title="Salary split completed",
+                body=(
+                    f"Your {execution.execution_type.value} salary split is "
+                    f"{status_label}. "
+                    f"{execution.currency_code} {allocated_amount:,.2f} allocated; "
+                    f"{execution.currency_code} {remaining_amount:,.2f} remains "
+                    "in your Salary Account."
+                ),
+                deduplication_key=f"split_execution:{execution.id}",
+                data={
+                    "split_execution_id": execution.id,
+                    "salary_receipt_transaction_id": execution.salary_receipt_transaction_id,
+                    "execution_type": execution.execution_type.value,
+                    "status": execution.status.value,
+                    "currency_code": execution.currency_code,
+                    "original_salary_minor": execution.original_salary_minor,
+                    "allocated_minor": execution.allocated_minor,
+                    "remaining_minor": execution.remaining_minor,
+                },
+            )
     db.flush()
 
 
