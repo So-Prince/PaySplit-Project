@@ -65,8 +65,12 @@ Branch: `feature/hepaid-provider-integration`
   or overwritten. They must be formally retired with the provider before a
   user can provision a new HePaid salary account. Existing beneficiaries must
   be re-verified through HePaid before they can be used for HePaid payouts.
-- The test suite has not yet been observed passing on this branch, and no
-  HePaid sandbox API transaction or bank transfer has been executed.
+- GitHub Actions run #50 completed successfully: application/migration
+  compilation passed, Alembic upgraded PostgreSQL to head, and pytest reported
+  380 passed, 9 skipped and 5 warnings. This validates mocked/provider-contract
+  tests, not a live HePaid sandbox transaction.
+- No HePaid sandbox API transaction, virtual-account creation or bank transfer
+  has been executed against HePaid's servers.
 - Production API availability, credentials, webhook registration, operational
   support and settlement reports remain unconfirmed.
 
