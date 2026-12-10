@@ -283,3 +283,18 @@ def test_admin_network_allowlist_supports_ipv4_and_ipv6_and_denies_outside():
     assert not _admin_network_allowed("not-an-ip", "203.0.113.0/24")
     assert not _admin_network_allowed(None, "203.0.113.0/24")
     assert _admin_network_allowed("198.51.100.20", "")
+
+
+def test_admin_network_allowlist_blocks_login_before_authentication(client, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "admin_allowed_cidrs", "203.0.113.0/24")
+    response = client.post(
+        "/api/v1/admin/auth/login",
+        json={
+            "email": "ops@example.com",
+            "password": "incorrect-password",
+            "totp_code": "000000",
+        },
+    )
+    assert response.status_code == 403
