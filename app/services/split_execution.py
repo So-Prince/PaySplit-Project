@@ -145,17 +145,6 @@ def _get_receipt_context(
             detail="The linked salary account is unavailable.",
         )
 
-    if lock_salary_account:
-        salary_query = salary_query.with_for_update()
-
-    salary_account = db.scalar(salary_query)
-
-    if salary_account is None:
-        raise HTTPException(
-            status_code=409,
-            detail="The linked salary account is unavailable.",
-        )
-
     salary_ledger = db.scalar(
         select(LedgerAccount).where(
             LedgerAccount.salary_account_id == salary_account.id,
