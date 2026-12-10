@@ -9,7 +9,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT))
 
 # Supply isolated, non-secret defaults before importing the application.
 # Existing shell/.env values take precedence, so this script never overwrites
