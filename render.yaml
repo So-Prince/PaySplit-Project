@@ -10,8 +10,6 @@ services:
     healthCheckPath: /api/v1/health/database
     autoDeployTrigger: off
     envVars:
-      - key: PYTHON_VERSION
-        value: "3.12.11"
       - key: APP_NAME
         value: PaySplit API
       - key: APP_ENV
