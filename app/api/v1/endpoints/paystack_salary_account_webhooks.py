@@ -104,9 +104,10 @@ async def receive_salary_account_identification_webhook(
         )
 
     # Paystack does not provide a stable event ID in every webhook payload.
-    # A body digest provides deterministic duplicate detection without storing
-    # the raw payload or any BVN/bank-account details.
-    event_reference = hashlib.sha256(raw_body).hexdigest()
+    # Use a semantic event identity so harmless JSON formatting differences
+    # do not defeat deduplication. The identity contains no customer PII.
+    event_identity = f"{event_type}|{customer_code}"
+    event_reference = hashlib.sha256(event_identity.encode("utf-8")).hexdigest()
     provisioning_request = db.scalar(
         select(SalaryProvisioningRequest).where(
             SalaryProvisioningRequest.provider_name == "paystack",
