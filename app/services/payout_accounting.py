@@ -390,8 +390,8 @@ def settle_successful_payout(
         body=(
             f"A beneficiary transfer of {payout.currency_code} "
             f"{payout.amount_minor / 100:,.2f} was reversed. "
-            "The transfer amount has been restored to your Salary Account; "
-            "the provider fee remains charged."
+            "The transfer amount has been restored to your Salary Account. "
+            "HePaid's transfer fee remains a platform expense."
         ),
         deduplication_key=f"beneficiary_payout_reversed:{payout.id}",
         data={
