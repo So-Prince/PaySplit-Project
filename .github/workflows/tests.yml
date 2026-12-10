@@ -10,7 +10,21 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: paysplit
+          POSTGRES_USER: paysplit
+          POSTGRES_PASSWORD: paysplit
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U paysplit -d paysplit"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     env:
       APP_ENV: test
       DATABASE_URL: sqlite:///./ci.db
@@ -30,5 +44,9 @@ jobs:
           pip install -r requirements.txt
       - name: Compile application and migration modules
         run: python -m compileall -q app migrations
+      - name: Apply Alembic migrations on PostgreSQL
+        env:
+          DATABASE_URL: postgresql+psycopg://paysplit:paysplit@localhost:5432/paysplit
+        run: alembic upgrade head
       - name: Run unit and integration test suite
         run: pytest -q
