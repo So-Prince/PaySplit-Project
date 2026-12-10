@@ -19,7 +19,7 @@ def test_cleanup_deletes_only_expired_buckets_and_keeps_boundary_future():
         deleted = cleanup_expired_rate_limit_buckets(db, now=100)
         remaining = db.scalars(select(RateLimitBucket).order_by(RateLimitBucket.key_hash)).all()
         assert deleted == 2
-        assert [row.key_hash[0] for row in remaining] == [hashlib.sha256("boundary-c".encode()).hexdigest()]
+        assert [row.key_hash for row in remaining] == [hashlib.sha256("boundary-c".encode()).hexdigest()]
     finally:
         db.close()
 
