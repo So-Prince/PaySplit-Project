@@ -4,6 +4,7 @@ from app.providers.salary_accounts.simulation import (
     SimulationSalaryAccountProvider,
 )
 from app.providers.salary_accounts.paystack import PaystackSalaryAccountProvider
+from app.providers.salary_accounts.hepaid import HePaidSalaryAccountProvider
 
 
 class ProviderNotConfiguredError(Exception):
@@ -24,6 +25,13 @@ def get_salary_account_provider() -> SalaryAccountProvider:
         return SimulationSalaryAccountProvider(
             outcome=settings.salary_account_simulation_outcome
         )
+
+    if provider_name == "hepaid":
+        if settings.hepaid_secret_key is None:
+            raise ProviderNotConfiguredError(
+                "HePaid salary-account credentials are not configured."
+            )
+        return HePaidSalaryAccountProvider()
 
     if provider_name == "paystack":
         if settings.paystack_secret_key is None:

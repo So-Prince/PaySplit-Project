@@ -193,16 +193,34 @@ class HePaidClient:
         # The docs allow either identity or identities, never both. Their
         # provider-specific object schema is passed through unchanged here;
         # callers must construct it from the current HePaid contract.
-        if (identity is None) == (identities is None):
-            raise ValueError("Provide exactly one of identity or identities.")
-        if identity is not None and not isinstance(identity, dict):
-            raise ValueError("identity must be an object.")
-        if identities is not None and (
-            not isinstance(identities, list)
-            or not identities
-            or not all(isinstance(item, dict) for item in identities)
-        ):
-            raise ValueError("identities must be a non-empty list of objects.")
+        if identity is not None and identities is not None:
+            raise ValueError("Provide identity or identities, not both.")
+        def validate_identity(item: dict) -> None:
+            if set(item) - {"number", "type"}:
+                raise ValueError("HePaid identity contains unsupported fields.")
+            number = item.get("number")
+            identity_kind = item.get("type")
+            if not isinstance(number, str) or len(number) != 11 or not number.isdigit():
+                raise ValueError("HePaid identity number must contain exactly 11 digits.")
+            if identity_kind is not None and identity_kind not in {"Bvn", "Nin"}:
+                raise ValueError("HePaid identity type must be Bvn or Nin.")
+
+        if identity is not None:
+            if not isinstance(identity, dict):
+                raise ValueError("identity must be an object.")
+            validate_identity(identity)
+        if identities is not None:
+            if (
+                not isinstance(identities, list)
+                or not 1 <= len(identities) <= 2
+                or not all(isinstance(item, dict) for item in identities)
+            ):
+                raise ValueError("identities must contain one or two identity objects.")
+            for item in identities:
+                validate_identity(item)
+            kinds = [item.get("type") for item in identities if item.get("type") is not None]
+            if len(kinds) != len(set(kinds)):
+                raise ValueError("identities cannot contain duplicate BVN or NIN types.")
         if not reference or len(reference) > 100 or not all(ch.isalnum() or ch in "_.:-" for ch in reference):
             raise ValueError("HePaid virtual-account reference is invalid.")
         customer = {"email": customer_email, "externalId": external_id}

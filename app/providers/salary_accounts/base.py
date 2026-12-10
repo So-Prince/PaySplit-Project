@@ -27,6 +27,8 @@ class SalaryAccountProvisioningRequest:
     phone_number: str | None = None
     # Financial Services DVA validation data: request-scoped only, never persisted.
     bvn: str | None = None
+    identity_type: str | None = None
+    identity_number: str | None = None
     bank_account_number: str | None = None
     bank_code: str | None = None
     consent_to_dva_identity_validation: bool = False

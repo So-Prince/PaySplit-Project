@@ -80,3 +80,13 @@ class PaystackDvaValidationRequest(BaseModel):
         min_length=10, max_length=10, pattern=r"^\d{10}$"
     )
     bank_code: str = Field(min_length=3, max_length=6, pattern=r"^\d{3,6}$")
+
+
+class HePaidVirtualAccountIdentityRequest(BaseModel):
+    """Consent and request-scoped BVN/NIN input for HePaid virtual-account provisioning."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    consent_to_identity_validation: Literal[True]
+    identity_type: Literal["Bvn", "Nin"]
+    identity_number: str = Field(min_length=11, max_length=11, pattern=r"^\\d{11}$")

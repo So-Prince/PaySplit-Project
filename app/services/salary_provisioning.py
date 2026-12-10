@@ -8,6 +8,10 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.salary_account import SalaryAccount, SalaryAccountStatus
+from app.services.salary_account_encryption import (
+    SalaryAccountEncryptionError,
+    encrypt_salary_account_number,
+)
 from app.models.salary_provisioning import (
     SalaryProvisioningEvent,
     SalaryProvisioningEventStatus,
@@ -135,12 +139,15 @@ def create_salary_provisioning_request(
     bank_account_number: str | None = None,
     bank_code: str | None = None,
     consent_to_dva_identity_validation: bool = False,
+    identity_type: str | None = None,
+    identity_number: str | None = None,
 ) -> SalaryProvisioningRequest:
     """
     Create an idempotent salary-account provisioning request.
 
-    Provider success does not activate a SalaryAccount. A trusted
-    provider event and subsequent reconciliation are still required.
+    HePaid returns virtual-account details synchronously when its status is
+    Active; those details are encrypted and activated atomically. Other
+    provider success responses remain pending until reconciled.
     """
 
     enforce_eligibility(
@@ -203,6 +210,18 @@ def create_salary_provisioning_request(
     # PaySplit is confirmed to operate under Paystack's Financial Services
     # category. Paystack requires BVN + a bank account linked to that BVN
     # before DVA assignment. These values are request-scoped only.
+    if provider_name == "hepaid":
+        if consent_to_dva_identity_validation is not True:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Explicit consent is required for HePaid BVN/NIN validation.",
+            )
+        if identity_type not in {"Bvn", "Nin"} or not isinstance(identity_number, str) or len(identity_number) != 11 or not identity_number.isdigit():
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="HePaid virtual-account provisioning requires an 11-digit BVN or NIN.",
+            )
+
     if provider_name == "paystack":
         if consent_to_dva_identity_validation is not True:
             raise HTTPException(
@@ -282,6 +301,8 @@ def create_salary_provisioning_request(
         last_name=user.last_name,
         phone_number=user.phone_number,
         bvn=bvn,
+        identity_type=identity_type,
+        identity_number=identity_number,
         bank_account_number=bank_account_number,
         bank_code=bank_code,
         consent_to_dva_identity_validation=consent_to_dva_identity_validation,
@@ -344,15 +365,44 @@ def create_salary_provisioning_request(
         provisioning_request.status = SalaryProvisioningStatus.PENDING
         provisioning_request.failure_code = None
         provisioning_request.failure_message = None
-        provisioning_request.requires_reconciliation = False
+        provisioning_request.requires_reconciliation = provider_name == "hepaid"
 
     elif result.status == ProviderProvisioningStatus.SUCCEEDED:
-        # Do not activate an account from an unverified synchronous
-        # response. Reconciliation is required before activation.
-        provisioning_request.status = SalaryProvisioningStatus.PENDING
-        provisioning_request.failure_code = None
-        provisioning_request.failure_message = None
-        provisioning_request.requires_reconciliation = True
+        if provider_name == "hepaid":
+            try:
+                encrypted_number = encrypt_salary_account_number(result.account_number)
+            except SalaryAccountEncryptionError:
+                # The provider may already have created the account. Preserve
+                # the unresolved outcome and never issue another create call.
+                provisioning_request.status = SalaryProvisioningStatus.PENDING
+                provisioning_request.requires_reconciliation = True
+                provisioning_request.failure_code = None
+                provisioning_request.failure_message = None
+            else:
+                db.add(SalaryAccount(
+                    user_id=user.id,
+                    provider_name="hepaid",
+                    provider_account_reference=result.provider_account_reference,
+                    bank_name=result.bank_name,
+                    account_name=result.account_name,
+                    account_number_encrypted=encrypted_number,
+                    account_number_last4=result.account_number[-4:],
+                    currency_code=result.currency_code,
+                    status=SalaryAccountStatus.ACTIVE,
+                    provisioned_at=utc_now(),
+                ))
+                provisioning_request.status = SalaryProvisioningStatus.SUCCEEDED
+                provisioning_request.failure_code = None
+                provisioning_request.failure_message = None
+                provisioning_request.requires_reconciliation = False
+                provisioning_request.completed_at = utc_now()
+        else:
+            # Other providers must not activate an account from an
+            # unverified synchronous response.
+            provisioning_request.status = SalaryProvisioningStatus.PENDING
+            provisioning_request.failure_code = None
+            provisioning_request.failure_message = None
+            provisioning_request.requires_reconciliation = True
 
     try:
         db.commit()

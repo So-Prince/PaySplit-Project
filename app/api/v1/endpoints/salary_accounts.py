@@ -33,6 +33,7 @@ from app.schemas.salary_account import (
     SalarySettingsResponse,
     SalarySettingsUpdateRequest,
     PaystackDvaValidationRequest,
+    HePaidVirtualAccountIdentityRequest,
 )
 from app.services.salary_accounts import (
     get_current_salary_account,
@@ -283,7 +284,7 @@ def update_salary_account_settings(
     status_code=status.HTTP_202_ACCEPTED,
 )
 def create_provisioning_request(
-    provisioning_details: PaystackDvaValidationRequest | None = None,
+    provisioning_details: PaystackDvaValidationRequest | HePaidVirtualAccountIdentityRequest | None = None,
     idempotency_key: str = Header(
         alias="Idempotency-Key",
         min_length=16,
@@ -324,6 +325,16 @@ def create_provisioning_request(
             provisioning_details.consent_to_identity_validation
             if provisioning_details is not None
             else False
+        ),
+        identity_type=(
+            provisioning_details.identity_type
+            if isinstance(provisioning_details, HePaidVirtualAccountIdentityRequest)
+            else None
+        ),
+        identity_number=(
+            provisioning_details.identity_number
+            if isinstance(provisioning_details, HePaidVirtualAccountIdentityRequest)
+            else None
         ),
     )
 
