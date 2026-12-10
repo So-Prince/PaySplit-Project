@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.models.payout import OutboxEvent, OutboxEventStatus
-from app.models.payment_event import IncomingPaymentEvent, PaymentEventStatus
+from app.models.payment_event import PaymentEventStatus
 from app.models.salary_account import SalaryAccount, SalaryAccountStatus
 from app.providers.salary_accounts.factory import get_salary_account_provider
 from app.services.payout_outbox import (
@@ -138,7 +138,11 @@ def process_charge_outbox_item(
         raw_body=safe_normalized_body,
     )
 
-    if not account_matches:
+    if record.processing_status not in {
+        PaymentEventStatus.POSTED,
+        PaymentEventStatus.DUPLICATE,
+        PaymentEventStatus.IGNORED,
+    } and not account_matches:
         record.processing_status = PaymentEventStatus.NEEDS_REVIEW
         record.processing_error = (
             "Verified Paystack credit did not match an active local DVA account."
