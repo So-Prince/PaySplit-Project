@@ -205,19 +205,28 @@ It marks a provisioning request as requiring reconciliation before the
 provider assignment POST. If the outcome is ambiguous or the process is
 interrupted, the worker will not blindly repeat the assignment request.
 
-The worker can submit the DVA assignment request, but it does not activate an
-account. The authenticated `dedicatedaccount.assign.success/failed` lifecycle
-and encrypted account-number persistence are still outstanding.
+The authenticated assignment webhook is implemented at
+`POST /api/v1/webhooks/paystack/salary-account-assignment`. It handles
+`dedicatedaccount.assign.success/failed`, validates the signed event and
+assignment fields, encrypts the 10-digit account number with
+`SALARY_ACCOUNT_ENCRYPTION_KEY` (Fernet), stores only the encrypted value and
+last four digits, and activates the local salary account only after a valid
+success event. Failed assignments mark the provisioning request failed.
+Duplicate deliveries are idempotent.
 
-This is intake and assignment initiation only: the identification event remains
-in the `received` state until the worker processes it. No worker
-currently processes identification success/failure, submits the follow-up
-`POST /dedicated_account`, or activates an account. The
-`dedicatedaccount.assign.success/failed` lifecycle, encrypted account-number
-persistence, incoming `charge.success` verification/normalization, salary
-classification, and settlement/funding reconciliation also remain
-outstanding. Do not set `SALARY_ACCOUNT_PROVIDER=paystack` in a shared or
-production environment yet.
+Generate a Fernet key for the environment with:
+
+```bash
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Set the resulting value as `SALARY_ACCOUNT_ENCRYPTION_KEY`. Keep it in the
+deployment secret manager; do not commit it or share it in chat. Losing this
+key makes previously encrypted account numbers unrecoverable.
+
+Incoming `charge.success` verification/normalization, salary classification,
+and settlement/funding reconciliation remain outstanding. Do not set
+`SALARY_ACCOUNT_PROVIDER=paystack` in a shared or production environment yet.
 
 ## Paystack payout outbox worker
 
