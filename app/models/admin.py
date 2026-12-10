@@ -65,3 +65,16 @@ def _prevent_admin_audit_update(mapper, connection, target):
 @event.listens_for(AdminAuditLog, "before_delete")
 def _prevent_admin_audit_delete(mapper, connection, target):
     raise ValueError("Administrator audit records are append-only.")
+
+
+class AdminRefreshToken(Base):
+    __tablename__ = "admin_refresh_tokens"
+    __table_args__ = (Index("ix_admin_refresh_tokens_session_active", "admin_session_id", "revoked_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    admin_session_id: Mapped[int] = mapped_column(ForeignKey("admin_sessions.id", ondelete="CASCADE"), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    replaced_by_token_id: Mapped[int | None] = mapped_column(ForeignKey("admin_refresh_tokens.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
