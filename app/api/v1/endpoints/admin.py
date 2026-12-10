@@ -28,16 +28,6 @@ from app.services.admin_audit import record_admin_audit
 from app.services.admin_security import create_admin_access_token, decrypt_totp_secret, verify_totp
 from app.services.rate_limiting import consume_rate_limit, get_trusted_client_host, rate_limit
 
-router = APIRouter(
-    prefix="/admin",
-    tags=["Administrator Operations"],
-    # Apply a shared IP quota to every administrator route, including reads.
-    # Authentication routes retain their stricter route/account-specific limits.
-    dependencies=[
-        Depends(enforce_admin_network),
-        Depends(rate_limit("admin_api", limit=120, window_seconds=60)),
-    ],
-)
 admin_bearer = HTTPBearer(auto_error=False)
 ADMIN_ROLES = {"support_read_only", "operations", "compliance", "finance", "super_admin"}
 
@@ -71,6 +61,16 @@ def enforce_admin_network(request: Request) -> None:
         )
 
 
+router = APIRouter(
+    prefix="/admin",
+    tags=["Administrator Operations"],
+    # Apply a shared IP quota to every administrator route, including reads.
+    # Authentication routes retain their stricter route/account-specific limits.
+    dependencies=[
+        Depends(enforce_admin_network),
+        Depends(rate_limit("admin_api", limit=120, window_seconds=60)),
+    ],
+)
 def _aware(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
