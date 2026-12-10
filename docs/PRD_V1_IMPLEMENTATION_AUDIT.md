@@ -11,7 +11,7 @@
 | Phase | Focus | Evidence-based status | Priority |
 |---|---|---|---|
 | 1 | Functional requirements audit: FR-01 to FR-33 | Audit baseline documented; individual acceptance tests still need completion | Critical |
-| 2 | Onboarding, KYC and eligibility | Partial; Ninja verify adapter exists, liveness and complete regional flows absent | Critical |
+| 2 | Onboarding, KYC and eligibility | Backend hosted Ninja BVN/NIN + selfie/liveness workflow implemented; provider-backed sandbox acceptance and compliance sign-off outstanding | Critical |
 | 3 | Salary collection and payment identification | Provider integration implemented in code; real HePaid sandbox and salary classification/settlement validation blocked | Critical |
 | 4 | Split engine edge-case and financial correctness | Substantial implementation and tests exist; full PRD scenario matrix and PostgreSQL concurrency proof remain | Critical |
 | 5 | Ledger and end-to-end reconciliation | Double-entry ledger and provider-funding reconciliation foundation exist; end-to-end provider reconciliation incomplete | Critical |
@@ -37,8 +37,8 @@
 | FR-01 | Registration and email verification | Partial | Auth endpoints and tests exist. Verify delivery, expiry, resend throttling, password/confirm-password UI and full email-provider operation. |
 | FR-02 | Dashboard access and onboarding continuation | Partial | Backend onboarding and eligibility exist. Customer frontend/dashboard is not in this backend repository; verify resumable journey and incomplete-state messaging in the client. |
 | FR-03 | Country and phone profile setup | Partial | Profile and phone-related services/tests exist. Verify required country persistence and country-specific phone validation end to end. |
-| FR-04 | Regional identity verification and liveness | Partial / Blocked | Ninja BVN/NIN verify-mode adapter exists. Liveness provider/workflow is explicitly not integrated; international jurisdiction flows are not evidenced. |
-| FR-05 | Verification status lifecycle | Partial | Verification model, provider mapping and endpoints exist. Verify every PRD status, authoritative transitions, next-step messaging and re-verification. |
+| FR-04 | Regional identity verification and liveness | Implemented foundation / external acceptance pending | Ninja hosted BVN/NIN flows, selfie/liveness configuration contract, signed webhook and sandbox/live environment checks are implemented. Actual Ninja flow configuration, credentials, provider-backed acceptance, compliance sign-off and international jurisdiction flows remain outstanding. |
+| FR-05 | Verification status lifecycle | Partial | User-scoped status and onboarding APIs, hosted-link creation, signed outcome mapping, duplicate-event handling and re-verification initiation are implemented. Manual review resolution, provider-backed transition tests and complete lifecycle acceptance remain outstanding. |
 | FR-06 | Financial eligibility restrictions | Implemented foundation | Central eligibility service and tests exist. Complete endpoint-by-endpoint bypass review, provider-policy mapping and adversarial authorization tests. |
 | FR-07 | Dedicated salary collection account | Partial / Blocked | HePaid provisioning, pending-account reconciliation, webhook and collection worker exist. No real sandbox provisioning/credit test; settlement model and production provider readiness unconfirmed. |
 | FR-08 | Expected salary date | Not evidenced | No expected-salary-date model/route was found in the inspected route/model tree. Implement day 1–31, month-end clamping, edit/display, and ensure it never triggers a split. |
@@ -445,3 +445,18 @@ GitHub Actions run `48588755033` on commit `a769ec44` completed successfully:
 - Full unit/integration suite: **420 passed, 9 skipped, 6 warnings**.
 
 The subsequent change that maps a missing production MFA encryption key to a safe HTTP 503 response is a small fail-closed error-handling adjustment and has its own workflow run pending. The result above verifies the preceding administrator implementation, including login/MFA, refresh rotation/replay revocation, role restrictions, audit immutability, payout queue and reconciliation exception APIs.
+
+
+### Phase 2 — Ninja hosted KYC implementation follow-up (2026-12-10)
+
+- Added a dedicated Ninja hosted KYC adapter using the documented `POST /api/flows/{flow_id}/links` contract and documented `id` / `url` response fields.
+- Added separate configured NIN/BVN flow IDs and signing secrets, HTTPS allowlisting for Ninja's documented sandbox/live API origins, and secret-key/environment pairing validation.
+- Added authenticated `POST /api/v1/verification/hosted-link` for Nigerian NIN/BVN onboarding. The API requires an active, email-verified user with a completed profile and applies per-IP and per-account rate limits.
+- Added `POST /api/v1/webhooks/ninja` with raw-body HMAC-SHA256 signature verification, user/session correlation, identity/flow/environment checks, unique provider-event deduplication and conservative status mapping.
+- The webhook now uses the application database dependency, so test and request-scoped database sessions are handled consistently.
+- Added Alembic fields for provider customer correlation and unique webhook event IDs, plus a migration merge to preserve a single migration head.
+- Added `docs/PHASE_2_NINJA_KYC_SETUP.md` with sandbox setup and acceptance instructions.
+- The hosted flow is intended to require both selfie and liveness in Ninja's dashboard. A provider `verified` result is treated as completion of the configured flow; therefore the configured flow itself must be reviewed before any provider acceptance test.
+- Raw BVN/NIN, registry payloads, selfie/video and one-time link URLs are not persisted by PaySplit.
+
+**Evidence boundary:** the code and migration are in the feature branch. CI must pass on the final branch head. Ninja sandbox credentials, actual flow IDs/secrets, webhook delivery and provider acceptance are not available to the repository automation, so they remain to be tested with the user's Ninja sandbox account. Live Ninja use requires approved Ninja KYB and PaySplit legal/compliance sign-off.
