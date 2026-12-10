@@ -182,3 +182,43 @@ def test_hepaid_processing_transfer_remains_pending_without_settlement(client):
         assert result.journal_transaction_id is None
     finally:
         db.close()
+
+
+def test_hepaid_reversal_resolves_unknown_attempt_and_retains_fee(client):
+    db = TestingSessionLocal()
+    try:
+        payout_id, _, _ = _reserve(db)
+        payout = db.get(PayoutTransfer, payout_id)
+        payout.provider = "hepaid"
+        attempt = start_payout_attempt(db, payout_transfer_id=payout_id)
+        db.commit()
+        record_payout_attempt_unknown(
+            db,
+            attempt_id=attempt.id,
+            error_code="provider_outcome_unknown",
+            error_message="Transfer request timed out.",
+        )
+        db.commit()
+
+        payout = db.get(PayoutTransfer, payout_id)
+        result = apply_verified_transfer(
+            db,
+            payout_transfer_id=payout_id,
+            provider_transfer=ProviderTransfer(
+                reference=payout.transfer_reference,
+                provider_code="hepaid-transfer-001",
+                status="Reversed",
+                amount_minor=payout.amount_minor,
+                currency_code="NGN",
+                fee_minor=250,
+            ),
+        )
+        db.commit()
+
+        attempt = db.get(PayoutAttempt, attempt.id)
+        assert result.status == PayoutTransferStatus.REVERSED
+        assert attempt.status == PayoutAttemptStatus.ACCEPTED
+        assert result.provider_fee_minor == 250
+        assert result.provider_fee_journal_transaction_id is not None
+    finally:
+        db.close()
