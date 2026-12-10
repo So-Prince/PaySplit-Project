@@ -3,6 +3,7 @@ from app.providers.salary_accounts.base import SalaryAccountProvider
 from app.providers.salary_accounts.simulation import (
     SimulationSalaryAccountProvider,
 )
+from app.providers.salary_accounts.paystack import PaystackSalaryAccountProvider
 
 
 class ProviderNotConfiguredError(Exception):
@@ -13,7 +14,8 @@ def get_salary_account_provider() -> SalaryAccountProvider:
     """
     Return the configured salary-account provider.
 
-    Only the simulation provider is currently implemented.
+    Paystack DVA assignment is asynchronous. The account remains pending
+    until an authenticated assignment webhook is reconciled.
     """
 
     provider_name = settings.salary_account_provider.strip().lower()
@@ -21,6 +23,17 @@ def get_salary_account_provider() -> SalaryAccountProvider:
     if provider_name == "simulation":
         return SimulationSalaryAccountProvider(
             outcome=settings.salary_account_simulation_outcome
+        )
+
+    if provider_name == "paystack":
+        if settings.paystack_secret_key is None:
+            raise ProviderNotConfiguredError(
+                "Paystack salary-account credentials are not configured."
+            )
+        return PaystackSalaryAccountProvider(
+            secret_key=settings.paystack_secret_key.get_secret_value(),
+            base_url=settings.paystack_base_url,
+            preferred_bank=settings.paystack_dva_preferred_bank,
         )
 
     if provider_name == "disabled":
