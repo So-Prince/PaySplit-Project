@@ -6,6 +6,8 @@ from app.api.v1.endpoints import (
     beneficiaries,
     health,
     hepaid_webhooks,
+    ninja_kyc,
+    ninja_webhooks,
     notifications,
     onboarding,
     payment_webhooks,
@@ -24,23 +26,16 @@ api_router.include_router(auth.router)
 api_router.include_router(admin.router)
 api_router.include_router(users.router)
 api_router.include_router(verification.router)
+api_router.include_router(ninja_kyc.router)
+api_router.include_router(ninja_webhooks.router)
 api_router.include_router(onboarding.router)
 
-# Destination management
 api_router.include_router(wallets.router)
 api_router.include_router(beneficiaries.router)
-
-# Split-rule configuration, execution and financial history
 api_router.include_router(split_rules.router)
 api_router.include_router(split_executions.router)
 api_router.include_router(transactions.router)
-
-# Salary account and incoming salary payments
 api_router.include_router(salary_accounts.router)
 api_router.include_router(payment_webhooks.router)
 api_router.include_router(hepaid_webhooks.router)
-
-# In-app financial activity notifications
 api_router.include_router(notifications.router)
-
-# HePaid webhook intake is registered with the salary/payment routes above.
