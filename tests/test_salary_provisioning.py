@@ -689,12 +689,6 @@ def test_hepaid_virtual_account_reconciliation_maps_provider_status(
     user_id, _ = _create_user(
         email=f"hepaid-reconcile-{provider_status.lower()}@example.com",
     )
-    monkeypatch.setattr(
-        salary_provisioning.settings,
-        "hepaid_balance_held_settlement_confirmed",
-        True,
-    )
-
     class FakeProvider:
         provider_name = "hepaid"
 
