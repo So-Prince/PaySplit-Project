@@ -35,6 +35,11 @@ class Settings(BaseSettings):
     paystack_secret_key: SecretStr | None = None
     paystack_webhook_secret: SecretStr | None = None
     paystack_base_url: str = "https://api.paystack.co"
+    paystack_dva_preferred_bank: str = "test-bank"
+
+    # Ninja identity verification. Sandbox is the safe default.
+    ninja_api_key: SecretStr | None = None
+    ninja_base_url: str = "https://api.sandbox.ninja.boucloud.io"
 
     log_level: str = "INFO"
 
@@ -121,6 +126,9 @@ class Settings(BaseSettings):
             raise ValueError("PAYOUT_PROVIDER must be 'disabled' or 'paystack'.")
         self.payout_provider = payout_provider
         self.paystack_base_url = self.paystack_base_url.rstrip("/")
+        self.ninja_base_url = self.ninja_base_url.rstrip("/")
+        if not self.ninja_base_url.startswith("https://"):
+            raise ValueError("NINJA_BASE_URL must use HTTPS.")
 
         if self.payout_live_enabled:
             if payout_provider != "paystack":
