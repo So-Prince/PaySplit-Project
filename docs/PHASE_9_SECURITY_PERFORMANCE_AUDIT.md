@@ -1,0 +1,53 @@
+# Phase 9 — Security, Privacy and Performance Audit
+
+**Status:** In progress — source review and baseline controls only  
+**Review date:** 2026-12-10  
+**Scope:** PaySplit backend on `feature/hepaid-provider-integration`  
+**Not performed:** penetration testing, external vulnerability scanning, production configuration review, load testing, or provider production validation.
+
+## Controls reviewed
+
+| Area | Evidence in repository | Assessment |
+|---|---|---|
+| Authentication tokens | Signed access JWTs with required claims and explicit access-token type | Implemented foundation; production key lifecycle and revocation strategy still require operational review. |
+| Password storage | Recommended pwdlib password hasher | Implementation present; no independent password-policy or credential-stuffing assessment completed. |
+| Admin authentication | Separate admin identity/session/RBAC, TOTP, refresh rotation/reuse detection, lockout, audit logging | Implemented foundation; production operational controls remain incomplete. |
+| Financial data ownership | User-scoped transaction, receipt, wallet, statement and notification queries | Automated ownership regression tests exist; requires broader authorization review. |
+| Statements | Posted-ledger-only calculation, bounded 366-day period and 10,000-row cap, private/no-store PDF responses | Automated correctness and ownership tests exist. |
+| CSV exports | Formula-prefix sanitization and user-scoped transaction selection | Regression coverage exists for formula injection and ownership. |
+| Notifications | Per-user records, deduplication key and bounded inbox pagination | Idempotency and cross-user access tests exist. |
+| Email outbox | Encrypted one-time tokens, retry handling, token removal after successful delivery, redacted/bounded SMTP diagnostics | Code and unit tests exist; no real SMTP delivery evidence supplied. |
+| Reconciliation | Statement matching and discrepancy detection; tests prove identical replay is safe and no journal/ledger mutation occurs | Controlled test fixtures only; no genuine HePaid settlement statement reconciled. |
+| Provider safety | Live API, balance-held settlement and payout gates default false and validate required conditions | Must remain disabled until independently evidenced and approved. |
+
+## Baseline response security headers added
+
+The API now applies these headers to successful and error responses:
+
+- `X-Content-Type-Options: nosniff`
+- `X-Frame-Options: DENY`
+- `Referrer-Policy: no-referrer`
+- `Permissions-Policy: camera=(), microphone=(), geolocation=()`
+- `Cross-Origin-Resource-Policy: same-origin`
+
+HSTS is added only when `APP_ENV` is `production` or `prod`. The API currently serves JSON/PDF/CSV rather than an HTML application; a Content Security Policy should be designed with the eventual frontend's actual origin and asset requirements rather than guessed here.
+
+## Outstanding security and privacy work
+
+1. **Rate limiting and abuse controls:** no verified distributed rate-limiting control was established in this review. Login, password reset, email verification, admin login and sensitive read endpoints need shared-store rate limits, abuse telemetry and tested lockout behavior. Process-local counters are not sufficient for multi-worker production.
+2. **Production secrets:** use a managed secret store, rotation procedures and least-privilege access for JWT, database, HePaid, SMTP, encryption and admin MFA keys. Do not commit secrets or place production values in example files.
+3. **Database access:** separate runtime, migration and audit-retention/export database roles. ORM protections and triggers do not prevent a database owner/superuser from modifying audit records.
+4. **Admin controls:** complete MFA recovery, security alerts, maker/checker controls, IP/network controls where appropriate, and operational audit retention/export before production use.
+5. **Authorization review:** expand cross-user tests to every resource family and inspect object-level authorization on all mutation and export endpoints.
+6. **Privacy review:** define retention/deletion schedules, data-subject request handling, log redaction standards, and vendor data-processing controls.
+7. **Dependency and supply-chain review:** generate and review a pinned dependency lock/SBOM, run vulnerability scanning, and establish a patch cadence. The current requirements file uses bounded version ranges rather than a fully reproducible lock.
+8. **Operational security:** add centralized security monitoring, alerting, backup/restore drills, incident response procedures and production configuration verification.
+9. **Performance:** run representative PostgreSQL load tests, query-plan/index review and latency/error-rate baselines. Unit tests and a single concurrency regression do not establish production capacity.
+
+## Performance and concurrency evidence
+
+The PostgreSQL concurrency regression synchronizes two independent sessions after both initial split-execution lookups find no existing row, then exercises the salary-account row lock. It validates the tested same-receipt/same-idempotency-key case. It is not a stress test and does not cover every race combination or establish throughput/latency capacity.
+
+## Exit criteria
+
+Phase 9 must remain **in progress** until the outstanding controls above are implemented or explicitly risk-accepted, security tests pass, production configuration is reviewed, and performance/load evidence is recorded. No penetration-test or production-security certification claim is made by this document.
