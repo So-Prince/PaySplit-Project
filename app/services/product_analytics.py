@@ -5,6 +5,7 @@ account numbers, email addresses, authentication tokens and provider payloads
 must never be added to product-event properties.
 """
 from datetime import datetime, timezone
+from math import isfinite
 from uuid import uuid4
 
 from sqlalchemy import event, inspect
@@ -41,10 +42,16 @@ def _safe_properties(values: dict | None) -> dict | None:
     for key, value in values.items():
         if key not in SAFE_PROPERTY_KEYS or value is None:
             continue
-        if isinstance(value, (str, int, float, bool)):
+        if isinstance(value, str):
+            result[key] = value[:120]
+        elif isinstance(value, bool):
             result[key] = value
-        else:
-            result[key] = str(_value(value))
+        elif isinstance(value, int):
+            result[key] = value
+        elif isinstance(value, float) and isfinite(value):
+            result[key] = value
+        # Do not stringify arbitrary objects or provider payloads. Their
+        # repr/str implementations may contain identifiers or secrets.
     return result or None
 
 
