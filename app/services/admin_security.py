@@ -11,6 +11,10 @@ from app.core.config import settings
 
 
 def _totp_cipher() -> Fernet:
+    if settings.admin_mfa_encryption_key is not None:
+        return Fernet(settings.admin_mfa_encryption_key.get_secret_value().encode("ascii"))
+    if settings.app_env.lower() in {"production", "prod"}:
+        raise RuntimeError("ADMIN_MFA_ENCRYPTION_KEY is required in production.")
     secret = settings.secret_key.get_secret_value().encode("utf-8")
     key = hmac.new(secret, b"paysplit:admin-totp:v1", hashlib.sha256).digest()
     return Fernet(base64.urlsafe_b64encode(key))
