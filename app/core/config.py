@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     hepaid_webhook_secret: SecretStr | None = None
     hepaid_base_url: str = "https://hepaid-be-dev-14573850302.europe-west1.run.app/v1"
     hepaid_live_api_available: bool = False
+    hepaid_balance_held_settlement_confirmed: bool = False
 
     # Ninja identity verification. Sandbox is the safe default.
     ninja_api_key: SecretStr | None = None
@@ -109,6 +110,8 @@ class Settings(BaseSettings):
         self.salary_account_currency_code = currency
 
         if environment in {"production", "prod"} and provider == "hepaid":
+            if not self.hepaid_balance_held_settlement_confirmed:
+                raise ValueError("HePaid virtual accounts require confirmed balance-held settlement; direct-split settlement is unsupported.")
             if self.hepaid_secret_key is None or not self.hepaid_secret_key.get_secret_value().strip():
                 raise ValueError("HEPAID_SECRET_KEY is required for production salary-account provisioning.")
             if self.hepaid_webhook_secret is None or not self.hepaid_webhook_secret.get_secret_value().strip():
@@ -163,6 +166,8 @@ class Settings(BaseSettings):
             if payout_provider != "hepaid":
                 raise ValueError("Live payouts require PAYOUT_PROVIDER=hepaid.")
             if payout_provider == "hepaid":
+                if not self.hepaid_balance_held_settlement_confirmed:
+                    raise ValueError("HePaid payouts require confirmed balance-held settlement; direct-split settlement is unsupported.")
                 if self.hepaid_secret_key is None or self.hepaid_webhook_secret is None:
                     raise ValueError("HEPAID_SECRET_KEY and HEPAID_WEBHOOK_SECRET are required for live payouts.")
                 if not self.hepaid_live_api_available:

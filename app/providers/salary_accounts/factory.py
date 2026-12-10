@@ -26,6 +26,10 @@ def get_salary_account_provider() -> SalaryAccountProvider:
         )
 
     if provider_name == "hepaid":
+        if not settings.hepaid_balance_held_settlement_confirmed:
+            raise ProviderNotConfiguredError(
+                "HePaid salary accounts require confirmation that the organization uses balance-held settlement."
+            )
         if settings.hepaid_secret_key is None:
             raise ProviderNotConfiguredError(
                 "HePaid salary-account credentials are not configured."

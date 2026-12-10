@@ -28,6 +28,10 @@ def payout_dispatch_enabled(config=settings) -> bool:
         provider_ready
         and config.payout_live_enabled
         and config.payout_funding_confirmed
+        and (
+            config.payout_provider != "hepaid"
+            or config.hepaid_balance_held_settlement_confirmed
+        )
     )
 
 

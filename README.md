@@ -170,6 +170,7 @@ HEPAID_SECRET_KEY=hp_test_sk_your_test_secret
 HEPAID_WEBHOOK_SECRET=whsec_your_test_webhook_secret
 HEPAID_BASE_URL=https://hepaid-be-dev-14573850302.europe-west1.run.app/v1
 HEPAID_LIVE_API_AVAILABLE=false
+HEPAID_BALANCE_HELD_SETTLEMENT_CONFIRMED=false
 ```
 
 Salary-account provisioning is available at
@@ -222,6 +223,8 @@ have been independently confirmed.
 ### HePaid operational constraints
 
 - HePaid's production API is not deployed according to the supplied docs.
+- The balance-held settlement model must be explicitly confirmed by HePaid
+  before salary-account provisioning or payout dispatch is enabled.
 - Virtual accounts and transfers are unavailable to direct-split organizations.
   PaySplit must use a balance-held settlement organization.
 - The supplied API documentation does not expose an organization balance

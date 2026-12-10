@@ -73,7 +73,7 @@ def apply_verified_transfer(
     if provider_status == "reversed":
         if payout.provider != "hepaid":
             raise PayoutReconciliationError(
-                "Reversal evidence for this legacy provider requires the operator reconciliation workflow."
+                "reversal evidence for this legacy provider requires the operator reconciliation workflow."
             )
         if not provider_transfer.provider_code:
             raise PayoutReconciliationError(

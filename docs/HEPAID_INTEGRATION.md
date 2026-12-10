@@ -55,9 +55,10 @@ Branch: `feature/hepaid-provider-integration`
 ```env
 SALARY_ACCOUNT_PROVIDER=hepaid
 PAYOUT_PROVIDER=hepaid
+HEPAID_BALANCE_HELD_SETTLEMENT_CONFIRMED=false
+HEPAID_LIVE_API_AVAILABLE=false
 PAYOUT_LIVE_ENABLED=false
 PAYOUT_FUNDING_CONFIRMED=false
-HEPAID_LIVE_API_AVAILABLE=false
 ```
 
 Keep secret keys and webhook signing secrets in the deployment secret store,
