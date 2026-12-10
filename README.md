@@ -232,6 +232,9 @@ have been independently confirmed.
   PaySplit ledger alone.
 - Use HePaid statements or authenticated operational evidence to reconcile
   the Model A pooled-funding movement.
+- Existing Paystack salary accounts are not automatically deactivated.
+  Retire them with the provider before provisioning HePaid accounts; re-verify
+  existing beneficiaries through HePaid before initiating their payouts.
 - Keep `HEPAID_LIVE_API_AVAILABLE=false`, `PAYOUT_LIVE_ENABLED=false` and
   `PAYOUT_FUNDING_CONFIRMED=false` until all production prerequisites pass.
 

@@ -42,9 +42,15 @@ Branch: `feature/hepaid-provider-integration`
   Do not infer available funds or mark funding confirmed without this evidence.
 - HePaid's organization must be confirmed as balance-held settlement.
   Direct-split organizations cannot use virtual accounts or transfers.
-- The old Paystack-specific routes, adapters, workers, configuration fields,
-  documentation and tests have not yet been fully removed. Historical
-  Paystack ledger and provider-event records must remain auditable.
+- Paystack is disabled in provider configuration and its webhook routes are no
+  longer registered. Some legacy Paystack adapter/source modules and
+  provider-specific tests remain in the repository and should be removed in a
+  separate cleanup after the HePaid cutover is validated. Historical Paystack
+  ledger and provider-event records must remain auditable.
+- Existing active Paystack salary accounts are not automatically deactivated
+  or overwritten. They must be formally retired with the provider before a
+  user can provision a new HePaid salary account. Existing beneficiaries must
+  be re-verified through HePaid before they can be used for HePaid payouts.
 - The test suite has not yet been observed passing on this branch, and no
   HePaid sandbox API transaction or bank transfer has been executed.
 - Production API availability, credentials, webhook registration, operational
