@@ -107,6 +107,7 @@ def apply_verified_transfer(
                     payout_transfer_id=payout.id,
                     provider_transfer_code=provider_transfer.provider_code,
                     provider_fee_minor=provider_transfer.fee_minor,
+                    defer_execution_refresh=True,
                 )
             return reverse_successful_payout(
                 db,
