@@ -192,22 +192,32 @@ class Settings(BaseSettings):
                 self.payout_funding_confirmed,
             )):
                 raise ValueError("Live financial safety gates must remain false in the demo environment.")
-            if any((
+            configured_secrets = (
                 self.hepaid_secret_key,
                 self.hepaid_webhook_secret,
                 self.ninja_api_key,
-                self.ninja_nin_flow_id,
-                self.ninja_bvn_flow_id,
                 self.ninja_nin_webhook_secret,
                 self.ninja_bvn_webhook_secret,
                 self.paystack_secret_key,
                 self.paystack_webhook_secret,
                 self.payment_webhook_secret,
-                self.smtp_host,
-                self.smtp_username,
                 self.smtp_password,
-                self.smtp_from_email,
-            )):
+            )
+            has_provider_secret = any(
+                value is not None and bool(value.get_secret_value().strip())
+                for value in configured_secrets
+            )
+            has_external_flow_or_delivery_config = any(
+                bool(value and value.strip())
+                for value in (
+                    self.ninja_nin_flow_id,
+                    self.ninja_bvn_flow_id,
+                    self.smtp_host,
+                    self.smtp_username,
+                    self.smtp_from_email,
+                )
+            )
+            if has_provider_secret or has_external_flow_or_delivery_config:
                 raise ValueError("Provider credentials, identity-verification flows and SMTP credentials must not be configured in the demo environment.")
 
         return self
