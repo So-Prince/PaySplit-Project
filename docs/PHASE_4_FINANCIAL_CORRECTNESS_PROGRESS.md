@@ -46,3 +46,28 @@ Still outstanding:
 - Independent review of ledger postings and provider settlement evidence.
 
 No HePaid production or payout safety gate is changed by this work. No provider transaction, synthetic salary receipt, merge or deployment was performed.
+
+
+## PostgreSQL concurrency and reconciliation evidence update — 2026-12-10
+
+- GitHub Actions run 48594225484 completed successfully on commit
+  `12974502d91e31d07564ccb20f3a800a7e9d2f87`.
+- The PostgreSQL migration step and dedicated
+  `tests/test_postgres_split_concurrency.py` step passed. The full unit and
+  integration suite also completed successfully in the same run.
+- The concurrency test deliberately synchronized two independent PostgreSQL
+  sessions after both initial split-execution lookups found no existing row,
+  then exercised the salary-account row lock. It proves the tested
+  same-receipt/same-execution-idempotency-key case only; it is not a
+  comprehensive stress test of every race combination.
+- Provider funding reconciliation tests now additionally assert that
+  reconciliation does not create or mutate journal transactions or ledger
+  entries, and that replaying an identical statement does not duplicate
+  statement lines.
+- These are controlled test-provider fixtures. No authenticated HePaid
+  settlement statement, external bank/provider statement, or real settlement
+  evidence has been supplied or reconciled. External settlement acceptance
+  remains blocked pending genuine provider evidence and reconciliation
+  approval.
+- No live-payment gates were changed. No production payout, live pay-in,
+  deployment, merge, or PR action was performed.
