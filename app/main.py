@@ -39,6 +39,27 @@ def create_application() -> FastAPI:
         debug=settings.debug,
     )
 
+    @application.middleware("http")
+    async def add_security_headers(request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault(
+            "Permissions-Policy",
+            "camera=(), microphone=(), geolocation=()",
+        )
+        response.headers.setdefault(
+            "Cross-Origin-Resource-Policy",
+            "same-origin",
+        )
+        if settings.app_env.lower() in {"production", "prod"}:
+            response.headers.setdefault(
+                "Strict-Transport-Security",
+                "max-age=31536000; includeSubDomains",
+            )
+        return response
+
     application.include_router(
         api_router,
         prefix=settings.api_v1_prefix,
