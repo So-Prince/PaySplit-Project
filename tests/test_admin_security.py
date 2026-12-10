@@ -139,3 +139,37 @@ def test_totp_code_cannot_be_reused_for_second_admin_login():
         second = client.post("/api/v1/admin/auth/login", json=payload)
     assert first.status_code == 200
     assert second.status_code == 401
+
+
+def test_five_failed_admin_logins_trigger_temporary_lockout():
+    _create_admin()
+    from app.main import app
+    with TestClient(app) as client:
+        payload = {"email": "ops@example.test", "password": "incorrect-password", "totp_code": "000000"}
+        statuses = [
+            client.post("/api/v1/admin/auth/login", json=payload).status_code
+            for _ in range(5)
+        ]
+        locked = client.post("/api/v1/admin/auth/login", json=payload)
+    assert statuses == [401, 401, 401, 401, 401]
+    assert locked.status_code == 429
+
+
+def test_admin_audit_records_reject_orm_updates():
+    from app.models.admin import AdminAuditLog
+    db = TestingSessionLocal()
+    try:
+        record = AdminAuditLog(
+            action="test.action",
+            purpose_code="test",
+            outcome="success",
+        )
+        db.add(record)
+        db.commit()
+        record.outcome = "tampered"
+        import pytest
+        with pytest.raises(ValueError, match="append-only"):
+            db.commit()
+        db.rollback()
+    finally:
+        db.close()
