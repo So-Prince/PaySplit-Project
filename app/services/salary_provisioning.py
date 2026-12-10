@@ -131,6 +131,10 @@ def create_salary_provisioning_request(
     db: Session,
     user: User,
     idempotency_key: str,
+    bvn: str | None = None,
+    bank_account_number: str | None = None,
+    bank_code: str | None = None,
+    consent_to_dva_identity_validation: bool = False,
 ) -> SalaryProvisioningRequest:
     """
     Create an idempotent salary-account provisioning request.
@@ -196,6 +200,27 @@ def create_salary_provisioning_request(
 
     provider_name = provider_name.strip()
 
+    # PaySplit is confirmed to operate under Paystack's Financial Services
+    # category. Paystack requires BVN + a bank account linked to that BVN
+    # before DVA assignment. These values are request-scoped only.
+    if provider_name == "paystack":
+        if consent_to_dva_identity_validation is not True:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Explicit consent is required for Paystack identity validation.",
+            )
+        if not all(
+            isinstance(value, str) and value.strip()
+            for value in (bvn, bank_account_number, bank_code)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=(
+                    "Paystack Financial Services onboarding requires a BVN, "
+                    "a bank account number linked to that BVN, and its bank code."
+                ),
+            )
+
     existing_account = db.scalar(
         select(SalaryAccount).where(
             SalaryAccount.user_id == user.id,
@@ -256,6 +281,10 @@ def create_salary_provisioning_request(
         first_name=user.first_name,
         last_name=user.last_name,
         phone_number=user.phone_number,
+        bvn=bvn,
+        bank_account_number=bank_account_number,
+        bank_code=bank_code,
+        consent_to_dva_identity_validation=consent_to_dva_identity_validation,
     )
 
     result = None
