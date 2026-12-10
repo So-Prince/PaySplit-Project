@@ -13,7 +13,11 @@ from app.providers.salary_accounts.base import (
 
 
 class PaystackProviderError(RuntimeError):
-    """A safe, non-sensitive Paystack integration error."""
+    """A safe Paystack error with an optional opaque customer reference."""
+
+    def __init__(self, message: str, *, provider_request_reference: str | None = None):
+        super().__init__(message)
+        self.provider_request_reference = provider_request_reference
 
 
 class PaystackSalaryAccountProvider:
@@ -125,18 +129,24 @@ class PaystackSalaryAccountProvider:
                 "Explicit consent and BVN-linked bank details are required."
             )
 
-        self._post(
-            f"/customer/{customer_code}/identification",
-            {
-                "country": "NG",
-                "type": "bank_account",
-                "account_number": request.bank_account_number,
-                "bvn": request.bvn,
-                "bank_code": request.bank_code,
-                "first_name": request.first_name,
-                "last_name": request.last_name,
-            },
-        )
+        try:
+            self._post(
+                f"/customer/{customer_code}/identification",
+                {
+                    "country": "NG",
+                    "type": "bank_account",
+                    "account_number": request.bank_account_number,
+                    "bvn": request.bvn,
+                    "bank_code": request.bank_code,
+                    "first_name": request.first_name,
+                    "last_name": request.last_name,
+                },
+            )
+        except PaystackProviderError as exc:
+            raise PaystackProviderError(
+                str(exc),
+                provider_request_reference=customer_code,
+            ) from exc
 
         return SalaryAccountProviderResult(
             provider_name=self.provider_name,
