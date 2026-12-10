@@ -216,7 +216,7 @@ def create_salary_provisioning_request(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Explicit consent is required for HePaid BVN/NIN validation.",
             )
-        if identity_type not in {"Bvn", "Nin"} or not isinstance(identity_number, str) or len(identity_number) != 11 or not identity_number.isdigit():
+        if identity_type not in {"BVN", "NIN"} or not isinstance(identity_number, str) or len(identity_number) != 11 or not identity_number.isdigit():
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="HePaid virtual-account provisioning requires an 11-digit BVN or NIN.",

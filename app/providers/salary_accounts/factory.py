@@ -33,14 +33,8 @@ def get_salary_account_provider() -> SalaryAccountProvider:
         return HePaidSalaryAccountProvider()
 
     if provider_name == "paystack":
-        if settings.paystack_secret_key is None:
-            raise ProviderNotConfiguredError(
-                "Paystack salary-account credentials are not configured."
-            )
-        return PaystackSalaryAccountProvider(
-            secret_key=settings.paystack_secret_key.get_secret_value(),
-            base_url=settings.paystack_base_url,
-            preferred_bank=settings.paystack_dva_preferred_bank,
+        raise ProviderNotConfiguredError(
+            "Paystack is no longer a supported salary-account provider. Configure HePaid."
         )
 
     if provider_name == "disabled":

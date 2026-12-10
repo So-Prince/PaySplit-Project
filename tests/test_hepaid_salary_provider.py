@@ -15,7 +15,7 @@ def test_hepaid_salary_provider_creates_and_maps_active_virtual_account():
         payload = __import__("json").loads(request.content)
         assert payload["reference"].startswith("ps_salary_")
         assert payload["customer"]["email"] == "user@example.com"
-        assert payload["identity"] == {"number": "12345678901", "type": "Nin"}
+        assert payload["identity"] == {"number": "12345678901"}
         return httpx.Response(200, json={
             "success": True,
             "data": {
@@ -45,7 +45,7 @@ def test_hepaid_salary_provider_creates_and_maps_active_virtual_account():
             email="user@example.com",
             first_name="PaySplit",
             last_name="User",
-            identity_type="Nin",
+            identity_type="NIN",
             identity_number="12345678901",
         ))
     finally:

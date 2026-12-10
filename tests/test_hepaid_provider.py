@@ -60,7 +60,7 @@ def test_write_requires_idempotency_key_and_sends_it():
             client.create_virtual_account(
                 reference="pay_1", customer_email="person@example.com",
                 customer_name="Person", external_id="u-1", idempotency_key="",
-                identity={"number": "12345678901", "type": "Nin"},
+                identity={"number": "12345678901"},
             )
         # Valid key reaches the provider and is included in the request.
         result = client.create_virtual_account(

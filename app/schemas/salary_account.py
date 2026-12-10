@@ -88,5 +88,5 @@ class HePaidVirtualAccountIdentityRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     consent_to_identity_validation: Literal[True]
-    identity_type: Literal["Bvn", "Nin"]
+    identity_type: Literal["BVN", "NIN"]
     identity_number: str = Field(min_length=11, max_length=11, pattern=r"^\\d{11}$")

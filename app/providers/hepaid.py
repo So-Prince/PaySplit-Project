@@ -202,8 +202,10 @@ class HePaidClient:
             identity_kind = item.get("type")
             if not isinstance(number, str) or len(number) != 11 or not number.isdigit():
                 raise ValueError("HePaid identity number must contain exactly 11 digits.")
-            if identity_kind is not None and identity_kind not in {"Bvn", "Nin"}:
-                raise ValueError("HePaid identity type must be Bvn or Nin.")
+            if identity_kind is not None and (
+                not isinstance(identity_kind, str) or not identity_kind.strip()
+            ):
+                raise ValueError("HePaid identity type, when supplied, must be a non-empty string.")
 
         if identity is not None:
             if not isinstance(identity, dict):

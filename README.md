@@ -30,55 +30,36 @@ cd PaySplit-Project
 ```
 ## Phase 7 — Incoming salary payments
 
-Phase 7 adds a provider-neutral incoming-payment webhook boundary. It accepts
-only the configured provider name and verifies an HMAC-SHA256 signature over
-the exact raw request body using `PAYMENT_WEBHOOK_SECRET` and the
-`X-PaySplit-Signature: sha256=<hex>` header.
+PaySplit uses HePaid virtual accounts for salary collection. HePaid webhook
+notifications are verified using the exact raw request body and the
+`HePaid-Signature` timestamped HMAC-SHA256 header. The webhook endpoint
+persists a deduplicated event and outbox message; it does not post a ledger
+entry in the HTTP request.
 
-The normalized event contract contains:
-- `event_reference`: unique provider notification ID;
-- `payment_reference`: stable provider payment ID (used to prevent double posting);
-- `account_reference`: provider-issued PaySplit salary-account reference;
-- `amount_minor` and `currency_code`;
-- provider-confirmed settlement status and payment category.
+The collection worker calls HePaid's transaction verification endpoint with a
+fresh `Idempotency-Key` for each verification call. A salary receipt is
+eligible for posting only when the verified transaction matches the signed
+event's reference and amount, has the expected NGN currency, reports
+`Succeeded`, and has source `VirtualAccount`. PaySplit then uses the existing
+incoming-payment service and Model A ledger posting path.
 
-Only a settled event explicitly categorized by the configured provider as
-`salary`, matched to an active salary account, with matching currency and an
-eligible account owner, can post a salary receipt. The journal debits the
-provider-clearing platform account and credits the customer's salary ledger
-account. Amounts are integer minor units (for NGN, kobo). Expected salary day
-is not consulted and never triggers posting.
+Run one bounded collection-verification cycle:
 
-The API stores normalized metadata and a SHA-256 payload digest only. It does
-not store raw webhook bodies, signatures, payer bank details, or secrets.
-Duplicate event IDs and repeated payment references cannot create a second
-journal receipt. Unsettled, non-salary, mismatched, and ineligible events do
-not credit the customer's ledger; ambiguous cases are marked for review.
-
-### Local webhook configuration
-
-Set a long random secret in your local `.env` (never commit it):
-
-```env
-PAYMENT_WEBHOOK_PROVIDER=simulation
-PAYMENT_WEBHOOK_SECRET=your-long-random-secret
+```bash
+python -m app.workers.hepaid_events --once
 ```
 
-The endpoint is:
+The worker can also poll continuously:
 
-```text
-POST /api/v1/webhooks/payments/{provider_name}
-X-PaySplit-Signature: sha256=<HMAC-SHA256 hex digest>
+```bash
+python -m app.workers.hepaid_events --poll-interval 5 --batch-size 20
 ```
 
-This is a generic development integration contract, not a production bank
-integration. Before production, implement and test the selected provider's
-official signature algorithm, event schema, account-reference semantics,
-settlement finality, status lookup/reconciliation API, and operational
-procedures. The simulation provider must not be used in production. Phase 7
-posts confirmed salary receipts only; it does not execute split rules or
-external transfers.
-
+HePaid virtual-account provisioning requires explicit BVN/NIN consent. Raw
+identity numbers are forwarded to HePaid for provisioning and are not
+persisted by PaySplit. An account is activated only after HePaid returns an
+`Active` account with valid bank details; the account number is encrypted
+before it is stored.
 
 ## Phase 9 — Financial visibility and statements
 
@@ -177,117 +158,79 @@ is not configured because the current PaySplit profile does not collect DOB.
 Ninja sandbox mode is the default. Do not use a live key until the Ninja
 business account, KYB, pricing and data-processing requirements are approved.
 
-## Paystack salary-account integration (not production-ready)
+## HePaid payment gateway integration
 
-PaySplit's approved Paystack business category is Financial Services. Paystack currently limits DVA availability to registered Nigerian or Ghanaian businesses that have completed its go-live process; this integration has not been approved for live DVA issuance.
-Paystack therefore requires customer validation using a BVN and a bank
-account linked to that BVN before DVA assignment. The provisioning endpoint
-accepts these values only in the request body and requires explicit consent.
-They are forwarded to Paystack and are not written to PaySplit database
-records or application logs. The current adapter creates the Paystack customer
-and submits the bank-account/BVN validation request. A verified
-`customeridentification.success` event is then handled asynchronously and
-triggers the separate DVA assignment request.
-
-The customer-identification webhook intake is now implemented at
-`POST /api/v1/webhooks/paystack/salary-account-identification`. It verifies the timestamped `paystack-signature` using the shared
-HMAC-SHA512 verifier (with the legacy `x-paystack-signature` fallback),
-accepts only the two customer-identification event types, correlates the
-Paystack customer code to a provisioning request, and stores only a semantic event-identity digest plus minimal event metadata. Duplicate deliveries are idempotent. The event metadata and a PII-minimized
-outbox message are committed atomically. Unmatched events are retained for
-reconciliation.
-
-The asynchronous assignment worker is implemented in
-`app/workers/salary_accounts.py`. Run one bounded cycle with
-`python -m app.workers.salary_accounts --once`, or poll with
-`python -m app.workers.salary_accounts --poll-interval 5 --batch-size 20`.
-It marks a provisioning request as requiring reconciliation before the
-provider assignment POST. If the outcome is ambiguous or the process is
-interrupted, the worker will not blindly repeat the assignment request.
-
-The authenticated assignment webhook is implemented at
-`POST /api/v1/webhooks/paystack/salary-account-assignment`. It handles
-`dedicatedaccount.assign.success/failed`, validates the signed event and
-assignment fields, encrypts the 10-digit account number with
-`SALARY_ACCOUNT_ENCRYPTION_KEY` (Fernet), stores only the encrypted value and
-last four digits, and activates the local salary account only after a valid
-success event. Failed assignments mark the provisioning request failed.
-Duplicate deliveries are idempotent.
-
-Generate a Fernet key for the environment with:
-
-```bash
-python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-```
-
-Set the resulting value as `SALARY_ACCOUNT_ENCRYPTION_KEY`. Keep it in the
-deployment secret manager; do not commit it or share it in chat. Losing this
-key makes previously encrypted account numbers unrecoverable.
-
-The Paystack `charge.success` intake endpoint is implemented at
-`POST /api/v1/webhooks/paystack/salary-account-charge`. It verifies the
-webhook signature and queues only the transaction reference. The
-`app/workers/paystack_salary_payments.py` worker then retrieves the
-transaction from Paystack, validates its reference, NGN currency, dedicated
-NUBAN channel, customer code, and receiver account number against the locally
-encrypted DVA number.
-
-Run one bounded verification cycle with
-`python -m app.workers.paystack_salary_payments --once`, or poll with
-`python -m app.workers.paystack_salary_payments --poll-interval 5 --batch-size 20`.
-
-Verified credits are currently recorded as `pending` and `unknown`
-classification. This is deliberate: a Paystack `charge.success` notification
-does not prove that PaySplit's separate Model A merchant-funding movement has
-settled, and Paystack does not classify the credit as salary. These events do
-not post a salary ledger receipt and do not trigger split execution. A
-settlement-reconciliation process and a compliant salary-classification
-workflow must be completed before any credit can be allocated.
-
-Do not set `SALARY_ACCOUNT_PROVIDER=paystack` in a shared or production
-environment yet.
-
-## Paystack payout outbox worker
-
-The backend includes an executable worker for the durable payout outbox. It processes verified Paystack transfer notifications first, then attempts to dispatch eligible reserved payouts. Provider webhook payloads are not treated as settlement evidence: the worker retrieves the transfer from Paystack before applying a settlement, failure, or review outcome.
-
-Configure the worker with the Paystack provider and secret key:
+HePaid is PaySplit's sole payment gateway. Configure its test credentials
+locally; never commit secrets:
 
 ```env
-PAYOUT_PROVIDER=paystack
-PAYSTACK_SECRET_KEY=your_paystack_secret_key
-PAYSTACK_WEBHOOK_SECRET=your_paystack_webhook_secret
-
-# Keep live transfer dispatch disabled until the funding and settlement
-# arrangement, fees, clearing and reconciliation have been operationally
-# verified.
-PAYOUT_LIVE_ENABLED=false
-PAYOUT_FUNDING_CONFIRMED=false
+SALARY_ACCOUNT_PROVIDER=hepaid
+PAYOUT_PROVIDER=hepaid
+HEPAID_SECRET_KEY=hp_test_sk_your_test_secret
+HEPAID_WEBHOOK_SECRET=whsec_your_test_webhook_secret
+HEPAID_BASE_URL=https://hepaid-be-dev-14573850302.europe-west1.run.app/v1
+HEPAID_LIVE_API_AVAILABLE=false
 ```
 
-Run one bounded processing cycle:
+Salary-account provisioning is available at
+`POST /api/v1/salary-account/provisioning-requests`. Include an
+`Idempotency-Key` header and explicit consent:
+
+```json
+{
+  "consent_to_identity_validation": true,
+  "identity_type": "NIN",
+  "identity_number": "12345678901"
+}
+```
+
+The number above is a schema example only. Never use real identity data in
+documentation, logs, tests or source control.
+
+HePaid webhook intake is `POST /api/v1/webhooks/hepaid`. It verifies the
+timestamped HMAC-SHA256 signature over `{timestamp}.{raw request body}` using
+the full `whsec_` secret and rejects timestamps outside five minutes. The
+event ID is deduplicated, and unrelated documented events are acknowledged
+without financial side effects.
+
+### Beneficiary bank verification and payouts
+
+- `GET /api/v1/beneficiaries/banks` returns HePaid's NGN bank directory.
+- `POST /api/v1/beneficiaries/resolve-account` returns the bank-confirmed
+  account name.
+- HePaid does not require reusable recipient records. The payout worker sends
+  verified bank details directly to `POST /v1/transfers`.
+- Every transfer uses the persisted payout-attempt idempotency key.
+- Transfer webhook events are notifications only; the worker fetches
+  `GET /v1/transfers/{reference}` before changing financial state.
+- Successful transfer fees are recorded in a separate provider-fee expense
+  journal. Failed transfers do not retain a fee expense. Reversals restore the
+  transfer amount but retain the fee expense.
+
+Run one bounded worker cycle or poll continuously:
 
 ```bash
 python -m app.workers.payouts --once
-```
-
-Run continuously, polling every five seconds with batches of up to 20 events per pipeline:
-
-```bash
 python -m app.workers.payouts --poll-interval 5 --batch-size 20
 ```
 
-The worker accepts batch sizes from 1 to 100 and a poll interval of at least one second. It uses separate database sessions for provider-event reconciliation and transfer dispatch. SIGINT and SIGTERM request a graceful stop after the current cycle.
+Dispatch remains disabled unless `PAYOUT_LIVE_ENABLED=true` and
+`PAYOUT_FUNDING_CONFIRMED=true`. Keep both false until HePaid production
+access, balance-held settlement, funding evidence and operational controls
+have been independently confirmed.
 
-Important operational controls:
+### HePaid operational constraints
 
-- The worker fails closed unless `PAYOUT_PROVIDER=paystack` and `PAYSTACK_SECRET_KEY` are configured.
-- Provider-event reconciliation is read-only at the provider boundary and can run while live payout dispatch is disabled.
-- Transfer dispatch independently requires `PAYOUT_LIVE_ENABLED=true`, `PAYOUT_FUNDING_CONFIRMED=true`, and both Paystack secrets. Starting the worker does not bypass these gates.
-- An ambiguous transfer outcome remains subject to reconciliation; the worker does not blindly repeat a transfer POST.
-- The worker does not schedule salary receipts or infer salary dates. Automatic split execution remains triggered by a confirmed salary receipt, as required by the PRD.
-- Run the worker as a separately supervised backend process, not inside the FastAPI request lifecycle.
-
+- HePaid's production API is not deployed according to the supplied docs.
+- Virtual accounts and transfers are unavailable to direct-split organizations.
+  PaySplit must use a balance-held settlement organization.
+- The supplied API documentation does not expose an organization balance
+  endpoint. Do not infer provider balance or mark funding confirmed from the
+  PaySplit ledger alone.
+- Use HePaid statements or authenticated operational evidence to reconcile
+  the Model A pooled-funding movement.
+- Keep `HEPAID_LIVE_API_AVAILABLE=false`, `PAYOUT_LIVE_ENABLED=false` and
+  `PAYOUT_FUNDING_CONFIRMED=false` until all production prerequisites pass.
 
 ## Transactional authentication email worker
 
@@ -344,15 +287,14 @@ numerators/denominators without inventing launch targets. Metrics that lack
 authoritative source data are explicitly marked as partial or unavailable.
 See `docs/PRD_SUCCESS_METRICS.md` for event sources, formulas and limitations.
 
-## Read-only Paystack payout preflight
+## HePaid funding preflight
 
-Before any payout sandbox exercise, verify provider connectivity without
-moving funds:
+The HePaid API documentation supplied for this integration does not include
+an organization balance endpoint. PaySplit cannot independently preflight
+available provider balance through the documented API.
 
-```bash
-python -m app.workers.payout_preflight
-```
-
-This checks the Paystack bank directory and NGN balance endpoint only. It does
-not initiate a transfer or prove settlement, fees, funding or reconciliation.
-Existing live-dispatch gates remain unchanged.
+Before enabling live payouts, obtain authenticated HePaid balance/statement
+evidence, reconcile the provider funding movement against the Model A clearing
+accounts, and confirm balance-held settlement. Do not set
+`PAYOUT_FUNDING_CONFIRMED=true` until that evidence has been reviewed and
+recorded.

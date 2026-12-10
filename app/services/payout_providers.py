@@ -389,7 +389,21 @@ class HePaidPayoutDirectoryProvider:
         bank_code: str | None = None, account_number: str | None = None,
         account_name: str | None = None, idempotency_key: str | None = None,
     ) -> ProviderTransfer:
-        if not all((bank_code, account_number, account_name, idempotency_key)):
+        if not 100 <= amount_minor <= 10_000_000_000:
+            raise PayoutProviderError(
+                "HePaid transfer amount is outside the documented minor-unit limits.",
+                code="invalid_amount",
+            )
+        if currency_code.upper() != "NGN":
+            raise PayoutProviderError(
+                "Only NGN beneficiary transfers are enabled for HePaid.",
+                code="unsupported_currency",
+            )
+        if (
+            not bank_code or not account_number or len(account_number) != 10
+            or not account_number.isdigit() or not account_name or not account_name.strip()
+            or not idempotency_key
+        ):
             raise PayoutProviderError(
                 "HePaid transfers require verified bank details and a persisted idempotency key.",
                 code="invalid_recipient",
