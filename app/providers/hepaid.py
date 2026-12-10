@@ -138,7 +138,7 @@ class HePaidClient:
             # A write 5xx is ambiguous. HePaid documents that its idempotency
             # key is released on server 5xx, but callers must still reconcile
             # before attempting another financial instruction.
-            retryable = response.status_code in {408, 425, 429, 502, 503, 504}
+            retryable = response.status_code in {408, 425, 429, 500, 502, 503, 504}
             raise HePaidError(
                 "HePaid request failed: " + code,
                 code=code, status_code=response.status_code, retryable=retryable,
@@ -321,14 +321,26 @@ class HePaidClient:
         reference = str(data.get("reference") or "")
         amount = data.get("amount")
         fee = data.get("fee", 0)
-        if reference != expected_reference or type(amount) is not int or type(fee) is not int:
-            raise HePaidError("HePaid transfer response failed reference/amount validation.", code="provider_response_mismatch")
+        currency = str(data.get("currency") or "").upper()
+        if (
+            reference != expected_reference
+            or type(amount) is not int
+            or not 100 <= amount <= 10_000_000_000
+            or type(fee) is not int
+            or fee < 0
+            or len(currency) != 3
+            or not currency.isalpha()
+        ):
+            raise HePaidError(
+                "HePaid transfer response failed reference, amount, fee or currency validation.",
+                code="provider_response_mismatch",
+            )
         status = str(data.get("status") or "")
         if status not in {"Pending", "Processing", "Succeeded", "Failed", "Reversed"}:
             raise HePaidError("HePaid returned an unsupported transfer status.", code="provider_invalid_response")
         return HePaidTransfer(
             reference=reference, status=status, amount_minor=amount,
-            currency_code=str(data.get("currency") or "").upper(),
+            currency_code=currency,
             fee_minor=fee, provider_id=str(data.get("id") or "") or None,
             failure_reason=str(data.get("failureReason") or "") or None,
         )
