@@ -47,8 +47,8 @@ Branch: `feature/hepaid-provider-integration`
   endpoint. Automated available-balance preflight is therefore unavailable.
 - HePaid virtual-account creation may return Pending. The integration now
   reconciles by `GET /v1/virtual-accounts/{reference}` using the original
-  provider reference. The bounded worker `python -m
-  app.workers.hepaid_virtual_accounts --once` activates only an Active account
+  provider reference. The bounded worker command
+  `python -m app.workers.hepaid_virtual_accounts --once` activates only an Active account
   with complete bank details (account number encrypted at rest), leaves
   Pending accounts unresolved, and marks Failed/Deallocated accounts failed.
   It never repeats the create request. The provider lookup contract is covered
