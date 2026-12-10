@@ -414,3 +414,73 @@ def test_non_iterable_provider_statement_lines_are_rejected(client):
         assert db.query(ProviderFundingStatement).count() == 0
     finally:
         db.close()
+
+
+
+def test_reconciliation_never_creates_or_mutates_financial_journals(client):
+    db = TestingSessionLocal()
+    try:
+        _create_funding_transfer(db)
+        journal_ids_before = {
+            row[0] for row in db.query(JournalTransaction.id).all()
+        }
+        entry_snapshot_before = sorted(
+            (row.journal_transaction_id, row.ledger_account_id, row.direction.value,
+             row.amount_minor, row.currency_code)
+            for row in db.query(LedgerEntry).all()
+        )
+
+        reconcile_provider_funding_statement(
+            db,
+            provider="simulation",
+            statement_reference="simulation-read-only-proof",
+            currency_code="NGN",
+            lines=[
+                _line("source-settlement-001"),
+                _line("unmatched-settlement"),
+            ],
+        )
+        db.commit()
+
+        journal_ids_after = {
+            row[0] for row in db.query(JournalTransaction.id).all()
+        }
+        entry_snapshot_after = sorted(
+            (row.journal_transaction_id, row.ledger_account_id, row.direction.value,
+             row.amount_minor, row.currency_code)
+            for row in db.query(LedgerEntry).all()
+        )
+        assert journal_ids_after == journal_ids_before
+        assert entry_snapshot_after == entry_snapshot_before
+    finally:
+        db.close()
+
+
+def test_idempotent_statement_replay_does_not_duplicate_statement_lines(client):
+    db = TestingSessionLocal()
+    try:
+        _create_funding_transfer(db)
+        values = {
+            "provider": "simulation",
+            "statement_reference": "simulation-line-replay",
+            "currency_code": "NGN",
+            "lines": [_line("source-settlement-001"), _line("unmatched-replay-line")],
+        }
+        first = reconcile_provider_funding_statement(db, **values)
+        db.commit()
+        first_line_count = db.query(ProviderFundingStatementLine).filter(
+            ProviderFundingStatementLine.statement_id == first.id
+        ).count()
+
+        replay = reconcile_provider_funding_statement(db, **values)
+        db.commit()
+        replay_line_count = db.query(ProviderFundingStatementLine).filter(
+            ProviderFundingStatementLine.statement_id == replay.id
+        ).count()
+
+        assert replay.id == first.id
+        assert first_line_count == 2
+        assert replay_line_count == first_line_count
+        assert db.query(ProviderFundingStatement).count() == 1
+    finally:
+        db.close()
