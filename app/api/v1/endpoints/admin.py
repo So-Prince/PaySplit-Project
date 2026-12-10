@@ -7,6 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import generate_random_token, hash_token, verify_password
 from app.models.admin import AdminAuditLog, AdminRefreshToken, AdminSession, AdminUser
