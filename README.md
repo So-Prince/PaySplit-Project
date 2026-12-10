@@ -185,8 +185,9 @@ account linked to that BVN before DVA assignment. The provisioning endpoint
 accepts these values only in the request body and requires explicit consent.
 They are forwarded to Paystack and are not written to PaySplit database
 records or application logs. The current adapter creates the Paystack customer
-and submits the bank-account/BVN validation request; it deliberately stops
-before DVA assignment.
+and submits the bank-account/BVN validation request. A verified
+`customeridentification.success` event is then handled asynchronously and
+triggers the separate DVA assignment request.
 
 The customer-identification webhook intake is now implemented at
 `POST /api/v1/webhooks/paystack/salary-account-identification`. It verifies the timestamped `paystack-signature` using the shared
