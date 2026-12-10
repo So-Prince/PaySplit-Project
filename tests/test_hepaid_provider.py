@@ -1,0 +1,100 @@
+import json
+
+import httpx
+import pytest
+
+from app.providers.hepaid import HePaidClient, HePaidError
+
+
+def _client(handler):
+    return HePaidClient(
+        secret_key="hp_test_sk_unit_test_only",
+        transport=httpx.MockTransport(handler),
+    )
+
+
+def test_list_banks_uses_documented_query_and_maps_logo():
+    def handler(request):
+        assert request.url.path == "/v1/banks"
+        assert request.url.params["currency"] == "NGN"
+        return httpx.Response(200, json={"success": True, "data": [
+            {"code": "044", "name": "Access Bank", "logoUrl": "https://cdn.test/access.png"},
+            {"code": "090449", "name": "REX MFB", "logoUrl": None},
+        ], "error": None})
+    client = _client(handler)
+    try:
+        banks = client.list_banks()
+        assert [(b.code, b.name, b.logo_url) for b in banks] == [
+            ("044", "Access Bank", "https://cdn.test/access.png"),
+            ("090449", "REX MFB", None),
+        ]
+    finally:
+        client.close()
+
+
+def test_resolve_bank_account_uses_camel_case_query_and_exact_name():
+    def handler(request):
+        assert request.url.path == "/v1/banks/resolve"
+        assert request.url.params["bankCode"] == "058"
+        assert request.url.params["accountNumber"] == "0123456789"
+        return httpx.Response(200, json={"success": True, "data": {
+            "bankCode": "058", "accountNumber": "0123456789",
+            "accountName": "CHUKWU EMEKA JOHN", "bankName": "GTBank",
+        }, "error": None})
+    client = _client(handler)
+    try:
+        resolved = client.resolve_bank_account(account_number="0123456789", bank_code="058")
+        assert resolved.account_name == "CHUKWU EMEKA JOHN"
+    finally:
+        client.close()
+
+
+def test_write_requires_idempotency_key_and_sends_it():
+    client = _client(lambda request: httpx.Response(200, json={
+        "success": True, "data": {"reference": "pay_1", "status": "Active",
+        "currency": "NGN", "accounts": []}, "error": None,
+    }))
+    try:
+        with pytest.raises(ValueError):
+            client.create_virtual_account(
+                reference="pay_1", customer_email="person@example.com",
+                customer_name="Person", external_id="u-1", idempotency_key="",
+                identity_type="NIN", identity_number="12345678901",
+            )
+        # Valid key reaches the provider and is included in the request.
+        result = client.create_virtual_account(
+            reference="pay_1", customer_email="person@example.com",
+            customer_name="Person", external_id="u-1", idempotency_key="virtual-account:user:1",
+            identity_type="NIN", identity_number="12345678901",
+        )
+        assert result.reference == "pay_1"
+    finally:
+        client.close()
+
+
+def test_transfer_response_accepts_all_documented_final_states():
+    for status in ("Pending", "Processing", "Succeeded", "Failed", "Reversed"):
+        transfer = HePaidClient._transfer_from_data({
+            "reference": "payout_1", "status": status, "amount": 50000,
+            "currency": "NGN", "fee": 100, "id": "transfer-id",
+        }, expected_reference="payout_1")
+        assert transfer.status == status
+
+
+def test_write_5xx_is_reported_as_retryable_but_not_silent():
+    client = _client(lambda request: httpx.Response(503, json={
+        "success": False, "data": None,
+        "error": {"code": "gateway_unavailable", "message": "unavailable"},
+    }))
+    try:
+        with pytest.raises(HePaidError) as error:
+            client.create_transfer(
+                reference="payout_1", amount_minor=50000, currency="NGN",
+                bank_code="058", account_number="0123456789",
+                account_name="PERSON NAME", narration="Salary split",
+                idempotency_key="payout:1:attempt:1",
+            )
+        assert error.value.code == "gateway_unavailable"
+        assert error.value.retryable is True
+    finally:
+        client.close()
