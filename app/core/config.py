@@ -153,6 +153,36 @@ class Settings(BaseSettings):
         self.hepaid_base_url = self.hepaid_base_url.rstrip("/")
         if not self.hepaid_base_url.startswith("https://"):
             raise ValueError("HEPAID_BASE_URL must use HTTPS.")
+
+        hepaid_secret_value = (
+            self.hepaid_secret_key.get_secret_value().strip()
+            if self.hepaid_secret_key is not None
+            else ""
+        )
+        test_api_url = "https://hepaid-be-dev-14573850302.europe-west1.run.app/v1"
+        live_api_url = "https://api.hepaid.com/v1"
+        if hepaid_secret_value:
+            if hepaid_secret_value.startswith("hp_live_sk_"):
+                if (
+                    environment not in {"production", "prod"}
+                    or not self.hepaid_live_api_available
+                    or self.hepaid_base_url != live_api_url
+                ):
+                    raise ValueError(
+                        "Live HePaid credentials require production mode, "
+                        "HEPAID_LIVE_API_AVAILABLE=true and the production API URL."
+                    )
+            elif hepaid_secret_value.startswith("hp_test_sk_"):
+                if self.hepaid_base_url != test_api_url:
+                    raise ValueError(
+                        "HePaid test credentials can only use the documented test API URL."
+                    )
+            else:
+                raise ValueError("HEPAID_SECRET_KEY must be a documented HePaid secret key.")
+        if self.hepaid_live_api_available and self.hepaid_base_url != live_api_url:
+            raise ValueError(
+                "HEPAID_LIVE_API_AVAILABLE=true requires the production API URL."
+            )
         if environment in {"production", "prod"} and (
             provider == "hepaid" or payout_provider == "hepaid"
         ):
