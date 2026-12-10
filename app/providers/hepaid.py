@@ -180,13 +180,23 @@ class HePaidClient:
 
     def create_virtual_account(self, *, reference: str, customer_email: str,
                                customer_name: str | None, external_id: str,
-                               idempotency_key: str, identity_type: str,
-                               identity_number: str, currency: str = "NGN",
+                               idempotency_key: str, identity: dict | None = None,
+                               identities: list[dict] | None = None,
+                               currency: str = "NGN",
                                metadata: dict[str, str] | None = None) -> HePaidVirtualAccount:
-        if identity_type not in {"BVN", "NIN"}:
-            raise ValueError("HePaid virtual accounts require identity_type BVN or NIN.")
-        if len(identity_number) != 11 or not identity_number.isdigit():
-            raise ValueError("BVN/NIN must contain exactly 11 digits.")
+        # The docs allow either identity or identities, never both. Their
+        # provider-specific object schema is passed through unchanged here;
+        # callers must construct it from the current HePaid contract.
+        if (identity is None) == (identities is None):
+            raise ValueError("Provide exactly one of identity or identities.")
+        if identity is not None and not isinstance(identity, dict):
+            raise ValueError("identity must be an object.")
+        if identities is not None and (
+            not isinstance(identities, list)
+            or not identities
+            or not all(isinstance(item, dict) for item in identities)
+        ):
+            raise ValueError("identities must be a non-empty list of objects.")
         customer = {"email": customer_email, "externalId": external_id}
         if customer_name:
             customer["name"] = customer_name
@@ -194,8 +204,11 @@ class HePaidClient:
             "reference": reference,
             "customer": customer,
             "currency": currency.upper(),
-            "identity": {"type": identity_type, "number": identity_number},
         }
+        if identity is not None:
+            body["identity"] = identity
+        else:
+            body["identities"] = identities
         if metadata:
             body["metadata"] = metadata
         data = self._request(
@@ -227,7 +240,7 @@ class HePaidClient:
     def verify_transaction(self, *, reference: str, idempotency_key: str) -> dict:
         data = self._request(
             "POST", f"/transactions/{reference}/verify",
-            json_body={}, idempotency_key=idempotency_key,
+            idempotency_key=idempotency_key,
         )
         if not isinstance(data, dict):
             raise HePaidError("HePaid returned an invalid transaction verification response.", code="provider_invalid_response")
