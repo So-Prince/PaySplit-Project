@@ -141,3 +141,32 @@ def test_user_cannot_read_another_users_notification(client, caplog):
 def test_notification_endpoints_require_authentication(client):
     assert client.get("/api/v1/notifications").status_code == 401
     assert client.get("/api/v1/notifications/unread-count").status_code == 401
+
+
+
+def test_notification_creation_is_idempotent_for_same_user_and_key(client, caplog):
+    email = "notification-idempotency@example.com"
+    create_verified_user(client, caplog, email)
+    db = TestingSessionLocal()
+    try:
+        user = db.scalar(select(User).where(User.email == email))
+        values = {
+            "user_id": user.id,
+            "notification_type": "salary_received",
+            "title": "Salary received",
+            "body": "Your salary was credited.",
+            "deduplication_key": "salary-receipt:provider-ref-001",
+            "data": {"currency_code": "NGN", "amount_minor": 25000000},
+        }
+        first = create_notification(db, **values)
+        db.commit()
+        replay = create_notification(db, **values)
+        db.commit()
+
+        assert replay.id == first.id
+        assert db.query(Notification).filter(
+            Notification.user_id == user.id,
+            Notification.deduplication_key == values["deduplication_key"],
+        ).count() == 1
+    finally:
+        db.close()
