@@ -30,6 +30,7 @@ def test_paystack_identification_webhook_requires_valid_signature(
     client,
     monkeypatch,
 ):
+    monkeypatch.setattr(settings, "salary_account_provider", "paystack")
     monkeypatch.setattr(
         settings,
         "paystack_webhook_secret",
@@ -48,7 +49,9 @@ def test_paystack_identification_webhook_records_correlated_event(
     monkeypatch,
 ):
     secret = "paystack-webhook-test-secret"
-    monkeypatch.setattr(settings, "salary_account_provider", "paystack")\n    monkeypatch.setattr(settings, "paystack_webhook_secret", SecretStr(secret))
+    monkeypatch.setattr(settings, "salary_account_provider", "paystack")
+    monkeypatch.setattr(settings, "salary_account_provider", "paystack")
+    monkeypatch.setattr(settings, "paystack_webhook_secret", SecretStr(secret))
     user_id, _ = _create_user(email="paystack-webhook-owner@example.com")
 
     db = TestingSessionLocal()
