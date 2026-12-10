@@ -82,8 +82,6 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_salary_account_provider(self):
         environment = self.app_env.lower()
-        if environment in {"production", "prod"} and self.admin_mfa_encryption_key is None:
-            raise ValueError("ADMIN_MFA_ENCRYPTION_KEY is required in production to protect administrator MFA secrets.")
         provider = self.salary_account_provider.strip().lower()
 
         if (
