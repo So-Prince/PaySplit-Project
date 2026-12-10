@@ -673,3 +673,68 @@ def test_currency_mismatch_requires_reconciliation_and_preserves_reference(
 
     finally:
         db.close()
+
+
+@pytest.mark.parametrize(
+    ("provider_status", "expected_status", "expected_reconciliation"),
+    [
+        ("Pending", SalaryProvisioningStatus.PENDING, True),
+        ("Failed", SalaryProvisioningStatus.FAILED, False),
+        ("Deallocated", SalaryProvisioningStatus.FAILED, False),
+    ],
+)
+def test_hepaid_virtual_account_reconciliation_maps_provider_status(
+    client, monkeypatch, provider_status, expected_status, expected_reconciliation
+):
+    user_id, _ = _create_user(
+        email=f"hepaid-reconcile-{provider_status.lower()}@example.com",
+    )
+    monkeypatch.setattr(
+        salary_provisioning.settings,
+        "hepaid_balance_held_settlement_confirmed",
+        True,
+    )
+
+    class FakeProvider:
+        provider_name = "hepaid"
+
+        def get_virtual_account(self, reference):
+            assert reference == "hepaid-pending-reference"
+            return type("VirtualAccount", (), {
+                "reference": reference,
+                "currency_code": "NGN",
+                "status": provider_status,
+                "accounts": (),
+            })()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        salary_provisioning,
+        "get_salary_account_provider",
+        lambda: FakeProvider(),
+    )
+
+    db = TestingSessionLocal()
+    try:
+        request_record = SalaryProvisioningRequest(
+            user_id=user_id,
+            idempotency_key=f"hepaid-reconcile-key-{provider_status.lower()}",
+            provider_name="hepaid",
+            provider_request_reference="hepaid-pending-reference",
+            status=SalaryProvisioningStatus.PENDING,
+            requires_reconciliation=True,
+            is_simulated=False,
+        )
+        db.add(request_record)
+        db.commit()
+        db.refresh(request_record)
+
+        result = salary_provisioning.reconcile_hepaid_salary_provisioning_request(
+            db, request_id=request_record.id
+        )
+        assert result.status == expected_status
+        assert result.requires_reconciliation is expected_reconciliation
+    finally:
+        db.close()
