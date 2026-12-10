@@ -18,7 +18,7 @@ def record_admin_audit(
     safe_metadata = {
         str(key)[:40]: value
         for key, value in (metadata or {}).items()
-        if key in {"role", "resource", "result_count", "status_filter"}
+        if key in {"role", "resource", "result_count", "status_filter", "account_match"}
         and isinstance(value, (str, int, bool))
     }
     db.add(
