@@ -6,6 +6,7 @@ from pydantic import SecretStr
 from sqlalchemy import select
 
 from app.core.config import settings
+from app.models.payout import OutboxEvent, OutboxEventStatus
 from app.models.salary_provisioning import (
     SalaryProvisioningEvent,
     SalaryProvisioningEventStatus,
@@ -97,6 +98,15 @@ def test_paystack_identification_webhook_records_correlated_event(
         assert event.event_type == "customeridentification.success"
         assert event.processing_status == SalaryProvisioningEventStatus.RECEIVED
         assert event.processing_error is None
+        queued = db.scalar(
+            select(OutboxEvent).where(
+                OutboxEvent.aggregate_id == str(event.id)
+            )
+        )
+        assert queued is not None
+        assert queued.status == OutboxEventStatus.PENDING
+        assert queued.payload["customer_code"] == "CUS_test_webhook_001"
+        assert "bvn" not in queued.payload
     finally:
         db.close()
 
