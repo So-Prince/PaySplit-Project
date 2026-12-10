@@ -202,3 +202,36 @@ def test_admin_refresh_rotation_and_reuse_revokes_session_family(client):
     assert new_refresh != old_refresh
     assert replay.status_code == 401
     assert after_replay.status_code == 401
+
+
+def test_operations_role_can_read_bounded_payout_and_reconciliation_queues(client):
+    _create_admin(role="operations")
+    login = _login(client)
+    assert login.status_code == 200
+    token = login.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    payouts = client.get("/api/v1/admin/operations/payouts?limit=10&offset=0", headers=headers)
+    exceptions = client.get(
+        "/api/v1/admin/operations/reconciliation-exceptions?limit=10&offset=0",
+        headers=headers,
+    )
+    invalid_filter = client.get(
+        "/api/v1/admin/operations/payouts?status=not-a-status",
+        headers=headers,
+    )
+    assert payouts.status_code == 200
+    assert payouts.json() == {"items": [], "limit": 10, "offset": 0}
+    assert exceptions.status_code == 200
+    assert exceptions.json() == {"items": [], "limit": 10, "offset": 0}
+    assert invalid_filter.status_code == 422
+
+
+def test_support_read_only_role_cannot_access_payout_operations(client):
+    _create_admin(role="support_read_only")
+    login = _login(client)
+    token = login.json()["access_token"]
+    response = client.get(
+        "/api/v1/admin/operations/payouts",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 403
