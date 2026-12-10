@@ -222,7 +222,7 @@ async def receive_salary_account_assignment_webhook(
         salary_account = SalaryAccount(
             user_id=provisioning.user_id,
             provider_name="paystack",
-            provider_account_reference=str(account_id)[:150],
+            provider_account_reference=customer_code,
             bank_name=bank_name.strip(),
             account_name=account_name.strip(),
             account_number_encrypted=encrypted_account_number,
@@ -234,7 +234,7 @@ async def receive_salary_account_assignment_webhook(
         db.add(salary_account)
     else:
         existing_account.provider_name = "paystack"
-        existing_account.provider_account_reference = str(account_id)[:150]
+        existing_account.provider_account_reference = customer_code
         existing_account.bank_name = bank_name.strip()
         existing_account.account_name = account_name.strip()
         existing_account.account_number_encrypted = encrypted_account_number
