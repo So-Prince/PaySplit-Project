@@ -37,6 +37,8 @@ from app.models.split_execution import (
     SplitExecution,
     SplitExecutionType,
     SplitExecutionStatus,
+    SplitAllocation,
+    SplitAllocationStatus,
 )
 from app.services.split_execution import (
     execute_split_for_salary_receipt,
