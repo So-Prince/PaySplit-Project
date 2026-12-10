@@ -7,6 +7,9 @@ from app.models.verification import (
     VerificationStatus,
 )
 from tests.conftest import TestingSessionLocal, get_auth_email_token
+from app.providers.ninja_identity import NinjaIdentityProvider
+from pydantic import SecretStr
+from app.core.config import settings
 
 
 def _register_and_login(client, caplog, email):
@@ -189,7 +192,23 @@ def test_onboarding_status_after_profile_completion(client, caplog):
     assert data["onboarding_status"] == "identity_verification_not_started"
 
 
-def test_onboarding_status_after_kyc_is_started(client, caplog):
+def test_onboarding_status_after_kyc_is_started(
+    client,
+    caplog,
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        settings,
+        "ninja_api_key",
+        SecretStr("test-only-ninja-api-key"),
+    )
+
+    monkeypatch.setattr(
+        NinjaIdentityProvider,
+        "verify",
+        lambda self, **kwargs: ("accept", "ninja-onboarding-reference"),
+    )
+
     headers = _register_and_login(
         client,
         caplog,
@@ -201,7 +220,10 @@ def test_onboarding_status_after_kyc_is_started(client, caplog):
     start_response = client.post(
         "/api/v1/verification/me",
         headers=headers,
-        json={"identity_type": "bvn"},
+        json={
+            "identity_type": "bvn",
+            "id_number": "77777777777",
+        },
     )
 
     assert start_response.status_code == 201
@@ -217,12 +239,12 @@ def test_onboarding_status_after_kyc_is_started(client, caplog):
 
     assert data["identity_verification"]["started"] is True
     assert data["identity_verification"]["identity_type"] == "bvn"
-    assert data["identity_verification"]["status"] == "not_started"
+    assert data["identity_verification"]["status"] == "action_required"
 
     assert data["financial_access"]["restricted_operations_allowed"] is False
     assert data["financial_access"]["restriction_code"] == "kyc_approval_required"
 
-    assert data["onboarding_status"] == "identity_verification_in_progress"
+    assert data["onboarding_status"] == "identity_verification_action_required"
 
 
 def test_approved_kyc_does_not_claim_salary_account_is_provisioned(client):

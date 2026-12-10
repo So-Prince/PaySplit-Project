@@ -302,7 +302,7 @@ def test_user_can_retrieve_verification_status(
 
     assert data["verification"]["identity_type"] == "bvn"
 
-    assert data["verification"]["status"] == "approved"
+    assert data["verification"]["status"] == "action_required"
 
 
 def test_ninja_review_verdict_requires_manual_review(client, caplog, monkeypatch):

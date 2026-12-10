@@ -29,12 +29,16 @@ TestingSessionLocal = sessionmaker(
     expire_on_commit=False,
 )
 
+@pytest.fixture(autouse=True)
+def test_database_schema():
+    Base.metadata.create_all(bind=test_engine)
+
+    yield
+
+    Base.metadata.drop_all(bind=test_engine)
 
 @pytest.fixture
 def client():
-
-    Base.metadata.create_all(bind=test_engine)
-
     def override_get_db():
         db = TestingSessionLocal()
 
@@ -45,12 +49,11 @@ def client():
 
     app.dependency_overrides[get_db] = override_get_db
 
-    with TestClient(app) as test_client:
-        yield test_client
-
-    app.dependency_overrides.clear()
-
-    Base.metadata.drop_all(bind=test_engine)
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        app.dependency_overrides.clear()
 
 
 def get_auth_email_token(email: str, purpose: str) -> str:
