@@ -3,12 +3,13 @@ import hmac
 import json
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.database import SessionLocal
+from app.core.database import get_db
 from app.models.verification import (
     LivenessStatus,
     VerificationRecord,
@@ -39,6 +40,7 @@ def _verify_signature(raw_body: bytes, received: str, secret: str) -> bool:
 async def receive_ninja_kyc_webhook(
     request: Request,
     x_ninja_signature: str | None = Header(default=None, alias="X-Ninja-Signature"),
+    db: Session = Depends(get_db),
 ):
     raw_body = await request.body()
     try:
@@ -68,7 +70,6 @@ async def receive_ninja_kyc_webhook(
     )):
         raise HTTPException(status_code=400, detail="Incomplete Ninja webhook event.")
 
-    db = SessionLocal()
     try:
         if db.scalar(
             select(VerificationRecord.id).where(
@@ -141,5 +142,3 @@ async def receive_ninja_kyc_webhook(
         db.rollback()
         # Unique provider event ID makes concurrent webhook delivery idempotent.
         return {"accepted": True, "duplicate": True}
-    finally:
-        db.close()
