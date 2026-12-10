@@ -85,7 +85,7 @@ Implemented in the backend:
 - Rotating, hashed refresh tokens; reuse of a rotated token revokes its administrator session family.
 - TOTP counter replay prevention, five-failure/15-minute per-account lockout, ten-minute access JWTs and revocable eight-hour server-side sessions.
 - Customer access tokens cannot satisfy administrator authentication.
-- Server-side role checks for aggregate operational overview and restricted, bounded audit-log reads.
+- Server-side role checks for aggregate operational overview, restricted paginated audit-log reads, a read-only payout queue, and read-only provider reconciliation exceptions.
 - Audit ORM update/delete prevention and PostgreSQL trigger protection against UPDATE/DELETE using the application's normal DB role.
 
 ## Limitations and production gates
@@ -93,8 +93,9 @@ Implemented in the backend:
 - The per-account lockout is not a substitute for edge/API rate limiting, bot protection, alerting or distributed abuse controls.
 - The PostgreSQL trigger does not protect against a database owner/superuser. Production DB roles and audit export/retention must be separately configured.
 - Failed attempts for unknown email addresses are not persisted; upstream IP/device rate limiting is still required.
-- No individual customer PII, KYC document, bank account detail, payment action, payout retry, or pay-in control is exposed by the current admin API.
-- The current operations overview is aggregate-only. Customer support case access, compliance case management, finance close and maker/checker workflows are not yet implemented.
+- The payout queue exposes only transfer reference, provider, amount, currency, status, failure code and timestamp; it does not expose customer IDs, beneficiary names, bank details or account numbers. Reconciliation exceptions expose statement/entry references, amount, currency and discrepancy status only.
+- No individual customer profile, KYC document, beneficiary/destination detail, split-rule mutation, payment action, payout retry, or pay-in control is exposed by the current admin API.
+- Operational overview is aggregate-only; payout and reconciliation views are read-only. Customer support case access, individual salary transaction detail, beneficiary/destination and split-rule inspection, compliance case management, finance close and maker/checker workflows are not yet implemented.
 - No live admin identities should be provisioned until deployment secrets, database migration, access ownership, security monitoring and incident procedures are approved.
 - No administrator UI or frontend code is being built as part of this roadmap.
 
