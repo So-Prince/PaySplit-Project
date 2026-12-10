@@ -58,8 +58,28 @@ def upgrade() -> None:
     op.create_index("ix_admin_audit_logs_admin_created", "admin_audit_logs", ["admin_id", "created_at"])
     op.create_index("ix_admin_audit_logs_action_created", "admin_audit_logs", ["action", "created_at"])
 
+    # Protect the audit trail from UPDATE/DELETE using the application's
+    # normal database role. The table owner remains a privileged operator.
+    if op.get_bind().dialect.name == "postgresql":
+        op.execute("""
+            CREATE FUNCTION paysplit_reject_admin_audit_mutation()
+            RETURNS trigger AS $
+            BEGIN
+                RAISE EXCEPTION 'administrator audit records are append-only';
+            END;
+            $ LANGUAGE plpgsql
+        """)
+        op.execute("""
+            CREATE TRIGGER trg_admin_audit_append_only
+            BEFORE UPDATE OR DELETE ON admin_audit_logs
+            FOR EACH ROW EXECUTE FUNCTION paysplit_reject_admin_audit_mutation()
+        """)
+
 
 def downgrade() -> None:
+    if op.get_bind().dialect.name == "postgresql":
+        op.execute("DROP TRIGGER IF EXISTS trg_admin_audit_append_only ON admin_audit_logs")
+        op.execute("DROP FUNCTION IF EXISTS paysplit_reject_admin_audit_mutation()")
     op.drop_index("ix_admin_audit_logs_action_created", table_name="admin_audit_logs")
     op.drop_index("ix_admin_audit_logs_admin_created", table_name="admin_audit_logs")
     op.drop_table("admin_audit_logs")
