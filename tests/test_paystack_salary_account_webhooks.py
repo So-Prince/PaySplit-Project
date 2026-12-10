@@ -50,7 +50,6 @@ def test_paystack_identification_webhook_records_correlated_event(
 ):
     secret = "paystack-webhook-test-secret"
     monkeypatch.setattr(settings, "salary_account_provider", "paystack")
-    monkeypatch.setattr(settings, "salary_account_provider", "paystack")
     monkeypatch.setattr(settings, "paystack_webhook_secret", SecretStr(secret))
     user_id, _ = _create_user(email="paystack-webhook-owner@example.com")
 
@@ -106,6 +105,7 @@ def test_paystack_identification_webhook_is_idempotent_and_does_not_store_raw_bo
     monkeypatch,
 ):
     secret = "paystack-webhook-test-secret"
+    monkeypatch.setattr(settings, "salary_account_provider", "paystack")
     monkeypatch.setattr(settings, "paystack_webhook_secret", SecretStr(secret))
     payload = {
         "event": "customeridentification.failed",
