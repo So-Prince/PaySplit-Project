@@ -138,8 +138,19 @@ class Settings(BaseSettings):
                 raise ValueError("HePaid production API is not confirmed available; live integration is blocked.")
 
         self.ninja_base_url = self.ninja_base_url.rstrip("/")
-        if not self.ninja_base_url.startswith("https://"):
-            raise ValueError("NINJA_BASE_URL must use HTTPS.")
+        allowed_ninja_urls = {
+            "https://api.sandbox.ninja.boucloud.io",
+            "https://api.ninja.boucloud.io",
+        }
+        if self.ninja_base_url not in allowed_ninja_urls:
+            raise ValueError("NINJA_BASE_URL must be the documented Ninja sandbox or live API URL.")
+        ninja_key = self.ninja_api_key.get_secret_value().strip() if self.ninja_api_key else ""
+        if ninja_key:
+            if self.ninja_base_url == "https://api.sandbox.ninja.boucloud.io":
+                if not ninja_key.startswith("sk_sandbox_"):
+                    raise ValueError("Ninja sandbox API URL requires an sk_sandbox_ secret key.")
+            elif not ninja_key.startswith("sk_") or ninja_key.startswith("sk_sandbox_"):
+                raise ValueError("Ninja live API URL requires a live sk_ secret key.")
         for flow_id in (self.ninja_nin_flow_id, self.ninja_bvn_flow_id):
             if flow_id and not flow_id.startswith("vf_"):
                 raise ValueError("Ninja hosted KYC flow IDs must start with 'vf_'.")
