@@ -1,4 +1,3 @@
-from datetime import datetime, timezone
 
 from app.core.security import (
     create_access_token,
@@ -12,7 +11,21 @@ from app.models.verification import (
     VerificationStatus,
 )
 
+from pydantic import SecretStr
+
+from app.core.config import settings
+from app.providers.ninja_identity import NinjaIdentityProvider
 from tests.conftest import TestingSessionLocal, get_auth_email_token
+
+
+@pytest.fixture(autouse=True)
+def configure_ninja_test_provider(monkeypatch):
+    monkeypatch.setattr(settings, "ninja_api_key", SecretStr("test-ninja-secret"))
+    monkeypatch.setattr(
+        NinjaIdentityProvider,
+        "verify",
+        lambda self, **kwargs: ("accept", "ninja-test-reference"),
+    )
 
 
 def _register_and_login(client, caplog, email):
@@ -80,7 +93,8 @@ def test_verification_requires_authentication(client):
 
     response = client.post(
         "/api/v1/verification/me",
-        json={"identity_type": "bvn"},
+        json={"identity_type": "bvn",
+            "id_number": "77777777777"},
     )
 
     assert response.status_code == 401
@@ -115,7 +129,8 @@ def test_unverified_user_cannot_start_verification(client):
             "Authorization": f"Bearer {access_token}"
         },
         json={
-            "identity_type": "bvn"
+            "identity_type": "bvn",
+            "id_number": "77777777777"
         },
     )
 
@@ -137,7 +152,8 @@ def test_user_must_complete_profile_before_verification(
         "/api/v1/verification/me",
         headers=headers,
         json={
-            "identity_type": "bvn"
+            "identity_type": "bvn",
+            "id_number": "77777777777"
         },
     )
 
@@ -162,7 +178,8 @@ def test_user_can_start_bvn_verification(
         "/api/v1/verification/me",
         headers=headers,
         json={
-            "identity_type": "bvn"
+            "identity_type": "bvn",
+            "id_number": "77777777777"
         },
     )
 
@@ -172,15 +189,15 @@ def test_user_can_start_bvn_verification(
 
     assert data["verification"]["identity_type"] == "bvn"
 
-    assert data["verification"]["status"] == "not_started"
+    assert data["verification"]["status"] == "approved"
 
     assert data["verification"]["country_code"] == "NG"
 
-    assert data["verification"]["provider_name"] is None
+    assert data["verification"]["provider_name"] == "ninja"
 
-    assert data["verification"]["provider_status"] is None
+    assert data["verification"]["provider_status"] == "accept"
 
-    assert data["verification"]["submitted_at"] is None
+    assert data["verification"]["submitted_at"] is not None
 
 
 def test_user_can_start_nin_verification(
@@ -200,7 +217,8 @@ def test_user_can_start_nin_verification(
         "/api/v1/verification/me",
         headers=headers,
         json={
-            "identity_type": "nin"
+            "identity_type": "nin",
+            "id_number": "77777777777"
         },
     )
 
@@ -226,7 +244,8 @@ def test_duplicate_active_verification_is_rejected(
         "/api/v1/verification/me",
         headers=headers,
         json={
-            "identity_type": "bvn"
+            "identity_type": "bvn",
+            "id_number": "77777777777"
         },
     )
 
@@ -236,7 +255,8 @@ def test_duplicate_active_verification_is_rejected(
         "/api/v1/verification/me",
         headers=headers,
         json={
-            "identity_type": "nin"
+            "identity_type": "nin",
+            "id_number": "77777777777"
         },
     )
 
@@ -260,7 +280,8 @@ def test_user_can_retrieve_verification_status(
         "/api/v1/verification/me",
         headers=headers,
         json={
-            "identity_type": "bvn"
+            "identity_type": "bvn",
+            "id_number": "77777777777"
         },
     )
 
