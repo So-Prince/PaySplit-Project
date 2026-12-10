@@ -62,19 +62,24 @@ content and contact details are not copied into analytics.
 
 ## Provider-dependent release blockers
 
-The codebase has a provider-neutral salary-account boundary and a Paystack
-payout adapter. A real collection provider and a real KYC provider are not
-selected in PRD v1.2. Their production integrations cannot be safely guessed.
-Provider selection, API contracts, account/identity semantics, settlement
-finality, fees, limits and legal requirements must be confirmed before those
-integrations can be enabled.
+HePaid is PaySplit's sole payment gateway. Paystack is not an active provider
+or fallback; historical Paystack financial and audit records must remain
+available. Ninja may remain the KYC provider and is independent of the payment
+gateway decision.
 
-Paystack connectivity can be checked without moving money:
+The HePaid provider client, virtual-account provisioning/reconciliation,
+webhook intake, incoming-payment verification and payout lifecycle are
+implemented in the integration branch and covered by mocked provider tests.
+No live HePaid sandbox transaction has yet been executed. Production API
+availability, organization settlement model, balance/funding evidence,
+fees/limits, operational support and legal requirements remain unconfirmed.
 
-```bash
-python -m app.workers.payout_preflight
-```
+Do not treat mocked provider tests as evidence of external connectivity.
+Do not enable live collection or payout flags until the HePaid production
+contract, balance-held settlement model, funding reconciliation and approvals
+are confirmed. Keep the live and settlement flags disabled in the meantime.
 
-This performs read-only bank-directory and NGN-balance checks. It does not
-validate a transfer, payout settlement, fees, funding or reconciliation. Live
-dispatch remains governed by the existing fail-closed payout configuration.
+The Ninja verify-mode adapter is present for Nigerian BVN/NIN matching.
+Liveness provider integration and complete regional verification workflows
+remain outstanding; a successful identity-match verdict alone must not
+unlock financial functionality when liveness is required.
