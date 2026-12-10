@@ -343,3 +343,26 @@ These changes have been committed, but their CI run is separate from the earlier
 - Added regression tests proving that empty and malformed statements create no statement or statement-line records.
 - This is input-integrity hardening only. It does not authenticate provider statements, reconcile HePaid's live settlement account, or post/adjust financial journals.
 - The latest CI run must be checked against the final branch head because a workflow triggered by the service commit may not include a later test-only commit.
+
+
+### Phase 7 backend implementation — 2026-12-10
+
+The following administrator backend foundation has now been added:
+- Dedicated administrator identity, session and audit-log models with an Alembic migration.
+- Out-of-band administrator provisioning command; no public administrator signup or customer-to-admin promotion endpoint.
+- Dedicated admin token type and session validation, independent of customer authentication.
+- Password plus TOTP MFA, encrypted TOTP secrets, replay protection and per-account temporary lockout.
+- Ten-minute admin access tokens, server-side session expiry and immediate logout revocation.
+- Deny-by-default role dependency with a limited role allowlist.
+- Aggregate-only operations overview and restricted, paginated audit-log read API.
+- Append-only audit log protection in ORM operations and PostgreSQL trigger.
+
+This is a backend-only implementation. No frontend/dashboard UI was built.
+
+Not yet complete:
+- External edge/IP rate limiting, bot protection, MFA recovery, alerting and formal access-review process.
+- Database-role separation, audit retention/export, independent security review and production migration rehearsal.
+- Support case detail, compliance review, finance settlement close, maker/checker approvals and any privileged financial operations.
+- No admin pay-in, payout retry, account mutation or customer impersonation endpoint has been implemented.
+
+The migration and new tests must pass the final branch CI before this work is considered verified. The implementation is not production-approved.
