@@ -44,6 +44,8 @@ jobs:
           pip install -r requirements.txt
       - name: Compile application and migration modules
         run: python -m compileall -q app migrations
+      - name: List Alembic migration heads
+        run: alembic heads
       - name: Apply Alembic migrations on PostgreSQL
         env:
           DATABASE_URL: postgresql+psycopg://paysplit:paysplit@localhost:5432/paysplit
