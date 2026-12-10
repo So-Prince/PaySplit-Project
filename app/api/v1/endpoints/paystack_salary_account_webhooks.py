@@ -5,7 +5,6 @@ assign a DVA or persist the raw webhook payload; asynchronous processing must
 perform those provider calls after the event has been durably recorded.
 """
 import hashlib
-import hmac
 import json
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
@@ -15,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
+from app.services.paystack_webhooks import verify_paystack_signature
 from app.models.salary_provisioning import (
     SalaryProvisioningEvent,
     SalaryProvisioningEventStatus,
@@ -30,24 +30,22 @@ IDENTIFICATION_EVENTS = {
 MAX_WEBHOOK_BYTES = 64 * 1024
 
 
-def _webhook_secret() -> str | None:
-    secret = settings.paystack_webhook_secret or settings.paystack_secret_key
-    if secret is None:
-        return None
-    value = secret.get_secret_value()
-    return value if value else None
-
-
-def _valid_signature(raw_body: bytes, signature: str | None) -> bool:
-    secret = _webhook_secret()
-    if not secret or not signature:
-        return False
-    expected = hmac.new(
-        secret.encode("utf-8"),
-        raw_body,
-        hashlib.sha512,
-    ).hexdigest()
-    return hmac.compare_digest(expected, signature.strip())
+def _valid_signature(raw_body: bytes, request: Request) -> bool:
+    return verify_paystack_signature(
+        raw_body=raw_body,
+        paystack_signature=request.headers.get("paystack-signature"),
+        legacy_signature=request.headers.get("x-paystack-signature"),
+        webhook_signing_secret=(
+            settings.paystack_webhook_secret.get_secret_value()
+            if settings.paystack_webhook_secret
+            else None
+        ),
+        legacy_secret_key=(
+            settings.paystack_secret_key.get_secret_value()
+            if settings.paystack_secret_key
+            else None
+        ),
+    )
 
 
 def _customer_code(data: dict) -> str | None:
@@ -65,10 +63,6 @@ def _customer_code(data: dict) -> str | None:
 @router.post("/salary-account-identification", status_code=status.HTTP_200_OK)
 async def receive_salary_account_identification_webhook(
     request: Request,
-    x_paystack_signature: str | None = Header(
-        default=None,
-        alias="x-paystack-signature",
-    ),
     db: Session = Depends(get_db),
 ):
     """Verify and persist Paystack's asynchronous customer-identification event."""
@@ -79,7 +73,7 @@ async def receive_salary_account_identification_webhook(
     if len(raw_body) > MAX_WEBHOOK_BYTES:
         raise HTTPException(status_code=413, detail="Webhook payload is too large.")
 
-    if not _valid_signature(raw_body, x_paystack_signature):
+    if not _valid_signature(raw_body, request):
         raise HTTPException(
             status_code=401,
             detail="Paystack webhook signature is missing or invalid.",
