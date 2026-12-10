@@ -138,6 +138,13 @@ def process_charge_outbox_item(
         raw_body=safe_normalized_body,
     )
 
+    if account_matches and record.processing_status not in {
+        PaymentEventStatus.POSTED,
+        PaymentEventStatus.DUPLICATE,
+        PaymentEventStatus.IGNORED,
+    }:
+        record.salary_account_id = salary_account.id
+
     if record.processing_status not in {
         PaymentEventStatus.POSTED,
         PaymentEventStatus.DUPLICATE,
