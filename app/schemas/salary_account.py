@@ -1,5 +1,7 @@
 from datetime import date, datetime
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -61,3 +63,20 @@ class SalaryReceiptListItem(BaseModel):
     description: str | None
     created_at: datetime
     posted_at: datetime | None
+
+
+
+class PaystackDvaValidationRequest(BaseModel):
+    """One-time, consented inputs for Financial Services DVA validation.
+
+    Values are forwarded to Paystack only and must never be persisted or logged.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    consent_to_identity_validation: Literal[True]
+    bvn: str = Field(min_length=11, max_length=11, pattern=r"^\d{11}$")
+    bank_account_number: str = Field(
+        min_length=10, max_length=10, pattern=r"^\d{10}$"
+    )
+    bank_code: str = Field(min_length=3, max_length=6, pattern=r"^\d{3,6}$")
