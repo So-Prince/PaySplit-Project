@@ -275,6 +275,54 @@ class HePaidClient:
             provider_id=str(data.get("id") or "") or None,
         )
 
+    def get_virtual_account(self, *, reference: str) -> HePaidVirtualAccount:
+        """Fetch the latest virtual-account state by our creation reference."""
+        if not reference or len(reference) > 100 or not all(
+            ch.isalnum() or ch in "_.:-" for ch in reference
+        ):
+            raise ValueError("HePaid virtual-account reference is invalid.")
+        data = self._request("GET", f"/virtual-accounts/{reference}")
+        if not isinstance(data, dict):
+            raise HePaidError(
+                "HePaid returned an invalid virtual-account response.",
+                code="provider_invalid_response",
+            )
+        returned_reference = data.get("reference")
+        currency = str(data.get("currency") or "").upper()
+        status = str(data.get("status") or "")
+        if returned_reference != reference or currency != "NGN":
+            raise HePaidError(
+                "HePaid virtual-account response failed reference or currency validation.",
+                code="provider_response_mismatch",
+            )
+        if status not in {"Pending", "Active", "Deallocated", "Failed"}:
+            raise HePaidError(
+                "HePaid returned an unsupported virtual-account status.",
+                code="provider_invalid_response",
+            )
+        accounts = data.get("accounts")
+        if not isinstance(accounts, list):
+            raise HePaidError(
+                "HePaid returned an invalid virtual-account number list.",
+                code="provider_invalid_response",
+            )
+        safe_accounts = tuple(
+            {
+                "bankCode": str(item.get("bankCode") or ""),
+                "bankName": str(item.get("bankName") or ""),
+                "accountNumber": str(item.get("accountNumber") or ""),
+                "accountName": str(item.get("accountName") or ""),
+            }
+            for item in accounts if isinstance(item, dict)
+        )
+        return HePaidVirtualAccount(
+            reference=reference,
+            status=status,
+            currency_code=currency,
+            accounts=safe_accounts,
+            provider_id=str(data.get("id") or "") or None,
+        )
+
     def verify_transaction(self, *, reference: str, idempotency_key: str) -> dict:
         if not reference or len(reference) > 100 or not all(ch.isalnum() or ch in "_.:-" for ch in reference):
             raise ValueError("HePaid transaction reference is invalid.")
