@@ -619,7 +619,8 @@ def execute_split_for_salary_receipt(
                 # Existing Paystack beneficiaries must be re-verified with
                 # HePaid before they can receive new payout reservations.
                 skip_reason = "beneficiary_requires_hepaid_reverification"
-            elif beneficiary.currency_code != receipt.currency_code:
+            elif receipt.currency_code != "NGN":
+                # The supplied HePaid collection and payout contracts support NGN today.
                 skip_reason = "currency_mismatch"
             elif requested_minor <= 0:
                 skip_reason = "rounded_allocation_is_zero"
