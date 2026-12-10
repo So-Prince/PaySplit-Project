@@ -23,6 +23,7 @@ class PayoutReconciliationError(Exception):
 
 _PENDING_PROVIDER_STATUSES = {
     "pending",
+    "processing",
     "otp",
     "received",
     "queued",
@@ -37,7 +38,7 @@ def apply_verified_transfer(
     provider_transfer: ProviderTransfer,
 ) -> PayoutTransfer:
     """
-    Apply a transfer status obtained from Paystack's authenticated verify API.
+    Apply a transfer status obtained from the configured provider's authenticated verify API.
 
     The provider call must happen before entering this database transaction.
     This function validates the immutable reference, amount and currency
