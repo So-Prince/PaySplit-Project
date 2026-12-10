@@ -107,14 +107,24 @@ class HePaidClient:
                 method, path, params=params, json=json_body, headers=headers
             )
         except httpx.TimeoutException as exc:
+            if method.upper() in {"GET", "HEAD"}:
+                raise HePaidError(
+                    "HePaid read request timed out; retry the read-only request.",
+                    code="gateway_unavailable", retryable=True,
+                ) from exc
             raise HePaidError(
-                "HePaid request timed out; reconcile the existing reference before retrying.",
+                "HePaid write request timed out; reconcile the existing reference before retrying.",
                 code="provider_outcome_unknown", retryable=False,
             ) from exc
         except httpx.RequestError as exc:
+            if method.upper() in {"GET", "HEAD"}:
+                raise HePaidError(
+                    "HePaid is temporarily unreachable.",
+                    code="gateway_unavailable", retryable=True,
+                ) from exc
             raise HePaidError(
-                "HePaid is temporarily unreachable.",
-                code="gateway_unavailable", retryable=True,
+                "HePaid write request outcome is unknown; reconcile the existing reference before retrying.",
+                code="provider_outcome_unknown", retryable=False,
             ) from exc
 
         try:
