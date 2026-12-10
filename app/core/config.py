@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     # Ninja identity verification. Sandbox is the safe default.
     ninja_api_key: SecretStr | None = None
     ninja_base_url: str = "https://api.sandbox.ninja.boucloud.io"
+    # Fail closed until the product/compliance liveness requirement is confirmed.
+    kyc_liveness_required: bool = True
 
     log_level: str = "INFO"
 
