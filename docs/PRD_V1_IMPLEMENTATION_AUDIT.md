@@ -378,3 +378,48 @@ The FR-29 to FR-33 statuses above were updated after implementation of the backe
 - `GET /api/v1/admin/audit-logs`: compliance/super-admin only, bounded pagination.
 
 The source-to-test traceability remains incomplete for all 33 FRs. This update is limited to the administrator requirements evidenced by the new backend implementation. Frontend acceptance criteria remain out of scope for this implementation.
+
+
+## Backend source-to-test traceability map (Phase 1 follow-up)
+
+This map identifies the primary backend source areas and existing test modules associated with each FR. It is a navigation/coverage map, not proof that every acceptance criterion has passed. A test module may cover only a subset of the requirement. Items marked "gap" require additional tests or product/provider evidence.
+
+| FR | Primary backend source | Existing test evidence | Remaining evidence gap |
+|---|---|---|---|
+| FR-01 | `endpoints/auth.py`, `models/auth.py`, `services/email_outbox.py` | `test_auth.py`, `test_email_worker.py` | Email provider delivery, resend throttling and end-to-end email acceptance |
+| FR-02 | `endpoints/onboarding.py`, `services/eligibility.py` | `test_onboarding.py`, `test_eligibility.py` | Resumable client journey is frontend acceptance and excluded here |
+| FR-03 | `endpoints/users.py`, `services/phone.py`, `models/user.py` | `test_profile.py` | Supported-country matrix and full regional phone acceptance |
+| FR-04 | `endpoints/verification.py`, `models/verification.py`, Ninja provider adapter | `test_verification.py` | Liveness provider integration and jurisdiction coverage |
+| FR-05 | `endpoints/verification.py`, `models/verification.py` | `test_verification.py` | Complete state-transition matrix, retries and re-verification |
+| FR-06 | `services/eligibility.py`, financial-operation dependencies | `test_eligibility.py` | Endpoint-by-endpoint bypass and adversarial authorization matrix |
+| FR-07 | `endpoints/salary_accounts.py`, `services/salary_accounts.py`, `services/salary_provisioning.py`, HePaid provider | `test_salary_accounts.py`, `test_salary_provisioning.py`, `test_hepaid_salary_provider.py`, `test_salary_account_worker.py` | Real HePaid sandbox collection and balance-held settlement evidence |
+| FR-08 | No expected-salary-date backend field/route evidenced | No dedicated test evidenced | Implement expected salary day and month-end clamping; must not trigger a split |
+| FR-09 | `endpoints/wallets.py`, `models/destinations.py`, `services/destinations.py` | `test_wallets.py` | Full category and destination validation matrix |
+| FR-10 | `endpoints/wallets.py`, `services/financial_visibility.py`, ledger balance service | `test_financial_visibility.py`, `test_wallets.py` | Complete pending/returned/unavailable balance acceptance |
+| FR-11 | No supported internal wallet-to-salary rail evidenced | No test evidenced | Blocked pending provider-supported movement contract |
+| FR-12 | `endpoints/beneficiaries.py`, `models/destinations.py`, HePaid directory provider | `test_beneficiaries.py`, `test_beneficiary_recipient_provisioning.py`, `test_hepaid_directory_provider.py` | Full beneficiary edit/revalidation acceptance |
+| FR-13 | `endpoints/beneficiaries.py`, `endpoints/transactions.py` | `test_beneficiaries.py`, `test_transactions.py` | Complete linked payout history and detail acceptance |
+| FR-14 | `endpoints/split_rules.py`, `models/split_rule.py`, `services/split_rules.py` | `test_split_rules.py` | Review/confirmation workflow is frontend acceptance and excluded |
+| FR-15 | `services/split_rules.py`, `services/split_execution.py` | `test_split_rules.py`, `test_split_preview_processed_rules.py`, `test_financial_correctness_regressions.py` | Exhaustive priority, allocation and rounding matrix |
+| FR-16 | `endpoints/split_rules.py`, `services/eligibility.py` | `test_split_rules.py`, `test_eligibility.py` | Backend activation invariants and client confirmation acceptance |
+| FR-17 | `endpoints/split_rules.py`, `services/split_rules.py` | `test_split_rules.py` | Historical snapshot and destination-change acceptance |
+| FR-18 | `endpoints/split_executions.py`, `services/split_execution.py`, payout workers | `test_split_execution_history.py`, `test_payout_dispatch_worker.py`, `test_payout_worker_runtime.py` | Scheduled cycle trigger and provider-backed pay-cycle idempotency |
+| FR-19 | `services/split_execution.py`, ledger balance service | `test_financial_correctness_regressions.py`, `test_split_preview_processed_rules.py` | PostgreSQL concurrent execution and insufficient-funds matrix |
+| FR-20 | `endpoints/split_executions.py`, `models/split_execution.py` | `test_split_execution_history.py` | Full skipped-reason and immutable destination snapshot matrix |
+| FR-21 | No customer dashboard UI in this backend repository | Backend financial summary endpoints only | UI acceptance excluded; ensure APIs remain ledger-consistent |
+| FR-22 | `endpoints/transactions.py`, `services/financial_visibility.py` | `test_transactions.py`, `test_financial_visibility.py` | All provider lifecycle states and pagination boundary matrix |
+| FR-23 | `services/statements.py`, `endpoints/transactions.py` | `test_statements.py`, `test_transactions.py` | External PDF rendering/download and full receipt content acceptance |
+| FR-24 | `endpoints/notifications.py`, `services/notifications.py`, email outbox/worker | `test_notifications.py`, `test_email_worker.py` | Configured SMTP delivery and all PRD email trigger acceptance |
+| FR-25 | `endpoints/users.py`, `endpoints/salary_accounts.py`, profile/salary models | `test_profile.py`, `test_salary_accounts.py` | Expected salary date, account closure and sensitive-change acceptance |
+| FR-26 | `core/dependencies.py`, auth, encryption, webhook and data services | `test_auth.py`, `test_eligibility.py`, webhook tests, privacy regressions | Formal object-level authorization, retention and threat-model review |
+| FR-27 | `models/ledger.py`, `models/journal.py`, ledger posting/balance/reversal services | `test_journal_models.py`, `test_ledger_posting.py`, `test_ledger_balances.py`, `test_ledger_reversals.py` | Independent accounting review and provider-statement end-to-end proof |
+| FR-28 | Incoming payment, webhook, payout outbox/attempt/reconciliation services | `test_incoming_payments.py`, `test_hepaid_webhooks.py`, payout outbox/attempt/reconciliation tests | Live HePaid duplicate, timeout, reversal and settlement proof |
+| FR-29 | `endpoints/admin.py`, `models/admin.py`, admin security/audit services | `test_admin_security.py` | Edge/IP rate limiting, MFA recovery, production monitoring and access review |
+| FR-30 | `endpoints/admin.py` aggregate overview | `test_admin_security.py` | Individual customer/support case access intentionally not implemented |
+| FR-31 | No admin transaction/destination/rule inspection routes | No test evidenced | Role-scoped masked operational views remain unimplemented |
+| FR-32 | No admin pay-in route | No test evidenced | Blocked pending isolated HePaid sandbox and verified incoming-payment flow |
+| FR-33 | No admin profile/settings routes | No test evidenced | Admin self-service profile and role review remain unimplemented |
+
+### Traceability exit status
+
+The primary source/test map now exists for all 33 backend FRs. The full Phase 1 exit criteria are **not yet met**: every Must-have acceptance criterion still needs an explicit pass/fail test mapping, the expected-salary-date requirement is missing, and external/provider-dependent acceptance remains blocked. Frontend-only acceptance is excluded from this backend delivery and must not be represented as implemented.
