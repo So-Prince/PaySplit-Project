@@ -61,6 +61,27 @@ persisted by PaySplit. An account is activated only after HePaid returns an
 `Active` account with valid bank details; the account number is encrypted
 before it is stored.
 
+
+Pending HePaid virtual accounts are reconciled using the original provider
+reference. Run one bounded reconciliation cycle:
+
+```bash
+python -m app.workers.hepaid_virtual_accounts --once
+```
+
+A continuously supervised worker can poll at a controlled interval:
+
+```bash
+python -m app.workers.hepaid_virtual_accounts --poll-interval 60 --batch-size 20
+```
+
+The worker activates only an `Active` account with validated NGN bank
+details, encrypts the account number before persistence, leaves `Pending`
+accounts unresolved, and records `Failed`/`Deallocated` outcomes as failed.
+It uses the read-only `GET /v1/virtual-accounts/{reference}` endpoint and
+never repeats account creation. The worker remains gated by confirmed
+balance-held settlement.
+
 ## Phase 9 — Financial visibility and statements
 
 Financial balances are derived from posted double-entry ledger entries. The
