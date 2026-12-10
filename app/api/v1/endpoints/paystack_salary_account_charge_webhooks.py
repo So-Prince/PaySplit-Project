@@ -63,7 +63,7 @@ async def receive_paystack_salary_account_charge_webhook(
 
     data = payload.get("data")
     reference = data.get("reference") if isinstance(data, dict) else None
-    if not isinstance(reference, str) or not reference.strip() or len(reference) > 150:
+    if not isinstance(reference, str) or not reference.strip() or len(reference) > 100:
         raise HTTPException(status_code=422, detail="Paystack transaction reference is missing or invalid.")
 
     reference = reference.strip()
