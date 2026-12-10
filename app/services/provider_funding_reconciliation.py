@@ -86,7 +86,16 @@ def reconcile_provider_funding_statement(
     if len(currency) != 3 or not currency.isalpha():
         raise ProviderFundingReconciliationError("Statement currency must be a three-letter code.")
 
-    normalized_lines = [_normalise_line(line) for line in lines]
+    try:
+        normalized_lines = [_normalise_line(line) for line in lines]
+    except TypeError as exc:
+        raise ProviderFundingReconciliationError(
+            "Statement lines must be an iterable of statement-line objects."
+        ) from exc
+    if not normalized_lines:
+        raise ProviderFundingReconciliationError(
+            "A provider funding statement must contain at least one line."
+        )
     normalized_lines.sort(key=lambda item: item["entry_reference"])
     seen_references = set()
     for line in normalized_lines:
