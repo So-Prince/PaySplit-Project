@@ -24,10 +24,7 @@ from app.models.salary_provisioning import (
     SalaryProvisioningRequest,
     SalaryProvisioningStatus,
 )
-from app.providers.salary_accounts.factory import (
-    ProviderNotConfiguredError,
-    get_salary_account_provider,
-)
+from app.providers.salary_accounts.factory import get_salary_account_provider
 from app.services.payout_outbox import claim_outbox_events, complete_outbox_event
 
 logger = logging.getLogger("paysplit.workers.salary_accounts")
@@ -66,8 +63,12 @@ def process_identification_outbox_item(
         .where(SalaryProvisioningEvent.id == event_id)
         .with_for_update()
     )
-    if event is None or event.provider_name != "paystack":
-        raise RuntimeError("Paystack provisioning event was not found.")
+    if (
+        event is None
+        or event.provider_name != "paystack"
+        or event.event_type != payload.get("event_type")
+    ):
+        raise RuntimeError("Paystack provisioning event was not found or did not match the outbox event.")
 
     if event.processing_status == SalaryProvisioningEventStatus.PROCESSED:
         complete_outbox_event(db, event_id=outbox.id)
