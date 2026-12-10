@@ -9,6 +9,7 @@ class AdminLoginRequest(BaseModel):
 
 class AdminTokenResponse(BaseModel):
     access_token: str
+    refresh_token: str
     token_type: str = "bearer"
     expires_in: int
     admin_id: int
