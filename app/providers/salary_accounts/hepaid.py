@@ -27,6 +27,10 @@ class HePaidSalaryAccountProvider:
     def close(self) -> None:
         self._client.close()
 
+    def get_virtual_account(self, reference: str):
+        """Return the latest provider state for a previously-created account."""
+        return self._client.get_virtual_account(reference=reference)
+
     def request_salary_account(
         self, request: SalaryAccountProvisioningRequest
     ) -> SalaryAccountProviderResult:
