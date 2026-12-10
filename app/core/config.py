@@ -37,6 +37,13 @@ class Settings(BaseSettings):
     paystack_base_url: str = "https://api.paystack.co"
     paystack_dva_preferred_bank: str = "test-bank"
 
+    # HePaid is the selected payment gateway. The test API is the only
+    # available environment until HePaid deploys its production API.
+    hepaid_secret_key: SecretStr | None = None
+    hepaid_webhook_secret: SecretStr | None = None
+    hepaid_base_url: str = "https://hepaid-be-dev-14573850302.europe-west1.run.app/v1"
+    hepaid_live_api_available: bool = False
+
     # Ninja identity verification. Sandbox is the safe default.
     ninja_api_key: SecretStr | None = None
     ninja_base_url: str = "https://api.sandbox.ninja.boucloud.io"
@@ -101,6 +108,14 @@ class Settings(BaseSettings):
 
         self.salary_account_currency_code = currency
 
+        if environment in {"production", "prod"} and provider == "hepaid":
+            if self.hepaid_secret_key is None or not self.hepaid_secret_key.get_secret_value().strip():
+                raise ValueError("HEPAID_SECRET_KEY is required for production salary-account provisioning.")
+            if self.hepaid_webhook_secret is None or not self.hepaid_webhook_secret.get_secret_value().strip():
+                raise ValueError("HEPAID_WEBHOOK_SECRET is required for production salary-account provisioning.")
+            if self.salary_account_encryption_key is None or not self.salary_account_encryption_key.get_secret_value().strip():
+                raise ValueError("SALARY_ACCOUNT_ENCRYPTION_KEY is required for production salary-account provisioning.")
+
         if environment in {"production", "prod"} and provider == "paystack":
             if (
                 self.paystack_secret_key is None
@@ -141,26 +156,36 @@ class Settings(BaseSettings):
                 )
 
         payout_provider = self.payout_provider.strip().lower()
-        if payout_provider not in {"disabled", "paystack"}:
-            raise ValueError("PAYOUT_PROVIDER must be 'disabled' or 'paystack'.")
+        if payout_provider not in {"disabled", "paystack", "hepaid"}:
+            raise ValueError("PAYOUT_PROVIDER must be 'disabled', 'paystack' (legacy), or 'hepaid'.")
         self.payout_provider = payout_provider
         self.paystack_base_url = self.paystack_base_url.rstrip("/")
+        self.hepaid_base_url = self.hepaid_base_url.rstrip("/")
+        if not self.hepaid_base_url.startswith("https://"):
+            raise ValueError("HEPAID_BASE_URL must use HTTPS.")
+        if environment in {"production", "prod"} and (
+            provider == "hepaid" or payout_provider == "hepaid"
+        ):
+            if not self.hepaid_live_api_available or self.hepaid_base_url != "https://api.hepaid.com/v1":
+                raise ValueError("HePaid production API is not confirmed available; live integration is blocked.")
         self.ninja_base_url = self.ninja_base_url.rstrip("/")
         if not self.ninja_base_url.startswith("https://"):
             raise ValueError("NINJA_BASE_URL must use HTTPS.")
 
         if self.payout_live_enabled:
-            if payout_provider != "paystack":
-                raise ValueError("Live payouts require PAYOUT_PROVIDER=paystack.")
-            if self.paystack_secret_key is None:
-                raise ValueError("PAYSTACK_SECRET_KEY is required for live payouts.")
-            if self.paystack_webhook_secret is None:
-                raise ValueError("PAYSTACK_WEBHOOK_SECRET is required for live payouts.")
+            if payout_provider not in {"paystack", "hepaid"}:
+                raise ValueError("Live payouts require a configured payout provider.")
+            if payout_provider == "paystack" and self.paystack_secret_key is None:
+                raise ValueError("PAYSTACK_SECRET_KEY is required for legacy Paystack payouts.")
+            if payout_provider == "paystack" and self.paystack_webhook_secret is None:
+                raise ValueError("PAYSTACK_WEBHOOK_SECRET is required for legacy Paystack payouts.")
+            if payout_provider == "hepaid":
+                if self.hepaid_secret_key is None or self.hepaid_webhook_secret is None:
+                    raise ValueError("HEPAID_SECRET_KEY and HEPAID_WEBHOOK_SECRET are required for live payouts.")
+                if not self.hepaid_live_api_available:
+                    raise ValueError("HePaid production API availability has not been confirmed.")
             if not self.payout_funding_confirmed:
-                raise ValueError(
-                    "Live payouts are blocked until the Paystack funding and "
-                    "settlement path has been explicitly confirmed."
-                )
+                raise ValueError("Live payouts are blocked until the provider funding and settlement path has been explicitly confirmed.")
 
         if self.smtp_port < 1 or self.smtp_port > 65535:
             raise ValueError("SMTP_PORT must be between 1 and 65535.")

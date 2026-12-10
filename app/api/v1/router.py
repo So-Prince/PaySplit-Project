@@ -4,6 +4,7 @@ from app.api.v1.endpoints import (
     auth,
     beneficiaries,
     health,
+    hepaid_webhooks,
     notifications,
     onboarding,
     payment_webhooks,
@@ -39,6 +40,7 @@ api_router.include_router(transactions.router)
 # Salary account and incoming salary payments
 api_router.include_router(salary_accounts.router)
 api_router.include_router(payment_webhooks.router)
+api_router.include_router(hepaid_webhooks.router)
 api_router.include_router(paystack_salary_account_webhooks.router)
 api_router.include_router(paystack_salary_account_assignment_webhooks.router)
 api_router.include_router(paystack_salary_account_charge_webhooks.router)
