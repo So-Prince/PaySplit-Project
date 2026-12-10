@@ -104,3 +104,47 @@ def test_paystack_validation_timeout_preserves_only_customer_reference():
     assert error.value.provider_request_reference == "CUS_uncertain_123"
     assert "22222222222" not in str(error.value)
     assert "0111111111" not in str(error.value)
+
+
+
+def test_paystack_provider_requests_dva_assignment_after_identification_success():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(
+            200,
+            json={"status": True, "data": {"id": 987654}},
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        provider = PaystackSalaryAccountProvider(
+            secret_key="sk_test_example",
+            preferred_bank="test-bank",
+            client=client,
+        )
+        result = provider.assign_dedicated_account(
+            customer_code="CUS_test_assignment_001"
+        )
+
+    assert result["assignment_requested"] is True
+    assert result["customer_code"] == "CUS_test_assignment_001"
+    assert calls[0].url.path == "/dedicated_account"
+    assert json.loads(calls[0].content) == {
+        "customer": "CUS_test_assignment_001",
+        "preferred_bank": "test-bank",
+    }
+
+
+def test_paystack_provider_rejects_invalid_customer_code_before_assignment():
+    provider = PaystackSalaryAccountProvider(
+        secret_key="sk_test_example",
+        client=httpx.Client(transport=httpx.MockTransport(
+            lambda request: httpx.Response(500)
+        )),
+    )
+    try:
+        with pytest.raises(PaystackProviderError):
+            provider.assign_dedicated_account(customer_code="not-a-customer")
+    finally:
+        provider.client.close()
