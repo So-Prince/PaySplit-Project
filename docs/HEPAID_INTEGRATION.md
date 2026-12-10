@@ -45,11 +45,14 @@ Branch: `feature/hepaid-provider-integration`
 
 - HePaid's supplied API documentation does not expose an organization balance
   endpoint. Automated available-balance preflight is therefore unavailable.
-- HePaid virtual-account creation may return Pending. The current adapter
-  preserves that as an unresolved provisioning request, but a provider-backed
-  GET/reconciliation worker for pending virtual accounts is not complete. The
-  exact Get Virtual Account endpoint contract is still needed before this can
-  be implemented safely.
+- HePaid virtual-account creation may return Pending. The integration now
+  reconciles by `GET /v1/virtual-accounts/{reference}` using the original
+  provider reference. The bounded worker `python -m
+  app.workers.hepaid_virtual_accounts --once` activates only an Active account
+  with complete bank details (account number encrypted at rest), leaves
+  Pending accounts unresolved, and marks Failed/Deallocated accounts failed.
+  It never repeats the create request. The provider lookup contract is covered
+  by mocked HTTP tests; no live HePaid sandbox request has been run.
 - Provider funding-statement ingestion and the Model A pooled-funding movement
   still require the Get balances contract plus authenticated HePaid statement
   evidence and reconciliation. Do not infer available funds or mark funding
