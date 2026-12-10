@@ -218,7 +218,11 @@ A local or hosted demonstration must use isolated test data and clearly identify
 | `docs/PRD_V1_IMPLEMENTATION_AUDIT.md` | FR-01 to FR-33 implementation traceability and phase status |
 | `docs/PRD_SUCCESS_METRICS.md` | Metric definitions, event sources, formulas and limitations |
 | `docs/API_EXERCISE_GUIDE.md` | OpenAPI export, Postman import, request sequence and API testing notes |
-| `docs/TOOL_SELECTION_AND_TECHNICAL_APPROACH.md` | Technology choices, architecture, provider sandboxes, testing and hosting rationale |\n| `postman/PaySplit-Backend.postman_collection.json` | Importable Postman collection for core API workflows |\n| `scripts/export_openapi.py` | Reproducible exporter for the FastAPI OpenAPI JSON document |\n| `.github/workflows/openapi-export.yml` | CI workflow that validates and uploads a downloadable OpenAPI artifact |\n| `docs/PHASE_2_NINJA_KYC_SETUP.md` | Ninja Sandbox/Live setup, hosted flows and webhook acceptance |
+| `docs/TOOL_SELECTION_AND_TECHNICAL_APPROACH.md` | Technology choices, architecture, provider sandboxes, testing and hosting rationale |
+| `postman/PaySplit-Backend.postman_collection.json` | Importable Postman collection for core API workflows |
+| `scripts/export_openapi.py` | Reproducible exporter for the FastAPI OpenAPI JSON document |
+| `.github/workflows/openapi-export.yml` | CI workflow that validates and uploads a downloadable OpenAPI artifact |
+| `docs/PHASE_2_NINJA_KYC_SETUP.md` | Ninja Sandbox/Live setup, hosted flows and webhook acceptance |
 | `docs/PHASE_3_6_PROVIDER_ACCEPTANCE_RUNBOOK.md` | HePaid collection and payout acceptance matrices |
 | `docs/PHASE_9_PRODUCTION_SECURITY_RUNBOOK.md` | Security controls, operational prerequisites and remaining gaps |
 | `docs/PHASE_11_REGULATORY_PRODUCTION_READINESS.md` | Regulatory, partner, operational and production release gates |
