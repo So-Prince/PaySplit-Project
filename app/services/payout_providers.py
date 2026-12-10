@@ -5,6 +5,7 @@ from typing import Any, Protocol
 import httpx
 
 from app.core.config import settings
+from app.providers.hepaid import HePaidClient, HePaidError
 
 
 class PayoutProviderError(Exception):
@@ -318,10 +319,103 @@ class PaystackProvider:
         return 0
 
 
+class HePaidPayoutDirectoryProvider:
+    """HePaid bank-directory and account-resolution adapter.
+
+    HePaid does not create reusable recipient objects. Transfer initiation is
+    intentionally handled by the HePaid transfer workflow, not this legacy
+    recipient-oriented interface.
+    """
+
+    name = "hepaid"
+
+    def __init__(self, *, client: HePaidClient | None = None):
+        if client is not None:
+            self._client = client
+        else:
+            if settings.hepaid_secret_key is None:
+                raise PayoutProviderError(
+                    "HePaid is not configured.", code="provider_not_configured"
+                )
+            try:
+                self._client = HePaidClient(
+                    secret_key=settings.hepaid_secret_key.get_secret_value(),
+                    base_url=settings.hepaid_base_url,
+                )
+            except (ValueError, HePaidError) as exc:
+                raise PayoutProviderError(
+                    "HePaid configuration is invalid.", code="provider_not_configured"
+                ) from exc
+
+    def close(self) -> None:
+        self._client.close()
+
+    def list_banks(self) -> list[dict[str, str]]:
+        try:
+            return [
+                {"code": bank.code, "name": bank.name, "logoUrl": bank.logo_url}
+                for bank in self._client.list_banks(currency="NGN")
+            ]
+        except HePaidError as exc:
+            raise PayoutProviderError(
+                str(exc), code=exc.code, retryable=exc.retryable
+            ) from exc
+
+    def resolve_account(self, *, account_number: str, bank_code: str) -> ResolvedBankAccount:
+        try:
+            result = self._client.resolve_bank_account(
+                account_number=account_number, bank_code=bank_code, currency="NGN"
+            )
+        except HePaidError as exc:
+            raise PayoutProviderError(
+                str(exc), code=exc.code, retryable=exc.retryable
+            ) from exc
+        return ResolvedBankAccount(
+            account_name=result.account_name,
+            account_number=result.account_number,
+            bank_code=result.bank_code,
+        )
+
+    def create_recipient(self, **kwargs) -> ProviderRecipient:
+        raise PayoutProviderError(
+            "HePaid does not use recipient provisioning; bank details are supplied to each transfer.",
+            code="recipient_provisioning_not_required",
+        )
+
+    def initiate_transfer(self, **kwargs) -> ProviderTransfer:
+        raise PayoutProviderError(
+            "HePaid transfer dispatch requires the beneficiary bank details and a persisted HePaid idempotency key.",
+            code="hepaid_transfer_dispatch_not_wired",
+        )
+
+    def verify_transfer(self, *, reference: str) -> ProviderTransfer:
+        try:
+            result = self._client.get_transfer(reference=reference)
+        except HePaidError as exc:
+            raise PayoutProviderError(
+                str(exc), code=exc.code, retryable=exc.retryable
+            ) from exc
+        return ProviderTransfer(
+            reference=result.reference,
+            provider_code=result.provider_id,
+            status=result.status.lower(),
+            amount_minor=result.amount_minor,
+            currency_code=result.currency_code,
+        )
+
+    def get_balance_minor(self, *, currency_code: str) -> int:
+        raise PayoutProviderError(
+            "HePaid balance retrieval is not part of the supplied API contract; use provider statements/reconciliation.",
+            code="balance_endpoint_not_documented",
+        )
+
+
 def get_payout_provider() -> PayoutProvider:
     provider_name = settings.payout_provider.lower()
     if provider_name == "paystack":
         return PaystackProvider()
+    if provider_name == "hepaid":
+        return HePaidPayoutDirectoryProvider()
     raise PayoutProviderError(
         "No payout provider is enabled.", code="provider_not_configured"
     )

@@ -44,7 +44,7 @@ def utc_now():
 def _provider_http_error(exc: PayoutProviderError) -> HTTPException:
     if exc.code in {"provider_not_configured"}:
         code = status.HTTP_503_SERVICE_UNAVAILABLE
-    elif exc.code == "account_verification_failed":
+    elif exc.code in {"account_verification_failed", "invalid_recipient"}:
         code = status.HTTP_422_UNPROCESSABLE_ENTITY
     else:
         code = status.HTTP_502_BAD_GATEWAY
@@ -153,11 +153,14 @@ def verify_saved_beneficiary_account(
         )
 
     beneficiary.account_name = resolved.account_name
-    beneficiary.account_name_source = "paystack"
+    provider_name = getattr(provider, "name", "unknown")
+    beneficiary.account_name_source = provider_name
     beneficiary.account_validation_status = "verified"
-    beneficiary.payout_provider = "paystack"
+    beneficiary.payout_provider = provider_name
     beneficiary.provider_recipient_code = None
-    beneficiary.provider_recipient_status = "not_created"
+    beneficiary.provider_recipient_status = (
+        "not_required" if provider_name == "hepaid" else "not_created"
+    )
     beneficiary.provider_recipient_attempted_at = None
     beneficiary.account_verified_at = utc_now()
     beneficiary.updated_at = utc_now()
@@ -196,7 +199,7 @@ def provision_beneficiary_recipient(
     if (
         beneficiary.account_validation_status != "verified"
         or beneficiary.account_verified_at is None
-        or beneficiary.payout_provider != "paystack"
+        or beneficiary.payout_provider not in {"paystack", "hepaid"}
         or not beneficiary.bank_code
         or not beneficiary.account_name
     ):
@@ -204,6 +207,13 @@ def provision_beneficiary_recipient(
             status_code=status.HTTP_409_CONFLICT,
             detail="Verify the beneficiary bank account before provisioning a payout recipient.",
         )
+
+    if beneficiary.payout_provider == "hepaid":
+        beneficiary.provider_recipient_status = "not_required"
+        beneficiary.provider_recipient_code = None
+        db.commit()
+        db.refresh(beneficiary)
+        return beneficiary_response_data(beneficiary)
 
     if beneficiary.provider_recipient_code:
         return beneficiary_response_data(beneficiary)
@@ -354,8 +364,9 @@ def create_beneficiary(
             )
         verified_account_name = resolved.account_name
         account_validation_status = "verified"
-        account_name_source = "paystack"
-        payout_provider = "paystack"
+        provider_name = getattr(provider, "name", "unknown")
+        account_name_source = provider_name
+        payout_provider = provider_name
 
     beneficiary = Beneficiary(
         user_id=current_user.id,
