@@ -1,368 +1,238 @@
 # PaySplit Backend
 
-PaySplit is a backend platform for automated salary allocation.
+PaySplit is a backend platform that helps users allocate incoming salary across savings and beneficiary destinations using configurable split rules. The backend exposes versioned APIs for separate web and mobile clients.
 
-The backend exposes APIs consumed by separate web and mobile applications.
+> **Project status:** Development / technical demonstration. PaySplit is **not approved for production financial use**. HePaid live API availability, balance-held settlement, payout funding and live payout dispatch remain disabled. Do not use real customer identity or financial data in a demo.
 
-## Technology Stack
+## Product overview
 
-- Python
-- FastAPI
-- PostgreSQL
-- SQLAlchemy
-- Alembic
-- Pytest
+A user configures a salary allocation plan—for example, a fixed amount to a family member, a percentage to savings, and another allocation to a second beneficiary. When an eligible salary receipt is verified and posted, PaySplit's split engine calculates allocations and records the resulting financial movements in a double-entry ledger.
 
-## Architecture
+The backend is designed around financial correctness: provider events are authenticated and deduplicated, incoming payments are verified before ledger posting, payout outcomes are reconciled with the provider, and balances are derived from posted ledger entries rather than mutable cached totals.
 
-PaySplit uses a modular monolith architecture.
+## Technology stack
 
-Business capabilities are organised into separate modules while sharing
-one application deployment and PostgreSQL database.
+| Area | Technology | Purpose |
+|---|---|---|
+| Language | Python 3.12 | Backend implementation |
+| API | FastAPI | Versioned REST API and generated OpenAPI documentation |
+| Database | PostgreSQL | Persistent application and financial records |
+| ORM / migrations | SQLAlchemy / Alembic | Data access and schema evolution |
+| Validation | Pydantic / pydantic-settings | Request, response and configuration validation |
+| Testing | pytest / HTTPX | Unit and API integration tests |
+| Identity verification | Ninja Hosted KYC | Nigerian BVN/NIN verification integration |
+| Payment gateway | HePaid | Salary-account and beneficiary payout integration |
+| CI | GitHub Actions | Automated tests and dependency checks |
 
-## Project Setup
+## Architecture at a glance
+
+PaySplit uses a **modular monolith**: one FastAPI application and PostgreSQL database, with business capabilities separated into modules. The API layer validates and authorizes requests; services implement domain workflows; SQLAlchemy models persist state; Alembic manages schema changes. Provider integrations are isolated behind provider/service modules. Durable outbox records and bounded workers handle asynchronous provider verification, payout dispatch and email delivery.
+
+The repository is backend-only. Web and mobile clients are separate consumers of the API.
+
+## Local development
+
+### Prerequisites
+
+- Ubuntu/Linux, macOS or Windows with WSL
+- Python **3.12**
+- PostgreSQL **16** (or a compatible supported PostgreSQL release)
+- Git
 
 ### 1. Clone the repository
 
 ```bash
 git clone https://github.com/So-Prince/PaySplit-Project.git
 cd PaySplit-Project
-```
-## Phase 7 — Incoming salary payments
-
-PaySplit uses HePaid virtual accounts for salary collection. HePaid webhook
-notifications are verified using the exact raw request body and the
-`HePaid-Signature` timestamped HMAC-SHA256 header. The webhook endpoint
-persists a deduplicated event and outbox message; it does not post a ledger
-entry in the HTTP request.
-
-The collection worker calls HePaid's transaction verification endpoint with a
-fresh `Idempotency-Key` for each verification call. A salary receipt is
-eligible for posting only when the verified transaction matches the signed
-event's reference and amount, has the expected NGN currency, reports
-`Succeeded`, and has source `VirtualAccount`. PaySplit then uses the existing
-incoming-payment service and Model A ledger posting path.
-
-Run one bounded collection-verification cycle:
-
-```bash
-python -m app.workers.hepaid_events --once
+git switch feature/hepaid-provider-integration
 ```
 
-The worker can also poll continuously:
+If you are intentionally working from another branch, replace the branch name with that branch. The feature branch is the current development branch; do not assume it has been merged into `main`.
+
+### 2. Create and activate a virtual environment
 
 ```bash
-python -m app.workers.hepaid_events --poll-interval 5 --batch-size 20
-```
-
-HePaid virtual-account provisioning requires explicit BVN/NIN consent. Raw
-identity numbers are forwarded to HePaid for provisioning and are not
-persisted by PaySplit. An account is activated only after HePaid returns an
-`Active` account with valid bank details; the account number is encrypted
-before it is stored.
-
-
-Pending HePaid virtual accounts are reconciled using the original provider
-reference. Run one bounded reconciliation cycle:
-
-```bash
-python -m app.workers.hepaid_virtual_accounts --once
-```
-
-A continuously supervised worker can poll at a controlled interval:
-
-```bash
-python -m app.workers.hepaid_virtual_accounts --poll-interval 60 --batch-size 20
-```
-
-The worker activates only an `Active` account with validated NGN bank
-details, encrypts the account number before persistence, leaves `Pending`
-accounts unresolved, and records `Failed`/`Deallocated` outcomes as failed.
-It uses the read-only `GET /v1/virtual-accounts/{reference}` endpoint and
-never repeats account creation. The worker remains gated by confirmed
-balance-held settlement.
-
-## Phase 9 — Financial visibility and statements
-
-Financial balances are derived from posted double-entry ledger entries. The
-application does not maintain separate cached Wallet or Salary Account
-balances.
-
-### Financial visibility endpoints
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| GET | `/api/v1/wallets` | List the authenticated user's active Wallets and ledger-backed balances |
-| GET | `/api/v1/wallets/{wallet_id}/transactions` | List activity for one owned Wallet |
-| GET | `/api/v1/salary-account/financial-summary` | Salary balance and confirmed salary-receipt totals |
-| GET | `/api/v1/salary-account/receipts` | Salary receipt history |
-| GET | `/api/v1/split-executions` | Split execution history, with status and date filters |
-| GET | `/api/v1/transactions` | Unified transaction history with filters and pagination |
-| GET | `/api/v1/transactions/{transaction_id}` | User-scoped transaction details |
-| GET | `/api/v1/transactions/{transaction_id}/receipt` | Receipt details and salary split snapshots |
-| GET | `/api/v1/transactions/export.csv` | CSV export of filtered transaction history |
-
-### PDF account statements
-
-Statements are account-specific so each statement has a meaningful opening,
-running, and closing balance. A Salary Account statement is never combined
-with a Wallet statement.
-
-- `GET /api/v1/salary-account/statement.pdf?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
-- `GET /api/v1/salary-account/statement.pdf?salary_account_id=123&start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
-- `GET /api/v1/wallets/{wallet_id}/statement.pdf?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
-
-Statement date boundaries are inclusive and interpreted in UTC. The maximum
-period is 366 calendar days and each PDF is limited to 10,000 posted
-transactions. Opening balance includes posted ledger activity before the
-period; period rows include only posted transactions with a posting timestamp.
-Pending and failed transactions are excluded. PDFs are returned as downloads
-with private, no-store cache headers.
-
-Install the PDF rendering dependency with the rest of the backend requirements:
-
-```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
+### 3. Create a local PostgreSQL database
 
-### In-app notifications
+On Ubuntu, if PostgreSQL is not already installed:
 
-PaySplit stores financial activity notifications in the database and exposes
-a user-scoped inbox. Notifications are written in the same database
-transaction as the financial event that creates them, so a rolled-back salary
-receipt or split execution cannot leave behind a success notification.
-
-Current notification events:
-
-- `salary_received`: a qualifying, settled salary payment was posted to the
-  user's Salary Account.
-- `split_execution_completed`: an automatic or manual split execution
-  completed, including its status, allocated amount, and remaining amount.
-
-Inbox endpoints:
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| GET | `/api/v1/notifications` | List notifications; supports `unread_only`, `limit`, and `offset` |
-| GET | `/api/v1/notifications/unread-count` | Return unread notification count |
-| PATCH | `/api/v1/notifications/{notification_id}/read` | Mark one notification as read |
-| POST | `/api/v1/notifications/read-all` | Mark all current user's notifications as read |
-
-Notifications are private to the authenticated user. Event deduplication keys
-prevent duplicate notification records. This release implements the in-app
-inbox; email, SMS, and push delivery require separately configured providers
-and are not represented as delivered by this feature.
-
-
-
-## Nigeria identity-provider integration (Ninja hosted KYC)
-
-PaySplit supports Nigerian BVN and NIN verification through Ninja's hosted
-KYC flows. The backend creates a one-time hosted link; the customer completes
-identity matching, selfie comparison and active liveness on Ninja's page.
-PaySplit accepts only the signed Ninja webhook as the authoritative result.
-A browser redirect is never treated as proof of verification.
-
-Configure two separate Ninja Sandbox flows, one for NIN and one for BVN. Both
-must enable `selfie_required=true` and `liveness_required=true`. Set the
-matching flow IDs and each flow's own webhook signing secret in the local
-untracked `.env` file:
-
-```env
-NINJA_API_KEY=sk_sandbox_your_sandbox_secret
-NINJA_BASE_URL=https://api.sandbox.ninja.boucloud.io
-NINJA_NIN_FLOW_ID=vf_your_nin_flow
-NINJA_NIN_WEBHOOK_SECRET=your_nin_flow_signing_secret
-NINJA_BVN_FLOW_ID=vf_your_bvn_flow
-NINJA_BVN_WEBHOOK_SECRET=your_bvn_flow_signing_secret
-KYC_LIVENESS_REQUIRED=true
+```bash
+sudo apt update
+sudo apt install -y postgresql postgresql-contrib
+sudo systemctl enable --now postgresql
+sudo -u postgres psql
 ```
 
-Sandbox credentials must use the Ninja sandbox host. Live credentials use
-`https://api.ninja.boucloud.io` and require Ninja KYB approval. Never commit
-Ninja credentials or flow secrets.
+At the PostgreSQL prompt, create a development-only role and database (choose your own local password):
 
-Authenticated Nigerian users with verified email and completed profiles can
-start a hosted NIN or BVN journey:
+```sql
+CREATE ROLE paysplit_user WITH LOGIN PASSWORD 'replace-with-a-local-password';
+CREATE DATABASE paysplit OWNER paysplit_user;
+\q
+```
 
-- `POST /api/v1/verification/hosted-link?identity_type=nin`
-- `POST /api/v1/verification/hosted-link?identity_type=bvn`
-- `GET /api/v1/verification/me` — retrieve the latest verification status.
-- `GET /api/v1/onboarding/status` — retrieve consolidated onboarding,
-  KYC/liveness, financial eligibility and salary-account readiness.
-- Ninja webhook: `POST /api/v1/webhooks/ninja`.
+Do not reuse this example password outside your local machine.
 
-The backend stores provider/session references and verification outcomes, not
-raw BVN/NIN values, registry records, selfies, video or one-time hosted URLs.
-Restricted financial operations remain blocked until the authoritative KYC
-result and mandatory liveness result are approved. Review outcomes remain
-pending and do not grant financial access.
+### 4. Configure environment variables
 
-See `docs/PHASE_2_NINJA_KYC_SETUP.md` for the flow configuration, webhook
-contract, migration and sandbox acceptance checklist. Actual Ninja Sandbox
-credentials, flow creation and provider-backed webhook delivery must be
-tested with the Ninja account before considering this integration accepted.
-International identity verification is not enabled by this Nigeria-specific
-BVN/NIN flow.
+```bash
+cp .env.example .env
+```
 
-## HePaid payment gateway integration
+Generate a local application secret:
 
-HePaid is PaySplit's sole payment gateway. Configure its test credentials
-locally; never commit secrets:
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
 
-```env
-SALARY_ACCOUNT_PROVIDER=hepaid
-PAYOUT_PROVIDER=hepaid
-HEPAID_SECRET_KEY=hp_test_sk_your_test_secret
-HEPAID_WEBHOOK_SECRET=whsec_your_test_webhook_secret
-HEPAID_BASE_URL=https://hepaid-be-dev-14573850302.europe-west1.run.app/v1
+Edit `.env` and set at least these values:
+
+```dotenv
+APP_NAME=PaySplit API
+APP_ENV=development
+DEBUG=true
+API_V1_PREFIX=/api/v1
+DATABASE_URL=postgresql+psycopg://paysplit_user:YOUR_LOCAL_PASSWORD@localhost:5432/paysplit
+SECRET_KEY=PASTE_YOUR_GENERATED_LOCAL_SECRET
+LOG_LEVEL=INFO
+
+# Keep all provider/live-money gates disabled for local development.
+SALARY_ACCOUNT_PROVIDER=simulation
+PAYOUT_PROVIDER=disabled
 HEPAID_LIVE_API_AVAILABLE=false
 HEPAID_BALANCE_HELD_SETTLEMENT_CONFIRMED=false
+PAYOUT_LIVE_ENABLED=false
+PAYOUT_FUNDING_CONFIRMED=false
 ```
 
-Salary-account provisioning is available at
-`POST /api/v1/salary-account/provisioning-requests`. Include an
-`Idempotency-Key` header and explicit consent:
+Replace the database password and secret with values generated for your machine. Keep `.env` private; it is ignored by Git. Never commit credentials, real identity numbers, provider payloads or customer data.
 
-```json
-{
-  "consent_to_identity_validation": true,
-  "identity_type": "NIN",
-  "identity_number": "12345678901"
-}
-```
+The example configuration intentionally leaves provider credentials and optional encryption keys blank. Some workflows (for example, encrypted beneficiary/account data, admin MFA, email delivery and provider acceptance) require additional secrets and provider configuration. Consult the relevant setup/runbook before enabling them. Do not paste secrets into issues, commits or chat.
 
-The number above is a schema example only. Never use real identity data in
-documentation, logs, tests or source control.
-
-HePaid webhook intake is `POST /api/v1/webhooks/hepaid`. It verifies the
-timestamped HMAC-SHA256 signature over `{timestamp}.{raw request body}` using
-the full `whsec_` secret and rejects timestamps outside five minutes. The
-event ID is deduplicated, and unrelated documented events are acknowledged
-without financial side effects.
-
-### Beneficiary bank verification and payouts
-
-- `GET /api/v1/beneficiaries/banks` returns HePaid's NGN bank directory.
-- `POST /api/v1/beneficiaries/resolve-account` returns the bank-confirmed
-  account name.
-- HePaid does not require reusable recipient records. The payout worker sends
-  verified bank details directly to `POST /v1/transfers`.
-- Every transfer uses the persisted payout-attempt idempotency key.
-- Transfer webhook events are notifications only; the worker fetches
-  `GET /v1/transfers/{reference}` before changing financial state.
-- Successful transfer fees are recorded in a separate provider-fee expense
-  journal. Failed transfers do not retain a fee expense. Reversals restore the
-  transfer amount but retain the fee expense.
-
-Run one bounded worker cycle or poll continuously:
-
-```bash
-python -m app.workers.payouts --once
-python -m app.workers.payouts --poll-interval 5 --batch-size 20
-```
-
-Dispatch remains disabled unless `PAYOUT_LIVE_ENABLED=true` and
-`PAYOUT_FUNDING_CONFIRMED=true`. Keep both false until HePaid production
-access, balance-held settlement, funding evidence and operational controls
-have been independently confirmed.
-
-### HePaid operational constraints
-
-- HePaid's production API is not deployed according to the supplied docs.
-- The balance-held settlement model must be explicitly confirmed by HePaid
-  before salary-account provisioning or payout dispatch is enabled.
-- Virtual accounts and transfers are unavailable to direct-split organizations.
-  PaySplit must use a balance-held settlement organization.
-- The HePaid documentation index lists a transfer Get balances endpoint, but
-  its full contract has not yet been reviewed or integrated. Do not infer
-  provider balance or mark funding confirmed from the PaySplit ledger alone.
-- Use HePaid statements or authenticated operational evidence to reconcile
-  the Model A pooled-funding movement.
-- Existing Paystack salary accounts are not automatically deactivated.
-  Retire them with the provider before provisioning HePaid accounts; re-verify
-  existing beneficiaries through HePaid before initiating their payouts.
-- Keep `HEPAID_LIVE_API_AVAILABLE=false`, `PAYOUT_LIVE_ENABLED=false` and
-  `PAYOUT_FUNDING_CONFIRMED=false` until all production prerequisites pass.
-
-## Transactional authentication email worker
-
-Registration verification and password-reset requests are written to the
-transactional outbox in the same database transaction as their auth-token
-records. Raw one-time tokens are encrypted at rest in the outbox; the auth
-token table continues to store only token hashes.
-
-Configure SMTP without committing credentials:
-
-```env
-SMTP_HOST=
-SMTP_PORT=587
-SMTP_USERNAME=
-SMTP_PASSWORD=
-SMTP_FROM_EMAIL=
-SMTP_USE_STARTTLS=true
-SMTP_TIMEOUT_SECONDS=10
-FRONTEND_BASE_URL=https://your-application-domain
-```
-
-Run one bounded delivery cycle or a continuously supervised worker:
-
-```bash
-python -m app.workers.emails --once
-python -m app.workers.emails --poll-interval 5 --batch-size 20
-```
-
-Delivery is at-least-once: a worker crash after SMTP accepts a message but
-before the outbox completion commit can cause a duplicate email. The worker
-uses a stable Message-ID to aid downstream deduplication. Configure SMTP
-credentials through the deployment secret manager; never place them in Git.
-
-
-## PRD success-metric reporting
-
-Product lifecycle events are captured server-side in the same database
-transaction as the underlying action. The event store excludes raw identity
-numbers, account numbers, email addresses, authentication tokens and provider
-payloads.
-
-Apply the migration and generate a reporting-period baseline:
+### 5. Apply database migrations
 
 ```bash
 alembic upgrade head
-python -m app.analytics.report \
-  --start-date 2026-12-01 \
-  --end-date 2026-12-31 \
-  --retention-day 30
+alembic current
 ```
 
-The report follows PRD v1.2 metric definitions and reports observed
-numerators/denominators without inventing launch targets. Metrics that lack
-authoritative source data are explicitly marked as partial or unavailable.
-See `docs/PRD_SUCCESS_METRICS.md` for event sources, formulas and limitations.
+The first command applies all migrations to the configured database. The second reports the current database revision.
 
-## HePaid funding preflight
+### 6. Start the API
 
-The HePaid API documentation supplied for this integration does not include
-an organization balance endpoint. PaySplit cannot independently preflight
-available provider balance through the documented API.
+```bash
+uvicorn app.main:app --reload
+```
 
-Before enabling live payouts, obtain authenticated HePaid balance/statement
-evidence, reconcile the provider funding movement against the Model A clearing
-accounts, and confirm balance-held settlement. Do not set
-`PAYOUT_FUNDING_CONFIRMED=true` until that evidence has been reviewed and
-recorded.
+The local API is available at:
 
+- Root: http://127.0.0.1:8000/
+- Interactive Swagger UI: http://127.0.0.1:8000/docs
+- ReDoc: http://127.0.0.1:8000/redoc
+- OpenAPI JSON: http://127.0.0.1:8000/openapi.json
 
-## Phase 3 and Phase 6 — Provider acceptance
+FastAPI generates the OpenAPI document from the registered routes and Pydantic schemas at runtime. The generated document is available at `/openapi.json`; a separately exported OpenAPI file and Postman collection are planned deliverables, not claimed as present here.
 
-The backend implementation and safety boundaries for HePaid salary collection and beneficiary payouts are documented in:
+### 7. Run the automated tests
 
-- `docs/PHASE_3_6_PROVIDER_ACCEPTANCE_RUNBOOK.md` — sandbox prerequisites, salary collection and payout acceptance matrices, reconciliation evidence and the salary-identification policy decision.
-- `docs/PRD_V1_IMPLEMENTATION_AUDIT.md` — FR-01 to FR-33 traceability and current phase evidence.
+In a second terminal, activate the same virtual environment and run:
 
-## Phase 11 — Regulatory and production readiness
+```bash
+pytest -q
+```
 
-See `docs/PHASE_11_REGULATORY_PRODUCTION_READINESS.md` for the Nigerian regulatory-perimeter review, provider/partner evidence, custody and settlement controls, AML/CFT, privacy, operational ownership and production release gates.
+The test suite uses an isolated SQLite test database for most unit/API tests. PostgreSQL-specific concurrency tests require the dedicated environment variable and a disposable PostgreSQL database:
 
-These documents are readiness requirements, not a declaration of regulatory compliance or production approval. HePaid live API, balance-held settlement, payout dispatch and payout funding gates remain disabled until the required written approvals and evidence exist.
+```bash
+PAY_SPLIT_POSTGRES_TEST_URL='postgresql+psycopg://USER:PASSWORD@localhost:5432/paysplit_test' pytest -q tests/test_postgres_split_concurrency.py
+```
+
+Use a separate test database for that command; never point test execution at a database containing real or important data.
+
+## API usage and exploration
+
+All versioned API routes are under `/api/v1`. Start the application and use Swagger UI at `/docs` to inspect request schemas, authenticate and exercise available endpoints. The API requires valid authentication for protected operations. Do not treat a successful HTTP response from a simulated or test path as proof of a real bank transfer or provider settlement.
+
+A committed Postman collection and a complete curl-based API exercise guide are not yet included. The generated OpenAPI JSON at `/openapi.json` is the current interactive contract source.
+
+## Main backend capabilities
+
+- Authentication, email verification, password reset and refresh-session lifecycle.
+- User profile and onboarding status.
+- Nigerian BVN/NIN hosted identity verification through Ninja, with signed webhook processing.
+- Salary-account provisioning and incoming HePaid event intake.
+- Provider verification before qualifying incoming credits are posted.
+- Configurable split rules, allocation calculations and split execution records.
+- Double-entry ledger and ledger-derived wallet/Salary Account balances.
+- Beneficiary bank directory, account resolution and payout lifecycle foundations.
+- Reconciliation workflows and read-only admin operational views.
+- User-scoped notifications, transaction receipts, PDF statements and CSV exports.
+- Product analytics event capture and PRD success-metric reporting foundations.
+
+These capabilities have different acceptance levels. Repository code and automated tests do not establish that a third-party provider account, live product, webhook delivery, funding arrangement or regulatory approval has been accepted.
+
+## Asynchronous workers
+
+Workers support bounded one-cycle execution with `--once` and controlled polling. Examples:
+
+```bash
+python -m app.workers.emails --once
+python -m app.workers.hepaid_events --once
+python -m app.workers.hepaid_virtual_accounts --once
+python -m app.workers.payouts --once
+```
+
+Run a worker only after its dependencies and environment configuration have been reviewed. Do not run payout dispatch against live credentials or real funds as part of local setup. Continuous polling should be supervised as a separate process in an appropriately configured environment.
+
+## Provider and financial safety boundaries
+
+- **HePaid is the sole active payment gateway.** Paystack is not an active fallback; historical Paystack records may remain for audit/ledger history.
+- HePaid test credentials must use the documented test API host. Production credentials and the production host are not evidence that production settlement is available.
+- The balance-held settlement model must be confirmed in writing by HePaid before enabling the relevant account and payout flows.
+- Incoming credits must be verified against the provider before salary credit. A virtual-account credit alone does not independently prove employer/payroll origin; the salary-identification policy remains a product/compliance decision.
+- Payouts must be funded and reconciled. Unknown provider outcomes must be reconciled by their original reference, not blindly retried.
+- Ninja live KYC requires provider onboarding/KYB and separately configured live flows and webhook secrets.
+- Never use real BVN/NIN, bank account details or personal data in examples, tests, screenshots or demo recordings.
+
+Keep these safety gates false unless the required provider evidence, approvals and controlled release process have been completed:
+
+```dotenv
+HEPAID_LIVE_API_AVAILABLE=false
+HEPAID_BALANCE_HELD_SETTLEMENT_CONFIRMED=false
+PAYOUT_LIVE_ENABLED=false
+PAYOUT_FUNDING_CONFIRMED=false
+```
+
+A local or hosted demonstration must use isolated test data and clearly identify simulated/test outcomes. It must not imply that real funds moved.
+
+## Documentation and operational runbooks
+
+| Document | Contents |
+|---|---|
+| `docs/PRD_V1_IMPLEMENTATION_AUDIT.md` | FR-01 to FR-33 implementation traceability and phase status |
+| `docs/PRD_SUCCESS_METRICS.md` | Metric definitions, event sources, formulas and limitations |
+| `docs/PHASE_2_NINJA_KYC_SETUP.md` | Ninja Sandbox/Live setup, hosted flows and webhook acceptance |
+| `docs/PHASE_3_6_PROVIDER_ACCEPTANCE_RUNBOOK.md` | HePaid collection and payout acceptance matrices |
+| `docs/PHASE_9_PRODUCTION_SECURITY_RUNBOOK.md` | Security controls, operational prerequisites and remaining gaps |
+| `docs/PHASE_11_REGULATORY_PRODUCTION_READINESS.md` | Regulatory, partner, operational and production release gates |
+
+The runbooks describe required work and evidence; they are not proof that provider-backed acceptance, legal review, regulatory compliance or production readiness has been achieved.
+
+## Troubleshooting
+
+- **Settings validation fails at startup:** check that `.env` exists and that `DATABASE_URL` and `SECRET_KEY` are set. Review provider URL/key pairing if provider credentials are configured.
+- **Database connection fails:** confirm PostgreSQL is running, the database and role exist, and the username/password/host in `DATABASE_URL` are correct.
+- **Missing tables or schema errors:** activate the virtual environment and run `alembic upgrade head` against the intended database.
+- **Swagger UI is unavailable:** confirm Uvicorn started without import/configuration errors and visit `/docs` on the same host/port.
+- **Ninja hosted-link creation is unavailable:** the matching flow ID and its per-flow webhook secret must be configured; placeholder flow IDs are not valid provider resources.
+- **Provider or payout workflow is blocked:** this may be an intentional safety control. Do not bypass it by enabling live gates without documented provider evidence and approval.
+
+## Project status and contribution
+
+This repository is under active development. Work is tracked on feature branches and validated with GitHub Actions. Review the implementation audit and phase runbooks before treating a feature as complete. Do not merge to `main`, deploy a production service, or enable live financial operations without explicit release approval and the required evidence.
