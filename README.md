@@ -223,7 +223,7 @@ A local or hosted demonstration must use isolated test data and clearly identify
 | `postman/PaySplit-Backend.postman_collection.json` | Importable Postman collection for core API workflows |
 | `scripts/export_openapi.py` | Reproducible exporter for the FastAPI OpenAPI JSON document |
 | `render.yaml` | Restricted Render demo service blueprint; automatic deploys disabled |
-| `.python-version` | Python runtime version pin used by local setup and CI |
+| `.python-version` | Python 3.12 version line used by local setup and CI |
 | `.github/workflows/openapi-export.yml` | CI workflow that validates and uploads a downloadable OpenAPI artifact |
 | `docs/PHASE_2_NINJA_KYC_SETUP.md` | Ninja Sandbox/Live setup, hosted flows and webhook acceptance |
 | `docs/PHASE_3_6_PROVIDER_ACCEPTANCE_RUNBOOK.md` | HePaid collection and payout acceptance matrices |
