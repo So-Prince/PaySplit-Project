@@ -50,5 +50,9 @@ jobs:
         env:
           DATABASE_URL: postgresql+psycopg://paysplit:paysplit@localhost:5432/paysplit
         run: alembic upgrade head
+      - name: Run PostgreSQL concurrency regression tests
+        env:
+          PAY_SPLIT_POSTGRES_TEST_URL: postgresql+psycopg://paysplit:paysplit@localhost:5432/paysplit
+        run: pytest -q tests/test_postgres_split_concurrency.py
       - name: Run unit and integration test suite
         run: pytest -q
