@@ -45,3 +45,7 @@ class AdminAuditPage(BaseModel):
     items: list[AdminAuditEntry]
     limit: int
     offset: int
+
+
+class AdminRefreshRequest(BaseModel):
+    refresh_token: str = Field(min_length=32, max_length=256)
