@@ -215,6 +215,10 @@ def run_hepaid_collection_worker_once(
 ) -> dict[str, int]:
     if not 1 <= batch_size <= 100:
         raise ValueError("Worker batch size must be between 1 and 100.")
+    if not settings.hepaid_balance_held_settlement_confirmed:
+        raise RuntimeError(
+            "HePaid balance-held settlement is not confirmed; no collection events were claimed."
+        )
     owns_provider = provider is None
     if owns_provider and settings.hepaid_secret_key is None:
         raise RuntimeError("HEPAID_SECRET_KEY is required; no events were claimed.")
