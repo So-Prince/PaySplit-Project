@@ -75,12 +75,11 @@ def claim_payout_provider_event_batch(
     dispatch/funding flags. It requires only the Paystack adapter to be
     configured so an already-received event can be verified safely.
     """
-    if config.payout_provider == "paystack":
-        configured = config.paystack_secret_key is not None
-    elif config.payout_provider == "hepaid":
-        configured = config.hepaid_secret_key is not None
-    else:
-        configured = False
+    configured = (
+        config.payout_provider == "hepaid" and config.hepaid_secret_key is not None
+    ) or (
+        config.payout_provider == "paystack" and config.paystack_secret_key is not None
+    )
     if not configured:
         return []
 

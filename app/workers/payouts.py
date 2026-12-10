@@ -19,17 +19,12 @@ logger = logging.getLogger("paysplit.workers.payouts")
 
 def validate_worker_configuration(config=settings) -> None:
     """Fail closed unless the selected provider's server credentials are configured."""
-    if config.payout_provider == "paystack":
-        if config.paystack_secret_key is None:
-            raise RuntimeError("PAYSTACK_SECRET_KEY is required; no payout events were claimed.")
-    elif config.payout_provider == "hepaid":
-        if config.hepaid_secret_key is None or config.hepaid_webhook_secret is None:
-            raise RuntimeError("HEPAID_SECRET_KEY and HEPAID_WEBHOOK_SECRET are required; no payout events were claimed.")
-    else:
+    if config.payout_provider != "hepaid":
         raise RuntimeError(
-            "Payout worker requires PAYOUT_PROVIDER=paystack or hepaid. "
-            "No outbox events were claimed."
+            "Payout worker requires PAYOUT_PROVIDER=hepaid. No outbox events were claimed."
         )
+    if config.hepaid_secret_key is None or config.hepaid_webhook_secret is None:
+        raise RuntimeError("HEPAID_SECRET_KEY and HEPAID_WEBHOOK_SECRET are required; no payout events were claimed.")
 
 
 def run_payout_worker_once(

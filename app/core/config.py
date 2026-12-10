@@ -116,22 +116,9 @@ class Settings(BaseSettings):
             if self.salary_account_encryption_key is None or not self.salary_account_encryption_key.get_secret_value().strip():
                 raise ValueError("SALARY_ACCOUNT_ENCRYPTION_KEY is required for production salary-account provisioning.")
 
-        if environment in {"production", "prod"} and provider == "paystack":
-            if (
-                self.paystack_secret_key is None
-                or not self.paystack_secret_key.get_secret_value().strip()
-            ):
-                raise ValueError("PAYSTACK_SECRET_KEY is required for production salary-account provisioning.")
-            if (
-                self.paystack_webhook_secret is None
-                or not self.paystack_webhook_secret.get_secret_value().strip()
-            ):
-                raise ValueError("PAYSTACK_WEBHOOK_SECRET is required for production salary-account provisioning.")
-            if (
-                self.salary_account_encryption_key is None
-                or not self.salary_account_encryption_key.get_secret_value().strip()
-            ):
-                raise ValueError("SALARY_ACCOUNT_ENCRYPTION_KEY is required for production salary-account provisioning.")
+        if provider == "paystack":
+            raise ValueError("Paystack is no longer a supported salary-account provider; use SALARY_ACCOUNT_PROVIDER=hepaid.")
+
 
         if not provider.strip():
             raise ValueError(
@@ -141,8 +128,8 @@ class Settings(BaseSettings):
         self.salary_account_provider = provider
 
         webhook_provider = self.payment_webhook_provider.strip().lower()
-        if not webhook_provider:
-            raise ValueError("Payment webhook provider cannot be empty.")
+        if webhook_provider != "disabled":
+            raise ValueError("The legacy generic payment webhook is disabled; use the HePaid webhook endpoint.")
         self.payment_webhook_provider = webhook_provider
 
         if environment in {"production", "prod"} and webhook_provider == "simulation":
@@ -156,8 +143,8 @@ class Settings(BaseSettings):
                 )
 
         payout_provider = self.payout_provider.strip().lower()
-        if payout_provider not in {"disabled", "paystack", "hepaid"}:
-            raise ValueError("PAYOUT_PROVIDER must be 'disabled', 'paystack' (legacy), or 'hepaid'.")
+        if payout_provider not in {"disabled", "hepaid"}:
+            raise ValueError("PAYOUT_PROVIDER must be 'disabled' or 'hepaid'.")
         self.payout_provider = payout_provider
         self.paystack_base_url = self.paystack_base_url.rstrip("/")
         self.hepaid_base_url = self.hepaid_base_url.rstrip("/")
@@ -173,12 +160,8 @@ class Settings(BaseSettings):
             raise ValueError("NINJA_BASE_URL must use HTTPS.")
 
         if self.payout_live_enabled:
-            if payout_provider not in {"paystack", "hepaid"}:
-                raise ValueError("Live payouts require a configured payout provider.")
-            if payout_provider == "paystack" and self.paystack_secret_key is None:
-                raise ValueError("PAYSTACK_SECRET_KEY is required for legacy Paystack payouts.")
-            if payout_provider == "paystack" and self.paystack_webhook_secret is None:
-                raise ValueError("PAYSTACK_WEBHOOK_SECRET is required for legacy Paystack payouts.")
+            if payout_provider != "hepaid":
+                raise ValueError("Live payouts require PAYOUT_PROVIDER=hepaid.")
             if payout_provider == "hepaid":
                 if self.hepaid_secret_key is None or self.hepaid_webhook_secret is None:
                     raise ValueError("HEPAID_SECRET_KEY and HEPAID_WEBHOOK_SECRET are required for live payouts.")

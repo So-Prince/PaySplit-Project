@@ -454,7 +454,10 @@ class HePaidPayoutDirectoryProvider:
 def get_payout_provider() -> PayoutProvider:
     provider_name = settings.payout_provider.lower()
     if provider_name == "paystack":
-        return PaystackProvider()
+        raise PayoutProviderError(
+            "Paystack is no longer a supported payout provider. Configure HePaid.",
+            code="provider_not_configured",
+        )
     if provider_name == "hepaid":
         return HePaidPayoutDirectoryProvider()
     raise PayoutProviderError(

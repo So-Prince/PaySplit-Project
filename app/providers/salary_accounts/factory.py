@@ -3,7 +3,6 @@ from app.providers.salary_accounts.base import SalaryAccountProvider
 from app.providers.salary_accounts.simulation import (
     SimulationSalaryAccountProvider,
 )
-from app.providers.salary_accounts.paystack import PaystackSalaryAccountProvider
 from app.providers.salary_accounts.hepaid import HePaidSalaryAccountProvider
 
 
