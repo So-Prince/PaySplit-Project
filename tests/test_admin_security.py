@@ -2,14 +2,14 @@ import base64
 import hashlib
 import hmac
 import struct
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from fastapi.testclient import TestClient
 
 from app.core.security import hash_password
 from app.models.admin import AdminAuditLog, AdminUser
 from app.services.admin_security import encrypt_totp_secret, verify_totp
-from tests.conftest import TestingSessionLocal
+from conftest import TestingSessionLocal
 
 
 def _code(secret: str, timestamp: int) -> str:
@@ -84,13 +84,11 @@ def test_admin_role_is_checked_server_side():
         )
         assert login.status_code == 200
         token = login.json()["access_token"]
-        # This route is currently available to the support read-only role;
-        # authorization is still enforced by a server-side role allowlist.
         response = client.get(
-            "/api/v1/admin/operations/overview",
+            "/api/v1/admin/audit-logs",
             headers={"Authorization": f"Bearer {token}"},
         )
-    assert response.status_code == 200
+    assert response.status_code == 403
 
 
 def test_admin_logout_revokes_session_immediately():
@@ -109,3 +107,35 @@ def test_admin_logout_revokes_session_immediately():
         after = client.get("/api/v1/admin/operations/overview", headers=headers)
     assert logout.status_code == 200
     assert after.status_code == 401
+
+
+def test_compliance_role_can_read_paginated_audit_logs():
+    _create_admin(role="compliance")
+    now = int(datetime.now(timezone.utc).timestamp())
+    code = _code("JBSWY3DPEHPK3PXP", now)
+    from app.main import app
+    with TestClient(app) as client:
+        login = client.post(
+            "/api/v1/admin/auth/login",
+            json={"email": "ops@example.test", "password": "a-very-long-test-password", "totp_code": code},
+        )
+        token = login.json()["access_token"]
+        response = client.get(
+            "/api/v1/admin/audit-logs?limit=10&offset=0",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+    assert response.status_code == 200
+    assert response.json()["limit"] == 10
+
+
+def test_totp_code_cannot_be_reused_for_second_admin_login():
+    _create_admin()
+    now = int(datetime.now(timezone.utc).timestamp())
+    code = _code("JBSWY3DPEHPK3PXP", now)
+    from app.main import app
+    with TestClient(app) as client:
+        payload = {"email": "ops@example.test", "password": "a-very-long-test-password", "totp_code": code}
+        first = client.post("/api/v1/admin/auth/login", json=payload)
+        second = client.post("/api/v1/admin/auth/login", json=payload)
+    assert first.status_code == 200
+    assert second.status_code == 401
