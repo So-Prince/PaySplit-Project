@@ -72,6 +72,9 @@ async def receive_salary_account_identification_webhook(
     db: Session = Depends(get_db),
 ):
     """Verify and persist Paystack's asynchronous customer-identification event."""
+    if settings.salary_account_provider != "paystack":
+        raise HTTPException(status_code=404, detail="Paystack salary-account provider is not enabled.")
+
     raw_body = await request.body()
     if len(raw_body) > MAX_WEBHOOK_BYTES:
         raise HTTPException(status_code=413, detail="Webhook payload is too large.")
