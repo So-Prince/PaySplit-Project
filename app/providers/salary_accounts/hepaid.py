@@ -36,9 +36,12 @@ class HePaidSalaryAccountProvider:
         reference = f"ps_salary_{request.user_reference}_{digest[:20]}"
         identity = None
         if request.identity_number:
-            # HePaid's documented type field is optional; omit it rather than
-            # assume an enum casing not specified by the API contract.
-            identity = {"number": request.identity_number}
+            # Forward the already selected BVN/NIN type with the number so
+            # HePaid can apply the correct identity-validation path.
+            identity = {
+                "number": request.identity_number,
+                "type": request.identity_type,
+            }
 
         try:
             account = self._client.create_virtual_account(
