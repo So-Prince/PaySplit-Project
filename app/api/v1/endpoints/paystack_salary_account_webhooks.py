@@ -92,7 +92,7 @@ async def receive_salary_account_identification_webhook(
 
     event_type = payload.get("event")
     data = payload.get("data")
-    if event_type not in IDENTIFICATION_EVENTS or not isinstance(data, dict):
+    if (\n        not isinstance(event_type, str)\n        or event_type not in IDENTIFICATION_EVENTS\n        or not isinstance(data, dict)\n    ):
         raise HTTPException(status_code=422, detail="Unsupported Paystack event.")
 
     customer_code = _customer_code(data)
