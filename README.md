@@ -224,9 +224,28 @@ Set the resulting value as `SALARY_ACCOUNT_ENCRYPTION_KEY`. Keep it in the
 deployment secret manager; do not commit it or share it in chat. Losing this
 key makes previously encrypted account numbers unrecoverable.
 
-Incoming `charge.success` verification/normalization, salary classification,
-and settlement/funding reconciliation remain outstanding. Do not set
-`SALARY_ACCOUNT_PROVIDER=paystack` in a shared or production environment yet.
+The Paystack `charge.success` intake endpoint is implemented at
+`POST /api/v1/webhooks/paystack/salary-account-charge`. It verifies the
+webhook signature and queues only the transaction reference. The
+`app/workers/paystack_salary_payments.py` worker then retrieves the
+transaction from Paystack, validates its reference, NGN currency, dedicated
+NUBAN channel, customer code, and receiver account number against the locally
+encrypted DVA number.
+
+Run one bounded verification cycle with
+`python -m app.workers.paystack_salary_payments --once`, or poll with
+`python -m app.workers.paystack_salary_payments --poll-interval 5 --batch-size 20`.
+
+Verified credits are currently recorded as `pending` and `unknown`
+classification. This is deliberate: a Paystack `charge.success` notification
+does not prove that PaySplit's separate Model A merchant-funding movement has
+settled, and Paystack does not classify the credit as salary. These events do
+not post a salary ledger receipt and do not trigger split execution. A
+settlement-reconciliation process and a compliant salary-classification
+workflow must be completed before any credit can be allocated.
+
+Do not set `SALARY_ACCOUNT_PROVIDER=paystack` in a shared or production
+environment yet.
 
 ## Paystack payout outbox worker
 
