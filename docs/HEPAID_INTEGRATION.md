@@ -26,6 +26,14 @@ Branch: `feature/hepaid-provider-integration`
   exact resolved account names. HePaid recipient provisioning is skipped.
 - Payout dispatch sends verified beneficiary bank details directly to HePaid
   with a persisted attempt idempotency key.
+- Automatic salary split execution now reserves eligible HePaid beneficiary
+  allocations and creates payout-dispatch outbox records atomically with the
+  split execution. The split remains pending until all beneficiary payouts are
+  reconciled; completion notifications are deferred until then.
+- Legacy Paystack beneficiaries are excluded from new HePaid payout
+  reservations and must be re-verified with HePaid before use.
+- Collection posting is fail-closed unless the HePaid organization is
+  explicitly confirmed to use balance-held settlement.
 - Payout webhooks are treated as notifications only. The payout worker fetches
   the latest transfer state from HePaid before changing financial state.
 - The fee ledger migration adds a provider-fee expense account and payout fee
@@ -37,6 +45,11 @@ Branch: `feature/hepaid-provider-integration`
 
 - HePaid's supplied API documentation does not expose an organization balance
   endpoint. Automated available-balance preflight is therefore unavailable.
+- HePaid virtual-account creation may return Pending. The current adapter
+  preserves that as an unresolved provisioning request, but a provider-backed
+  GET/reconciliation worker for pending virtual accounts is not complete. The
+  exact Get Virtual Account endpoint contract is still needed before this can
+  be implemented safely.
 - Provider funding-statement ingestion and the Model A pooled-funding movement
   still require the Get balances contract plus authenticated HePaid statement
   evidence and reconciliation. Do not infer available funds or mark funding
