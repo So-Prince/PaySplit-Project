@@ -173,3 +173,34 @@ def test_admin_audit_records_reject_orm_updates():
         db.rollback()
     finally:
         db.close()
+
+
+def test_admin_refresh_rotation_and_reuse_revokes_session_family():
+    _create_admin()
+    now = int(datetime.now(timezone.utc).timestamp())
+    code = _code("JBSWY3DPEHPK3PXP", now)
+    from app.main import app
+    with TestClient(app) as client:
+        login = client.post(
+            "/api/v1/admin/auth/login",
+            json={"email": "ops@example.test", "password": "a-very-long-test-password", "totp_code": code},
+        )
+        assert login.status_code == 200
+        old_refresh = login.json()["refresh_token"]
+        rotated = client.post(
+            "/api/v1/admin/auth/refresh",
+            json={"refresh_token": old_refresh},
+        )
+        assert rotated.status_code == 200
+        new_refresh = rotated.json()["refresh_token"]
+        replay = client.post(
+            "/api/v1/admin/auth/refresh",
+            json={"refresh_token": old_refresh},
+        )
+        after_replay = client.post(
+            "/api/v1/admin/auth/refresh",
+            json={"refresh_token": new_refresh},
+        )
+    assert new_refresh != old_refresh
+    assert replay.status_code == 401
+    assert after_replay.status_code == 401
