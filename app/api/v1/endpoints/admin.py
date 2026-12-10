@@ -104,6 +104,11 @@ def admin_login(
         try:
             secret = decrypt_totp_secret(admin.totp_secret_encrypted)
             counter = verify_totp(secret, payload.totp_code)
+        except RuntimeError:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Administrator MFA encryption is not configured.",
+            )
         except ValueError:
             counter = None
     valid_mfa = bool(
