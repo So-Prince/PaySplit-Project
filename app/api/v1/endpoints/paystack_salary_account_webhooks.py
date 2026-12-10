@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.services.paystack_webhooks import verify_paystack_signature
+from app.models.payout import OutboxEvent, OutboxEventStatus
 from app.models.salary_provisioning import (
     SalaryProvisioningEvent,
     SalaryProvisioningEventStatus,
@@ -133,6 +134,28 @@ async def receive_salary_account_identification_webhook(
     db.add(event_record)
 
     try:
+        db.flush()
+        db.add(
+            OutboxEvent(
+                event_type="salary_account.customer_identification_received",
+                aggregate_type="salary_provisioning_event",
+                aggregate_id=str(event_record.id),
+                deduplication_key=f"paystack:salary-account:event:{event_reference}",
+                payload={
+                    "provider": "paystack",
+                    "event_id": event_record.id,
+                    "event_type": event_type,
+                    "provisioning_request_id": (
+                        provisioning_request.id
+                        if provisioning_request is not None
+                        else None
+                    ),
+                    "customer_code": customer_code,
+                },
+                status=OutboxEventStatus.PENDING,
+                attempts=0,
+            )
+        )
         db.commit()
         db.refresh(event_record)
         return {
