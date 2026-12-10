@@ -29,7 +29,6 @@ from app.models.ledger import (
     LedgerAccountScope,
     LedgerAccountType,
     LedgerNormalBalance,
-    LedgerAccountType,
 )
 from app.models.salary_account import SalaryAccount, SalaryAccountStatus
 from app.models.split_execution import (
