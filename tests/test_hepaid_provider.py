@@ -244,3 +244,80 @@ def test_hepaid_post_timeout_is_unknown_and_not_blindly_retryable():
         assert error.value.retryable is False
     finally:
         client.close()
+
+
+
+def test_get_virtual_account_uses_reference_path_and_maps_active_account():
+    def handler(request):
+        assert request.method == "GET"
+        assert request.url.path == "/v1/virtual-accounts/salary_user_42"
+        assert "Idempotency-Key" not in request.headers
+        return httpx.Response(200, json={
+            "success": True,
+            "data": {
+                "id": "provider-account-id",
+                "reference": "salary_user_42",
+                "mode": "Test",
+                "status": "Active",
+                "currency": "NGN",
+                "accountName": "PaySplit - Example User",
+                "customer": {"email": "user@example.com"},
+                "accounts": [{
+                    "bankCode": "50515",
+                    "bankName": "Moniepoint MFB",
+                    "accountNumber": "6254727989",
+                    "accountName": "PaySplit - Example User",
+                }],
+                "identityType": "Nin",
+                "failureReason": None,
+            },
+            "error": None,
+        })
+
+    client = _client(handler)
+    try:
+        account = client.get_virtual_account(reference="salary_user_42")
+        assert account.reference == "salary_user_42"
+        assert account.status == "Active"
+        assert account.currency_code == "NGN"
+        assert account.provider_id == "provider-account-id"
+        assert account.accounts[0]["accountNumber"] == "6254727989"
+        assert account.accounts[0]["bankName"] == "Moniepoint MFB"
+    finally:
+        client.close()
+
+
+@pytest.mark.parametrize("status", ["Pending", "Failed", "Deallocated"])
+def test_get_virtual_account_preserves_documented_non_active_statuses(status):
+    client = _client(lambda request: httpx.Response(200, json={
+        "success": True,
+        "data": {
+            "reference": "salary_user_42",
+            "status": status,
+            "currency": "NGN",
+            "accounts": [],
+        },
+        "error": None,
+    }))
+    try:
+        account = client.get_virtual_account(reference="salary_user_42")
+        assert account.status == status
+        assert account.accounts == ()
+    finally:
+        client.close()
+
+
+def test_get_virtual_account_rejects_reference_or_currency_mismatch():
+    for data in (
+        {"reference": "different", "status": "Active", "currency": "NGN", "accounts": []},
+        {"reference": "salary_user_42", "status": "Active", "currency": "USD", "accounts": []},
+    ):
+        client = _client(lambda request, data=data: httpx.Response(200, json={
+            "success": True, "data": data, "error": None,
+        }))
+        try:
+            with pytest.raises(HePaidError) as error:
+                client.get_virtual_account(reference="salary_user_42")
+            assert error.value.code == "provider_response_mismatch"
+        finally:
+            client.close()
