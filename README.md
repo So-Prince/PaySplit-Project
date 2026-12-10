@@ -193,8 +193,9 @@ The customer-identification webhook intake is now implemented at
 HMAC-SHA512 verifier (with the legacy `x-paystack-signature` fallback),
 accepts only the two customer-identification event types, correlates the
 Paystack customer code to a provisioning request, and stores only a payload
-digest plus minimal event metadata. Duplicate deliveries are idempotent.
-Unmatched events are retained for reconciliation.
+digest plus minimal event metadata. Duplicate deliveries are idempotent. The event metadata and a PII-minimized
+outbox message are committed atomically. Unmatched events are retained for
+reconciliation.
 
 This is intake only: the events remain in the `received` state. No worker
 currently processes identification success/failure, submits the follow-up
