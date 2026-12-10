@@ -1,6 +1,6 @@
 # PaySplit v1 administrator and operations security design
 
-**Status:** Design baseline only. No administrator endpoints or privileges are enabled by this document.
+**Status:** Backend foundation implemented on the feature branch; not production-approved. No frontend is in scope.
 
 ## Security boundary
 
@@ -75,3 +75,24 @@ Never record passwords, access tokens, full account numbers, secrets or raw KYC 
 ## Release blockers
 
 This design does not establish legal authority, provider capability, or production readiness. Role ownership, MFA, data retention, admin UI repository, and HePaid sandbox pay-in capability remain to be confirmed.
+
+## Backend implementation status — 2026-12-10
+
+Implemented in the backend:
+- Separate `admin_users`, `admin_sessions` and `admin_audit_logs` persistence models and Alembic migration.
+- No public administrator registration endpoint. Provisioning is performed through `python -m scripts.create_admin` after migration.
+- Password plus TOTP MFA login; TOTP secrets are encrypted at rest. Production requires a dedicated `ADMIN_MFA_ENCRYPTION_KEY`.
+- TOTP counter replay prevention, five-failure/15-minute per-account lockout, ten-minute access JWTs and revocable eight-hour server-side sessions.
+- Customer access tokens cannot satisfy administrator authentication.
+- Server-side role checks for aggregate operational overview and restricted, bounded audit-log reads.
+- Audit ORM update/delete prevention and PostgreSQL trigger protection against UPDATE/DELETE using the application's normal DB role.
+
+## Limitations and production gates
+
+- The per-account lockout is not a substitute for edge/API rate limiting, bot protection, alerting or distributed abuse controls.
+- The PostgreSQL trigger does not protect against a database owner/superuser. Production DB roles and audit export/retention must be separately configured.
+- Failed attempts for unknown email addresses are not persisted; upstream IP/device rate limiting is still required.
+- No individual customer PII, KYC document, bank account detail, payment action, payout retry, or pay-in control is exposed by the current admin API.
+- The current operations overview is aggregate-only. Customer support case access, compliance case management, finance close and maker/checker workflows are not yet implemented.
+- No live admin identities should be provisioned until deployment secrets, database migration, access ownership, security monitoring and incident procedures are approved.
+- No administrator UI or frontend code is being built as part of this roadmap.
