@@ -164,3 +164,21 @@ def test_verified_provider_record_resolves_unknown_attempt(client):
         assert payout.status == PayoutTransferStatus.PENDING
     finally:
         db.close()
+
+
+def test_hepaid_processing_transfer_remains_pending_without_settlement(client):
+    db = TestingSessionLocal()
+    try:
+        payout_id, _, _ = _reserve(db)
+        payout = db.get(PayoutTransfer, payout_id)
+        payout.provider = "hepaid"
+        result = apply_verified_transfer(
+            db,
+            payout_transfer_id=payout_id,
+            provider_transfer=_verified(payout, status="processing"),
+        )
+        db.commit()
+        assert result.status == PayoutTransferStatus.PENDING
+        assert result.journal_transaction_id is None
+    finally:
+        db.close()
