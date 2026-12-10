@@ -16,7 +16,7 @@
 | 4 | Split engine edge-case and financial correctness | Substantial implementation and tests exist; full PRD scenario matrix and PostgreSQL concurrency proof remain | Critical |
 | 5 | Ledger and end-to-end reconciliation | Double-entry ledger and provider-funding reconciliation foundation exist; end-to-end provider reconciliation incomplete | Critical |
 | 6 | Beneficiary payout and transaction lifecycle | Substantial HePaid payout lifecycle implementation; sandbox transfer and funding/settlement validation blocked | Critical |
-| 7 | Admin and operational controls (backend only) | Backend security foundation and aggregate operational APIs implemented; customer/admin UI explicitly out of scope | High |
+| 7 | Admin and operational controls (backend only) | Admin identity/MFA/RBAC/audit foundation, aggregate overview, payout queue and reconciliation exception APIs implemented; customer/admin UI explicitly out of scope | High |
 | 8 | Notifications, receipts and statements | In-app notifications, transaction receipts, CSV/PDF statements and email outbox foundation exist; PRD transactional-email coverage incomplete/unverified | High |
 | 9 | Security, privacy and performance audit | Security controls exist in code/tests; formal threat, access-control, privacy and performance audit not completed | Critical |
 | 10 | Analytics dashboards, baselines and launch thresholds | Event instrumentation and CLI report exist; dashboard, support event integration, baselines and approved thresholds remain | High |
@@ -64,7 +64,7 @@
 | FR-28 | Duplicate prevention/failure handling | Implemented foundation | Idempotency, event dedupe, payout attempts, outbox and reconciliation services/tests exist. HePaid sandbox, reversal and concurrent/replay scenarios remain unverified externally. |
 | FR-29 | Admin authentication/access | Implemented foundation | Separate admin identity/session models, out-of-band provisioning, password + TOTP MFA, replay prevention, temporary lockout, rotating refresh tokens, session revocation and role dependencies. Final CI and production security review remain required. |
 | FR-30 | Admin users/details/overview | Partial | Aggregate-only operational overview API exists. Individual customer search/detail and support case access are intentionally not exposed yet. |
-| FR-31 | Admin salary transactions/destinations/rules | Not present / Deferred | No individual transaction, beneficiary, destination or split-rule inspection endpoints have been exposed to admins. |
+| FR-31 | Admin salary transactions/destinations/rules | Partial | Read-only payout queue and provider reconciliation exception APIs exist with restricted roles and bounded pagination. Individual customer salary transactions, beneficiary/destination details and split-rule inspection remain unimplemented. |
 | FR-32 | Admin salary pay-in/test runs | Blocked | No admin pay-in or synthetic-credit endpoint. Requires HePaid-confirmed isolated sandbox capability, provider verification and the ordinary incoming-payment processing path. |
 | FR-33 | Admin profile/settings | Not present | Admin self-service profile/settings and access-review workflow remain unimplemented. |
 
@@ -423,3 +423,12 @@ This map identifies the primary backend source areas and existing test modules a
 ### Traceability exit status
 
 The primary source/test map now exists for all 33 backend FRs. The full Phase 1 exit criteria are **not yet met**: every Must-have acceptance criterion still needs an explicit pass/fail test mapping, the expected-salary-date requirement is missing, and external/provider-dependent acceptance remains blocked. Frontend-only acceptance is excluded from this backend delivery and must not be represented as implemented.
+
+
+### Phase 7 operational API scope
+
+Two read-only operational endpoints have been added:
+- Payout queue listing returns transfer reference, provider, minor-unit amount, currency, status, failure code and creation time. It deliberately excludes customer identifiers and beneficiary/bank-account data.
+- Reconciliation exception listing returns statement and provider-entry references, direction, amount, currency, discrepancy status and code. It does not expose customer data.
+
+Both endpoints are role-restricted, paginated with a maximum page size of 100, and generate an administrator audit record. They do not retry, mutate, settle or reverse payments.
