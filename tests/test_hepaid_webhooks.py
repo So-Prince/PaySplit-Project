@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import pytest
 import json
 import time
 
@@ -181,3 +182,15 @@ def test_hepaid_transfer_webhook_is_queued_without_trusting_status(
         assert queued.status.value == "pending"
     finally:
         db.close()
+
+
+def test_collection_worker_fails_closed_without_balance_held_confirmation(
+    monkeypatch,
+):
+    from app.workers.hepaid_events import run_hepaid_collection_worker_once
+
+    monkeypatch.setattr(
+        settings, "hepaid_balance_held_settlement_confirmed", False
+    )
+    with pytest.raises(RuntimeError, match="balance-held settlement is not confirmed"):
+        run_hepaid_collection_worker_once(provider=object())
