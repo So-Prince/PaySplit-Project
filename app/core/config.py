@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     # Comma-separated CIDRs for reverse proxies allowed to supply X-Forwarded-For.
     # Empty by default: only the direct ASGI peer address is trusted.
     trusted_proxy_cidrs: str = ""
+    # Optional network allowlist for the entire administrator API, including login.
+    admin_allowed_cidrs: str = ""
 
     beneficiary_encryption_key: SecretStr | None = None
     salary_account_encryption_key: SecretStr | None = None
@@ -86,13 +88,17 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_salary_account_provider(self):
-        for cidr in self.trusted_proxy_cidrs.split(","):
-            value = cidr.strip()
-            if value:
-                try:
-                    ipaddress.ip_network(value, strict=False)
-                except ValueError as exc:
-                    raise ValueError("TRUSTED_PROXY_CIDRS must contain valid comma-separated IP networks.") from exc
+        for setting_name, configured_networks in (
+            ("TRUSTED_PROXY_CIDRS", self.trusted_proxy_cidrs),
+            ("ADMIN_ALLOWED_CIDRS", self.admin_allowed_cidrs),
+        ):
+            for cidr in configured_networks.split(","):
+                value = cidr.strip()
+                if value:
+                    try:
+                        ipaddress.ip_network(value, strict=False)
+                    except ValueError as exc:
+                        raise ValueError(f"{setting_name} must contain valid comma-separated IP networks.") from exc
 
         environment = self.app_env.lower()
         provider = self.salary_account_provider.strip().lower()
