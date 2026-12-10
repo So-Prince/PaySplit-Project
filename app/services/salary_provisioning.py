@@ -301,19 +301,24 @@ def create_salary_provisioning_request(
         settings.salary_account_currency_code,
         )
 
-    except Exception:
-        # Preserve a safe provider reference when the response identifies
-        # the expected provider. This supports later reconciliation.
+    except Exception as exc:
+        # Preserve only an opaque provider reference when available.
+        # Provider adapters must never attach raw BVN or bank details here.
+        safe_reference = None
         if (
             isinstance(result, SalaryAccountProviderResult)
             and result.provider_name == provider_name
-            and isinstance(result.provider_request_reference, str)
-            and result.provider_request_reference.strip()
-            and len(result.provider_request_reference) <= 150
         ):
-            provisioning_request.provider_request_reference = (
-                result.provider_request_reference
-            )
+            safe_reference = result.provider_request_reference
+        else:
+            safe_reference = getattr(exc, "provider_request_reference", None)
+
+        if (
+            isinstance(safe_reference, str)
+            and safe_reference.strip()
+            and len(safe_reference) <= 150
+        ):
+            provisioning_request.provider_request_reference = safe_reference
 
         return _mark_outcome_uncertain(
             db,
