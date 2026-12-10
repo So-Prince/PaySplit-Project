@@ -49,3 +49,38 @@ class AdminAuditPage(BaseModel):
 
 class AdminRefreshRequest(BaseModel):
     refresh_token: str = Field(min_length=32, max_length=256)
+
+
+class AdminPayoutQueueItem(BaseModel):
+    id: int
+    transfer_reference: str
+    provider: str
+    amount_minor: int
+    currency_code: str
+    status: str
+    failure_code: str | None
+    created_at: str
+
+
+class AdminPayoutQueuePage(BaseModel):
+    items: list[AdminPayoutQueueItem]
+    limit: int
+    offset: int
+
+
+class AdminReconciliationExceptionItem(BaseModel):
+    statement_reference: str
+    provider: str
+    provider_entry_reference: str
+    direction: str
+    amount_minor: int
+    currency_code: str
+    status: str
+    discrepancy_code: str | None
+    created_at: str
+
+
+class AdminReconciliationExceptionPage(BaseModel):
+    items: list[AdminReconciliationExceptionItem]
+    limit: int
+    offset: int
