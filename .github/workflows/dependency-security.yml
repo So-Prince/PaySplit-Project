@@ -24,7 +24,20 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install pip-audit
-        run: python -m pip install --upgrade pip pip-audit
-      - name: Audit declared Python dependencies
-        run: pip-audit --strict -r requirements.txt
+      - name: Install dependency audit and SBOM tooling
+        run: python -m pip install --upgrade pip pip-audit pip-tools cyclonedx-bom
+      - name: Resolve a pinned, hash-checked dependency lock
+        run: pip-compile --resolver=backtracking --generate-hashes --output-file /tmp/requirements-lock.txt requirements.txt
+      - name: Audit resolved dependencies
+        run: pip-audit --strict -r /tmp/requirements-lock.txt
+      - name: Generate CycloneDX Python SBOM
+        run: cyclonedx-py requirements /tmp/requirements-lock.txt --output-format JSON --output-file paysplit-python-sbom.json
+      - name: Upload dependency evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: paysplit-python-supply-chain-${{ github.run_id }}
+          path: |
+            /tmp/requirements-lock.txt
+            paysplit-python-sbom.json
+          if-no-files-found: error
+          retention-days: 90
