@@ -15,6 +15,10 @@ class Settings(BaseSettings):
     secret_key: SecretStr
     admin_mfa_encryption_key: SecretStr | None = None
 
+    # Comma-separated CIDRs for reverse proxies allowed to supply X-Forwarded-For.
+    # Empty by default: only the direct ASGI peer address is trusted.
+    trusted_proxy_cidrs: str = ""
+
     beneficiary_encryption_key: SecretStr | None = None
     salary_account_encryption_key: SecretStr | None = None
 
