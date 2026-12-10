@@ -375,6 +375,8 @@ The FR-29 to FR-33 statuses above were updated after implementation of the backe
 - `POST /api/v1/admin/auth/refresh`: rotating refresh token; replay revokes its session family.
 - `POST /api/v1/admin/auth/logout`: immediate server-side session revocation.
 - `GET /api/v1/admin/operations/overview`: aggregate-only operations metrics.
+- `GET /api/v1/admin/operations/payouts`: read-only payout queue; operations/finance/super-admin roles; bounded pagination and optional status filter.
+- `GET /api/v1/admin/operations/reconciliation-exceptions`: read-only unmatched/mismatch/duplicate provider statement lines; operations/finance/compliance/super-admin roles.
 - `GET /api/v1/admin/audit-logs`: compliance/super-admin only, bounded pagination.
 
 The source-to-test traceability remains incomplete for all 33 FRs. This update is limited to the administrator requirements evidenced by the new backend implementation. Frontend acceptance criteria remain out of scope for this implementation.
