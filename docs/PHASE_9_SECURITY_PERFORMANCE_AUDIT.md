@@ -22,7 +22,7 @@
 
 ## Shared database-backed rate limiting added
 
-Customer auth endpoints use fixed-window quotas stored in `rate_limit_buckets`. Atomic PostgreSQL/SQLite UPSERTs make the counter shared across application workers. The current IP policy is 5 registrations/hour, 10 login attempts/minute, 10 email verifications/minute, 30 refreshes/minute, 5 password-recovery requests/hour, and 10 password-reset attempts/minute per observed client IP and route policy. Login additionally enforces account-scoped limits independent of source IP. The IP comes from the direct ASGI client connection; deployments behind a reverse proxy must configure trusted proxy handling at the ASGI/server layer before relying on end-user IP attribution. Do not blindly trust `X-Forwarded-For`. Expired buckets are removed by the bounded rate-limit cleanup worker (default 500 rows per pass, five-minute polling); deployment must run and monitor this worker.
+Customer auth endpoints use fixed-window quotas stored in `rate_limit_buckets`. Atomic PostgreSQL/SQLite UPSERTs make the counter shared across application workers. The current IP policy is 5 registrations/hour, 10 login attempts/minute, 10 email verifications/minute, 30 refreshes/minute, 5 password-recovery requests/hour, and 10 password-reset attempts/minute per observed client IP and route policy. Login additionally enforces account-scoped limits independent of source IP. The IP comes from the direct ASGI client connection; deployments behind a reverse proxy must configure `TRUSTED_PROXY_CIDRS` and verify edge-header sanitization before relying on end-user IP attribution. Forwarded headers are ignored unless the direct peer is explicitly trusted. Expired buckets are removed by the bounded rate-limit cleanup worker (default 500 rows per pass, five-minute polling); deployment must run and monitor this worker.
 
 ## Rate-limit bucket cleanup worker added
 
@@ -48,9 +48,9 @@ HSTS is added only when `APP_ENV` is `production` or `prod`. The API currently s
 4. **Admin controls:** complete MFA recovery, security alerts, maker/checker controls, and operational audit retention/export before production use. An optional ADMIN_ALLOWED_CIDRS allowlist now protects every administrator route, including login; production must configure and verify its approved office/VPN egress CIDRs before relying on it.
 5. **Authorization review:** expand cross-user tests to every resource family and inspect object-level authorization on all mutation and export endpoints.
 6. **Privacy review:** define retention/deletion schedules, data-subject request handling, log redaction standards, and vendor data-processing controls.
-7. **Dependency and supply-chain review:** a GitHub Actions workflow now runs `pip-audit --strict -r requirements.txt` on pushes, pull requests, weekly schedule and manual dispatch. This scans resolved versions against the vulnerability database, but it does not create a reproducible lockfile or SBOM. Generate and review a pinned dependency lock/SBOM, establish a patch cadence, and remediate any findings before production.
-8. **Operational security:** add centralized security monitoring, alerting, backup/restore drills, incident response procedures and production configuration verification.
-9. **Performance:** run representative PostgreSQL load tests, query-plan/index review and latency/error-rate baselines. Unit tests and a single concurrency regression do not establish production capacity.
+7. **Dependency and supply-chain review:** the dependency-security workflow now resolves a pinned, hash-checked lock from `requirements.txt`, runs `pip-audit --strict` against that resolved set, generates a CycloneDX SBOM, and uploads the lock/SBOM as a 90-day CI artifact. This is run-specific supply-chain evidence, not a committed lockfile or a unified locked release build. Review and retain the artifact with each release candidate, establish a patch cadence, and remediate or formally risk-accept findings before production.
+8. **Operational security:** a production security operations runbook now defines PostgreSQL role separation, secret lifecycle, administrator network controls, audit operations, monitoring/incident-response expectations, backup/restore evidence, privacy approvals, and performance-test protocol. These are deployment procedures, not completed production configuration. Centralized security monitoring, alert delivery, backup/restore drills, incident-response exercise and production configuration verification remain external tasks.
+9. **Performance:** the runbook defines a representative PostgreSQL load-test protocol and required latency/error/database/worker metrics. No representative load test, query-plan/index review, or latency/error-rate baseline has yet been supplied. Unit tests and a single concurrency regression do not establish production capacity.
 
 ## Additional repository controls added during Phase 9
 
@@ -66,3 +66,14 @@ The PostgreSQL concurrency regression synchronizes two independent sessions afte
 ## Exit criteria
 
 Phase 9 must remain **in progress** until the outstanding controls above are implemented or explicitly risk-accepted, security tests pass, production configuration is reviewed, and performance/load evidence is recorded. No penetration-test or production-security certification claim is made by this document.
+
+
+## Production operations runbook
+
+See [PHASE_9_PRODUCTION_SECURITY_RUNBOOK.md](PHASE_9_PRODUCTION_SECURITY_RUNBOOK.md) for the deployment procedure and evidence checklist. It deliberately distinguishes SQL role templates and operating procedures from infrastructure changes that cannot safely be made through repository commits alone.
+
+## Final Phase 9 status
+
+Repository-level controls implemented during this phase include API security headers; shared database-backed rate limiting and bounded cleanup; trusted-proxy resolution and optional administrator CIDR restriction; administrator login telemetry; admin API-wide throttling; automated dependency vulnerability scanning; run-specific pinned/hash-checked dependency lock and CycloneDX SBOM generation; and a production security operations runbook.
+
+**Phase 9 is not certified complete.** MFA recovery, centralized alert delivery, maker/checker controls, comprehensive authorization review, approved privacy/retention policy, production database role separation, managed-secret rotation evidence, backup/restore and incident-response exercises, independent penetration testing, and representative performance testing still require implementation decisions, infrastructure access, policy approval, or independent evidence. The repository runbook assigns those outstanding activities. Do not enable live payment/payout gates as part of Phase 9.
