@@ -177,6 +177,39 @@ class Settings(BaseSettings):
         smtp_password_configured = bool(self.smtp_password and self.smtp_password.get_secret_value())
         if smtp_username_configured != smtp_password_configured:
             raise ValueError("SMTP_USERNAME and SMTP_PASSWORD must be configured together.")
+
+        if environment == "demo":
+            if self.debug:
+                raise ValueError("DEBUG must be false in the demo environment.")
+            if provider not in {"disabled", "simulation"}:
+                raise ValueError("The demo environment only permits a disabled or simulated salary-account provider.")
+            if payout_provider != "disabled":
+                raise ValueError("The demo environment requires PAYOUT_PROVIDER=disabled.")
+            if any((
+                self.hepaid_live_api_available,
+                self.hepaid_balance_held_settlement_confirmed,
+                self.payout_live_enabled,
+                self.payout_funding_confirmed,
+            )):
+                raise ValueError("Live financial safety gates must remain false in the demo environment.")
+            if any((
+                self.hepaid_secret_key,
+                self.hepaid_webhook_secret,
+                self.ninja_api_key,
+                self.ninja_nin_flow_id,
+                self.ninja_bvn_flow_id,
+                self.ninja_nin_webhook_secret,
+                self.ninja_bvn_webhook_secret,
+                self.paystack_secret_key,
+                self.paystack_webhook_secret,
+                self.payment_webhook_secret,
+                self.smtp_host,
+                self.smtp_username,
+                self.smtp_password,
+                self.smtp_from_email,
+            )):
+                raise ValueError("Provider credentials, identity-verification flows and SMTP credentials must not be configured in the demo environment.")
+
         return self
 
 
