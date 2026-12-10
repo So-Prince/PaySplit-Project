@@ -1,4 +1,5 @@
 from cryptography.fernet import Fernet
+from datetime import datetime, timezone
 from sqlalchemy import select
 
 from app.core.config import settings
@@ -55,6 +56,7 @@ def _seed_charge(monkeypatch):
             account_number_last4="6789",
             currency_code="NGN",
             status=SalaryAccountStatus.ACTIVE,
+            provisioned_at=datetime.now(timezone.utc),
         )
         db.add(account)
         db.flush()
