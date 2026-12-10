@@ -13,11 +13,10 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 import pytest
-from sqlalchemy import create_engine, event, func, select
+from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import sessionmaker
 
 from app.core.security import hash_password
-from app.models.destinations import Wallet
 from app.models.journal import (
     JournalTransaction,
     JournalTransactionStatus,
