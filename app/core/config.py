@@ -102,11 +102,20 @@ class Settings(BaseSettings):
         self.salary_account_currency_code = currency
 
         if environment in {"production", "prod"} and provider == "paystack":
-            if self.paystack_secret_key is None:
+            if (
+                self.paystack_secret_key is None
+                or not self.paystack_secret_key.get_secret_value().strip()
+            ):
                 raise ValueError("PAYSTACK_SECRET_KEY is required for production salary-account provisioning.")
-            if self.paystack_webhook_secret is None:
+            if (
+                self.paystack_webhook_secret is None
+                or not self.paystack_webhook_secret.get_secret_value().strip()
+            ):
                 raise ValueError("PAYSTACK_WEBHOOK_SECRET is required for production salary-account provisioning.")
-            if self.salary_account_encryption_key is None:
+            if (
+                self.salary_account_encryption_key is None
+                or not self.salary_account_encryption_key.get_secret_value().strip()
+            ):
                 raise ValueError("SALARY_ACCOUNT_ENCRYPTION_KEY is required for production salary-account provisioning.")
 
         if not provider.strip():
