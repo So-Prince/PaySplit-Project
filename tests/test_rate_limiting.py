@@ -161,3 +161,17 @@ def test_settings_reject_invalid_trusted_proxy_cidr():
             secret_key="test-secret-key-for-settings-validation",
             trusted_proxy_cidrs="not-a-network",
         )
+
+
+def test_settings_reject_invalid_admin_network_cidr():
+    import pytest
+    from pydantic import ValidationError
+
+    from app.core.config import Settings
+
+    with pytest.raises(ValidationError, match="ADMIN_ALLOWED_CIDRS"):
+        Settings(
+            database_url="sqlite://",
+            secret_key="test-secret-key-for-settings-validation",
+            admin_allowed_cidrs="invalid-network",
+        )
