@@ -25,51 +25,51 @@ NEW_LEDGER_TYPES = (
 
 
 def upgrade() -> None:
-    op.add_column(
-        "payout_transfers",
-        sa.Column("provider_fee_minor", sa.BigInteger(), nullable=False, server_default="0"),
-    )
-    op.add_column(
-        "payout_transfers",
-        sa.Column("provider_fee_journal_transaction_id", sa.Integer(), nullable=True),
-    )
-    op.create_foreign_key(
-        "fk_payout_transfers_provider_fee_journal_transaction_id",
-        "payout_transfers",
-        "journal_transactions",
-        ["provider_fee_journal_transaction_id"],
-        ["id"],
-        ondelete="RESTRICT",
-    )
-    op.create_check_constraint(
-        "ck_payout_transfers_provider_fee_nonnegative",
-        "payout_transfers",
-        "provider_fee_minor >= 0",
-    )
-    op.drop_constraint("ledger_account_type", "ledger_accounts", type_="check")
-    op.create_check_constraint(
-        "ledger_account_type",
-        "ledger_accounts",
-        f"account_type IN ({NEW_LEDGER_TYPES})",
-    )
+    with op.batch_alter_table("payout_transfers") as batch:
+        batch.add_column(
+            sa.Column(
+                "provider_fee_minor", sa.BigInteger(),
+                nullable=False, server_default="0",
+            )
+        )
+        batch.add_column(
+            sa.Column("provider_fee_journal_transaction_id", sa.Integer(), nullable=True)
+        )
+        batch.create_foreign_key(
+            "fk_payout_transfers_provider_fee_journal_transaction_id",
+            "journal_transactions",
+            ["provider_fee_journal_transaction_id"],
+            ["id"],
+            ondelete="RESTRICT",
+        )
+        batch.create_check_constraint(
+            "ck_payout_transfers_provider_fee_nonnegative",
+            "provider_fee_minor >= 0",
+        )
+
+    with op.batch_alter_table("ledger_accounts") as batch:
+        batch.drop_constraint("ledger_account_type", type_="check")
+        batch.create_check_constraint(
+            "ledger_account_type",
+            f"account_type IN ({NEW_LEDGER_TYPES})",
+        )
 
 
 def downgrade() -> None:
-    op.drop_constraint("ledger_account_type", "ledger_accounts", type_="check")
-    op.create_check_constraint(
-        "ledger_account_type",
-        "ledger_accounts",
-        f"account_type IN ({OLD_LEDGER_TYPES})",
-    )
-    op.drop_constraint(
-        "ck_payout_transfers_provider_fee_nonnegative",
-        "payout_transfers",
-        type_="check",
-    )
-    op.drop_constraint(
-        "fk_payout_transfers_provider_fee_journal_transaction_id",
-        "payout_transfers",
-        type_="foreignkey",
-    )
-    op.drop_column("payout_transfers", "provider_fee_journal_transaction_id")
-    op.drop_column("payout_transfers", "provider_fee_minor")
+    with op.batch_alter_table("ledger_accounts") as batch:
+        batch.drop_constraint("ledger_account_type", type_="check")
+        batch.create_check_constraint(
+            "ledger_account_type",
+            f"account_type IN ({OLD_LEDGER_TYPES})",
+        )
+
+    with op.batch_alter_table("payout_transfers") as batch:
+        batch.drop_constraint(
+            "ck_payout_transfers_provider_fee_nonnegative", type_="check"
+        )
+        batch.drop_constraint(
+            "fk_payout_transfers_provider_fee_journal_transaction_id",
+            type_="foreignkey",
+        )
+        batch.drop_column("provider_fee_journal_transaction_id")
+        batch.drop_column("provider_fee_minor")
