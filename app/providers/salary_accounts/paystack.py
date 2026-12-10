@@ -96,6 +96,19 @@ class PaystackSalaryAccountProvider:
         if request.currency_code.upper() != "NGN":
             raise PaystackProviderError("Paystack DVA currently requires NGN.")
 
+        # PaySplit is onboarded under Paystack's Financial Services
+        # category. Validate the customer's BVN against a bank account
+        # before requesting the DVA. Paystack completes this asynchronously.
+        if (
+            request.consent_to_dva_identity_validation is not True
+            or not request.bvn
+            or not request.bank_account_number
+            or not request.bank_code
+        ):
+            raise PaystackProviderError(
+                "Explicit consent and BVN-linked bank details are required."
+            )
+
         # Persisting the PaySplit provisioning request before this call makes
         # an uncertain timeout visible; the caller must not blindly retry it.
         customer = self._post(
@@ -114,19 +127,6 @@ class PaystackSalaryAccountProvider:
         if not isinstance(customer_code, str) or not customer_code.startswith("CUS_"):
             raise PaystackProviderError(
                 "Paystack customer creation returned no valid customer reference."
-            )
-
-        # PaySplit is onboarded under Paystack's Financial Services
-        # category. Validate the customer's BVN against a bank account
-        # before requesting the DVA. Paystack completes this asynchronously.
-        if (
-            request.consent_to_dva_identity_validation is not True
-            or not request.bvn
-            or not request.bank_account_number
-            or not request.bank_code
-        ):
-            raise PaystackProviderError(
-                "Explicit consent and BVN-linked bank details are required."
             )
 
         try:
