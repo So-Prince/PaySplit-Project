@@ -1,0 +1,295 @@
+# PaySplit v1.2 — 11-Phase Implementation Audit and Delivery Plan
+
+**Scope:** This document is restricted to the eleven phases approved by the product owner. It does not introduce additional product initiatives.
+**Baseline branch:** `feature/hepaid-provider-integration`
+**Baseline commit inspected:** `3571c4835591cfafcce462811c69090461e6fc33`
+**PRD:** PaySplit Product Requirements Document v1.2
+**Evidence boundary:** This is a repository-based engineering audit. Existing tests and code establish implementation evidence, not production readiness. Any provider, compliance, operational or user-interface behaviour that cannot be demonstrated from this backend repository is marked partial, blocked or not present.
+
+## Executive status
+
+| Phase | Focus | Evidence-based status | Priority |
+|---|---|---|---|
+| 1 | Functional requirements audit: FR-01 to FR-33 | Audit baseline documented; individual acceptance tests still need completion | Critical |
+| 2 | Onboarding, KYC and eligibility | Partial; Ninja verify adapter exists, liveness and complete regional flows absent | Critical |
+| 3 | Salary collection and payment identification | Provider integration implemented in code; real HePaid sandbox and salary classification/settlement validation blocked | Critical |
+| 4 | Split engine edge-case and financial correctness | Substantial implementation and tests exist; full PRD scenario matrix and PostgreSQL concurrency proof remain | Critical |
+| 5 | Ledger and end-to-end reconciliation | Double-entry ledger and provider-funding reconciliation foundation exist; end-to-end provider reconciliation incomplete | Critical |
+| 6 | Beneficiary payout and transaction lifecycle | Substantial HePaid payout lifecycle implementation; sandbox transfer and funding/settlement validation blocked | Critical |
+| 7 | Admin dashboard and operational controls | Not present in the inspected API router/tree; requires dedicated admin implementation | High |
+| 8 | Notifications, receipts and statements | In-app notifications, transaction receipts, CSV/PDF statements and email outbox foundation exist; PRD transactional-email coverage incomplete/unverified | High |
+| 9 | Security, privacy and performance audit | Security controls exist in code/tests; formal threat, access-control, privacy and performance audit not completed | Critical |
+| 10 | Analytics dashboards, baselines and launch thresholds | Event instrumentation and CLI report exist; dashboard, support event integration, baselines and approved thresholds remain | High |
+| 11 | Regulatory, operational and production-readiness review | Blocked pending external provider, legal/compliance, settlement, support and operational evidence | Critical |
+
+## Phase 1 — Functional requirements audit (FR-01 to FR-33)
+
+### Status definitions
+- **Implemented foundation:** relevant backend models, routes/services or tests exist. This does not mean every PRD acceptance criterion has passed.
+- **Partial:** some acceptance criteria are implemented; one or more material criteria or integrations are missing.
+- **Not present in inspected backend:** no corresponding implementation was found in the inspected route/service/model tree. A separate frontend repository or external system may exist, but was not inspected.
+- **Blocked:** implementation cannot be completed safely without a documented provider, product, compliance or operational decision.
+
+### FR-by-FR baseline
+
+| Requirement | PRD capability | Baseline status | Evidence / outstanding acceptance work |
+|---|---|---|---|
+| FR-01 | Registration and email verification | Partial | Auth endpoints and tests exist. Verify delivery, expiry, resend throttling, password/confirm-password UI and full email-provider operation. |
+| FR-02 | Dashboard access and onboarding continuation | Partial | Backend onboarding and eligibility exist. Customer frontend/dashboard is not in this backend repository; verify resumable journey and incomplete-state messaging in the client. |
+| FR-03 | Country and phone profile setup | Partial | Profile and phone-related services/tests exist. Verify required country persistence and country-specific phone validation end to end. |
+| FR-04 | Regional identity verification and liveness | Partial / Blocked | Ninja BVN/NIN verify-mode adapter exists. Liveness provider/workflow is explicitly not integrated; international jurisdiction flows are not evidenced. |
+| FR-05 | Verification status lifecycle | Partial | Verification model, provider mapping and endpoints exist. Verify every PRD status, authoritative transitions, next-step messaging and re-verification. |
+| FR-06 | Financial eligibility restrictions | Implemented foundation | Central eligibility service and tests exist. Complete endpoint-by-endpoint bypass review, provider-policy mapping and adversarial authorization tests. |
+| FR-07 | Dedicated salary collection account | Partial / Blocked | HePaid provisioning, pending-account reconciliation, webhook and collection worker exist. No real sandbox provisioning/credit test; settlement model and production provider readiness unconfirmed. |
+| FR-08 | Expected salary date | Not evidenced | No expected-salary-date model/route was found in the inspected route/model tree. Implement day 1–31, month-end clamping, edit/display, and ensure it never triggers a split. |
+| FR-09 | Create/manage Wallets | Implemented foundation | Wallet model, endpoints, services and tests exist. Verify all categories, target validation, save-and-create-rule flow and deletion safeguards. |
+| FR-10 | Wallet detail and activity | Partial | Wallet balances/activity are ledger-backed. Verify target progress, total allocated, return movements and pending/unavailable amounts. |
+| FR-11 | Wallet-to-salary movement | Blocked | PRD marks this Should have and provider-dependent. HePaid documentation supplied so far does not establish a supported rail for this internal movement. Do not expose as available until supported. |
+| FR-12 | Add/manage Beneficiaries | Implemented foundation | Beneficiary endpoints, HePaid bank lookup/account resolution and tests exist. Verify full create/edit/revalidation UX and masking in client. |
+| FR-13 | Beneficiary detail/history | Partial | Beneficiary and transaction APIs exist. Verify complete detail page, linked rule reconfiguration and transfer history/receipt in client. |
+| FR-14 | Create split rule | Implemented foundation | Split-rule service/API/tests exist. Verify preselected destination and review/confirmation flow in client. |
+| FR-15 | Allocation and priority | Implemented foundation | Fixed/percentage allocation and deterministic priority ordering exist. Verify original salary base, equal-priority creation order, bounds and rounding in exhaustive tests. |
+| FR-16 | Review/activate rule | Partial | Activation endpoint and eligibility checks exist. Client-side review and explicit confirmation are not evidenced in this backend repository. |
+| FR-17 | View/manage split rules | Implemented foundation | List/filter/get/update/pause/resume/archive endpoints exist. Verify historical snapshots and destination detail reconfiguration. |
+| FR-18 | Automatic and manual split execution | Partial | Manual execution API and automatic allocation/payout reservation foundation exist. Verify scheduler/event trigger, preview confirmation, pay-cycle idempotency and real provider settlement end to end. |
+| FR-19 | Insufficient funds and salary remainder | Implemented foundation | Split service has fixed/percentage logic and ledger-backed availability. Complete table-driven edge cases and concurrent execution tests against PostgreSQL. |
+| FR-20 | Split history/details | Implemented foundation | Split execution list/detail endpoints and tests exist. Verify every requested/actual amount, skipped reason and historical destination snapshot. |
+| FR-21 | Customer dashboard | Not present in inspected backend | Financial summary APIs exist, but no customer UI/dashboard repository is present in the inspected tree. Verify frontend displays period labels, expected-vs-confirmed and ledger-consistent values. |
+| FR-22 | Transaction history | Implemented foundation | Unified transaction APIs, filters, pagination and tests exist. Verify all types including failed, pending, retrying, fee, refund and reversal. |
+| FR-23 | Transaction details/receipts/statements | Implemented foundation | Receipt/detail APIs, CSV export, PDF statements and tests exist. Verify share/download UX and each receipt's PRD-required fields. |
+| FR-24 | Notification preferences and transactional email | Partial | In-app notification inbox and email outbox/worker foundations exist. Full welcome, verification result, salary, each successful disbursement, failed-transfer and monthly summary email delivery/preferences are not evidenced as complete. |
+| FR-25 | Profile, salary account and settings | Partial | User/profile and salary-account APIs exist. Verify expected salary date, sensitive-change confirmation, account closure and complete settings UI. |
+| FR-26 | Data protection/access controls | Implemented foundation | User-scoped APIs, eligibility, encrypted salary-account details and webhook protections exist. Requires formal object-level authorization, secrets/logging, retention and threat-model audit. |
+| FR-27 | Double-entry ledger | Implemented foundation | Journal/ledger models, posting, balances, reversals and PostgreSQL trigger integration tests exist. Complete independent accounting review and end-to-end statement/provider reconciliation. |
+| FR-28 | Duplicate prevention/failure handling | Implemented foundation | Idempotency, event dedupe, payout attempts, outbox and reconciliation services/tests exist. HePaid sandbox, reversal and concurrent/replay scenarios remain unverified externally. |
+| FR-29 | Admin authentication/access | Not present in inspected backend | No admin router, admin role model or admin auth routes were found in the inspected API tree. |
+| FR-30 | Admin users/details/overview | Not present in inspected backend | No admin user-search/overview endpoints found. |
+| FR-31 | Admin salary transactions/destinations/rules | Not present in inspected backend | No admin-scoped inspection endpoints found. |
+| FR-32 | Admin salary pay-in/test runs | Not present / Blocked | No admin pay-in workflow found. Requires isolated provider test-mode capability and strict eligibility/audit controls. |
+| FR-33 | Admin profile/settings | Not present in inspected backend | No admin profile/settings implementation found. |
+
+### Phase 1 audit exit criteria
+1. Confirm whether a separate frontend repository exists and inspect it before marking UI acceptance criteria.
+2. Link every FR to exact source files, endpoint(s), model(s), and tests.
+3. Add missing tests for every Must-have acceptance criterion.
+4. Record owner, dependency, evidence and status for every unmet criterion.
+5. Do not mark an FR complete based only on route existence or a passing unit test.
+
+## Phase 2 — Onboarding, KYC and eligibility
+
+**Already present:** registration/authentication, profile/phone foundation, verification records, Ninja BVN/NIN verify-mode adapter, status model, centralized eligibility enforcement and tests.
+
+**Remaining implementation:**
+- Complete email verification delivery, expiry, resend limits and UX acceptance tests.
+- Complete country-specific phone validation and profile completion.
+- Confirm Ninja BVN/NIN contract, code/challenge requirements, matching fields, provider references, error/status mapping and data-processing terms.
+- Select and integrate an approved liveness provider; implement start, permission, capture/session, retry, pending-review and authoritative result handling.
+- Keep overall KYC pending until every mandatory identity and liveness stage succeeds.
+- Add re-verification-required and action-required flows.
+- Define supported launch jurisdictions; do not present international onboarding as supported until configured.
+- Add a permission matrix test for every restricted financial operation, including direct API calls and stale/revoked KYC.
+
+**Exit evidence:** provider-backed sandbox tests, status-transition tests, liveness completion tests, and negative authorization tests for every restricted operation.
+
+## Phase 3 — Salary collection and payment identification
+
+**Already present:** HePaid provider adapter, virtual-account provisioning request, pending-account lookup/reconciliation worker, signed webhook intake, deduplication/outbox, transaction verification and salary receipt posting path.
+
+**Remaining implementation/validation:**
+- Obtain rotated, correctly separated HePaid test secret and webhook signing secret; never place them in tracked files.
+- Complete authenticated sandbox bank-list, virtual-account create/retrieve and webhook-ping tests.
+- Confirm the HePaid organization uses balance-held settlement; direct-split is incompatible with this collection/payout design.
+- Define a documented salary-identification policy. The PRD says the collection account is intended for salary and excludes other incoming-payment types as a separate use case; provider source alone may not prove employer/payroll origin. Decide whether all verified credits to the dedicated account are treated as salary or whether an additional classification/controls process is required.
+- Obtain the provider's exact settlement/finality and available-funds semantics.
+- Add end-to-end duplicate, delayed, out-of-order, mismatched amount/currency/reference and unknown-outcome scenarios.
+- Implement expected salary date (FR-08), including day 29–31 month-end handling; it must never trigger processing.
+
+**Exit evidence:** verified provider sandbox account creation, confirmed incoming credit, verified transaction, one salary ledger posting, one split trigger, and duplicate/replay tests. Production remains blocked until provider funding/settlement and approval are evidenced.
+
+## Phase 4 — Split engine edge cases and financial correctness
+
+**Already present:** fixed and percentage calculations, original salary amount as percentage base, ascending priority with created-time/id tie-breakers, ledger-backed available funds, split preview/manual run, persisted execution/allocation records and payout reservations.
+
+**Remaining implementation/validation:**
+- Build a PRD traceable table-driven test matrix covering all fixed/percentage combinations, equal priority, rounding, zero/very small values, insufficient funds, skipped fixed allocations, partial completion, no successful allocation, and remaining salary.
+- Prove the same salary receipt cannot be executed twice across automatic/manual paths.
+- Prove pending payout reservations remain committed and are not reallocated.
+- Prove provider timeouts/unknown outcomes are reconciled before retry.
+- Add concurrent PostgreSQL tests for two simultaneous Run Now requests and salary receipt processing.
+- Validate snapshots remain accurate after rules/destinations are edited or archived.
+- Ensure Run Now preview is reviewed before confirmation in the customer client.
+
+**Exit evidence:** deterministic unit and PostgreSQL concurrency tests, plus a documented mapping from every PRD split rule to test cases.
+
+## Phase 5 — Ledger and end-to-end reconciliation
+
+**Already present:** double-entry journals, posting, ledger-derived balances, reversals, provider funding statement models/reconciliation, payout accounting and statement generation.
+
+**Remaining implementation/validation:**
+- Define and document the complete accounting event matrix for salary receipt, internal Wallet allocation, beneficiary reservation, successful payout, fee, failed payout, reversal, refund and any supported return movement.
+- Add invariant checks that every posted journal balances and every business transaction maps to the correct ledger accounts.
+- Complete provider collection/funding/payout statement ingestion only when the provider exposes the necessary authenticated contract.
+- Build a daily reconciliation report with matched, unmatched, duplicate, amount/currency mismatch, pending and unknown categories.
+- Add controlled repair/manual-review workflow with immutable audit trail; no silent balance edits.
+- Reconcile dashboard, Wallet, salary account, transaction history, receipts and CSV/PDF statement totals against ledger balances.
+- Confirm transaction finality and reversal semantics with HePaid.
+
+**Exit evidence:** independent accounting sign-off, zero unexplained differences in controlled test datasets, repeatable reconciliation reports and PostgreSQL integration tests.
+
+## Phase 6 — Beneficiary payout and transaction lifecycle
+
+**Already present:** bank directory, account resolution, verified account-name handling, payout reservations/outbox, HePaid transfer dispatch, idempotency, transfer lookup, provider-event worker, fee accounting, failure and reversal handling.
+
+**Remaining implementation/validation:**
+- Validate beneficiary creation/revalidation and account-name confirmation in client.
+- Run sandbox transfers only after test credentials and test recipient details are available.
+- Test Pending → Processing → Succeeded, Failed and Reversed states, including duplicate/out-of-order webhooks.
+- Verify exact fee treatment: failed payout refunds amount and fee; reversal restores amount while fee remains an expense, as documented by HePaid.
+- Verify user-visible transaction states never label unknown/pending outcomes as failed or successful.
+- Confirm existing legacy Paystack beneficiaries are re-verified before HePaid payout use; preserve historical Paystack records.
+- Obtain documented provider balance/funding and settlement confirmation before enabling payout dispatch.
+
+**Exit evidence:** sandbox transfer lifecycle and ledger postings reconciled against provider lookup and events. Live payout flags remain false until provider/operations sign-off.
+
+## Phase 7 — Admin dashboard and operational controls
+
+**Baseline:** no admin endpoints/router/model/UI were found in the inspected repository tree. This phase is not implemented.
+
+**Required implementation:**
+- Separate admin identity/role and authentication/session policy; customer tokens must never authorize admin access.
+- Admin forgot-password/reset and profile settings.
+- RBAC/least-privilege permissions and audit log for every sensitive admin read/write.
+- User overview counts: total, verified, unverified, and confirmed salary receipts.
+- Searchable user list and protected user detail view.
+- Platform-wide salary transaction search/filter/detail with provider reference.
+- Masked Wallet, Beneficiary, salary account and split-rule inspection.
+- Split execution outcome inspection, including skipped reasons and pending/failed states.
+- Admin test-pay-in workflow only if provider supports isolated test-mode funding. It must only select verified users with active provisioned salary accounts, record initiating admin, amount, provider reference and outcome, and use the same incoming-payment verification and split path as customer activity.
+- Admin test runs must not be represented as real customer salary receipts or mixed into production totals.
+- Rate limits, step-up authentication where appropriate, immutable audit events and monitoring.
+
+**Exit evidence:** admin authorization tests, role matrix, audit-log tests and isolated sandbox pay-in end-to-end test. Do not implement a fake/manual ledger credit to simulate a provider pay-in.
+
+## Phase 8 — Notifications, receipts and statements
+
+**Already present:** in-app notification inbox, event dedupe, email outbox/worker foundation, transaction detail/receipt APIs, CSV export and PDF account statements.
+
+**Remaining implementation/validation:**
+- Confirm and implement transactional email templates/delivery for welcome + verification, verification result, salary received, each successful disbursement, failed transfer and monthly split summary.
+- Implement optional channel preferences while preserving mandatory security/legal/service notices.
+- Ensure duplicate/out-of-order events do not send duplicate notifications.
+- Ensure pending/unknown transactions do not generate success messages.
+- Verify delivery retries, dead-letter/manual review, provider outage and bounce handling.
+- Verify receipt fields and availability for each eligible completed transaction.
+- Verify CSV/PDF fields, inclusive date boundaries, opening/running/closing balances and ledger reconciliation.
+- Confirm sensitive identity/account data is masked in notifications, logs and downloadable files.
+
+**Exit evidence:** template/content review, delivery-provider sandbox tests, notification dedupe tests, receipt/statement coverage matrix and ledger-reconciled statement tests.
+
+## Phase 9 — Security, privacy and performance audit
+
+**Already present:** user-scoped resource queries, eligibility dependencies, password/authentication foundation, encrypted salary account storage, secret settings, webhook HMAC validation, idempotency, outbox and audit-related financial references.
+
+**Remaining implementation/validation:**
+- Build a threat model covering account takeover, horizontal/vertical privilege escalation, IDOR, webhook spoof/replay, duplicate payment, payout replay, secrets leakage, PII leakage, insider/admin abuse and denial of service.
+- Execute authorization tests for every user-owned resource and every financial/admin endpoint.
+- Review authentication/session/token lifecycle, password reset, email verification and rate limits.
+- Review encryption key management/rotation, PII minimization, masking, retention and deletion policy.
+- Scan source/history/configuration for credentials and sensitive test data; rotate any exposed credentials.
+- Review logs, errors, traces and analytics for PII/secrets/provider payload leakage.
+- Review dependency vulnerabilities and supply-chain controls.
+- Load-test read-heavy endpoints and critical worker queues; measure p95/p99 latency, throughput, DB pool saturation and queue lag.
+- Test backup/restore, database migration rollback strategy, worker restart/replay and disaster recovery.
+- Document incident response, payment exception handling and access revocation.
+
+**Exit evidence:** signed security review, resolved critical/high findings, repeatable performance results against agreed workload and tested recovery procedures.
+
+## Phase 10 — Analytics dashboards, baselines and launch thresholds
+
+**Already present:** server-side allowlisted product events, event capture in source transactions, a CLI report for all 14 PRD metrics, numerators/denominators and documented measurement limitations.
+
+**Current limitations recorded in code/docs:**
+- Transaction reconciliation metric currently measures provider funding statement lines only, not full collection-to-payout reconciliation.
+- Receipt/statement availability measures successful delivery requests, not universal availability for all eligible transactions.
+- Pending/unknown transfers are excluded from final transfer-failure denominator.
+- Support contact event helper exists, but no support/CRM ingestion integration is evidenced.
+- CLI reporting exists; a dashboard and scheduled reporting/alerting are not evidenced.
+- PRD does not set numeric targets; baselines and operating constraints must inform thresholds.
+
+**Remaining implementation:**
+- Correct stale provider references in metric documentation to reflect HePaid as sole payment gateway and Ninja as KYC provider.
+- Complete event coverage for all signup, KYC, account, destination, split, payout, receipt/statement and support events.
+- Validate event deduplication and cohort/period definitions.
+- Build an admin/operations analytics dashboard with role-restricted access and drill-down to aggregate-safe records.
+- Schedule period reports and reliability alerts.
+- Establish baseline windows after controlled sandbox/pilot activity.
+- Agree numerical targets and launch thresholds with product/operations after baseline data exists; do not invent targets in code.
+
+**Exit evidence:** metric dictionary, tested event coverage, reproducible reports, role-protected dashboard, baseline report, named metric owners and approved thresholds.
+
+## Phase 11 — Regulatory, operational and production-readiness review
+
+**Baseline:** not complete; several external dependencies remain explicitly unconfirmed.
+
+**Required reviews and evidence:**
+- Nigerian regulatory perimeter and licensing/partner model reviewed by qualified counsel/compliance professionals.
+- Approved funds custody, collection, holding, allocation, payout and settlement operating model.
+- HePaid production API availability, account approval, settlement model, fees, limits, support SLA and authenticated reconciliation statements confirmed in writing.
+- Ninja KYC/KYB, BVN/NIN processing, liveness, data protection and retention terms approved.
+- Data-protection impact assessment and applicable privacy notices/consents reviewed.
+- Customer terms, privacy notice, complaints/refunds/error-resolution and fee disclosures approved.
+- AML/CFT, sanctions screening, fraud monitoring, transaction limits and suspicious-activity escalation defined with the responsible regulated partner/compliance owner.
+- Incident response, support escalation, reconciliation ownership, daily close, exception queue and provider outage runbooks approved.
+- Production secrets stored in managed secret storage and rotated; webhook endpoints registered and verified.
+- Monitoring, alerting, backups, restore drills, deployment rollback and on-call ownership ready.
+- All Must-have FR acceptance criteria pass functional, integration and end-to-end testing.
+
+**Exit evidence:** documented sign-offs from product, engineering, security, provider operations and qualified legal/compliance reviewers. Engineering must not independently declare legal compliance.
+
+## Success metrics — PRD v1.2
+
+The PRD defines 14 proposed metrics and explicitly says numerical targets must be agreed after baselines and operating constraints are understood.
+
+| Metric | Current instrumentation | Outstanding work |
+|---|---|---|
+| Signup completion | signup attempt/completion events | Verify denominator, bot/test exclusion and funnel report |
+| Email verification | email_verified event and registered cohort | Verify resend/expiry funnel and cohort definition |
+| KYC completion | provider-backed kyc_started/kyc_completed | Complete liveness and supported-country event coverage |
+| Virtual account provisioning | provider-backed virtual_account_provisioned | Include real HePaid outcomes only; keep simulation excluded |
+| Wallet creation | wallet_created | Verify event coverage and period/cohort definitions |
+| Beneficiary setup | beneficiary_created | Verify successful creation only |
+| Split-rule activation | split_rule_activated | Confirm activation is distinct from draft creation |
+| Successful split execution | final split_execution_outcome | Include automatic/manual and final statuses consistently |
+| Duplicate execution | duplicate split/payout groups | Extend to provider payment/event idempotency and report absolute counts |
+| Transaction reconciliation | funding statement line statuses (partial) | Extend to full collection, ledger, payout and reversal reconciliation |
+| Transfer failure | final external_transfer_outcome | Report pending/unknown separately; segment by provider/reason |
+| Receipt and statement availability | successful delivery requests | Measure eligible-record availability, not just downloads |
+| Active user retention | successful login, D-day cohort | Add 7/30/90-day standard cohort views and matured-cohort handling |
+| Support contact rate | support_contact_received helper | Integrate accepted contacts from selected support channel/CRM |
+
+No numeric target is approved by the PRD. Suggested operational definitions must be documented with the metric owner before targets are set. Duplicate execution target remains zero per the PRD.
+
+## Delivery order and dependencies
+
+1. Complete Phase 1 traceability and resolve frontend-repository visibility.
+2. Phase 2 KYC/liveness and eligibility; this gates all restricted money movement.
+3. Phase 3 salary collection and payment identification; provider and settlement decisions gate real collection.
+4. Phases 4 and 5 split correctness and ledger/reconciliation; these are the financial integrity gates.
+5. Phase 6 payout lifecycle; depends on confirmed funding/settlement and provider sandbox.
+6. Phase 7 admin controls; test-pay-in depends on isolated provider test mode.
+7. Phase 8 notification/receipt/statement acceptance.
+8. Phase 9 formal security/privacy/performance audit (security work must also run continuously during earlier phases).
+9. Phase 10 metrics dashboard, baselines and thresholds.
+10. Phase 11 external approvals and release gate.
+
+## Explicit safety boundaries
+
+- HePaid is the sole payment gateway; Paystack is not an active fallback. Preserve historical Paystack financial/audit records.
+- Ninja may remain the KYC provider; replacing the payment gateway does not remove KYC.
+- Never use a provider wallet as a substitute for PaySplit's internal double-entry ledger.
+- Do not treat an expected salary date as evidence of payment.
+- Do not post salary based only on an unverified webhook.
+- Do not retry an uncertain transfer until its original reference has been reconciled.
+- Keep `HEPAID_LIVE_API_AVAILABLE=false`, `HEPAID_BALANCE_HELD_SETTLEMENT_CONFIRMED=false`, `PAYOUT_LIVE_ENABLED=false` and `PAYOUT_FUNDING_CONFIRMED=false` until documented provider/operational approvals.
+- Do not fabricate provider balance, pay-in, liveness or regulatory functionality.
+- A passing unit test suite is not proof of external integration, financial reconciliation or production readiness.
