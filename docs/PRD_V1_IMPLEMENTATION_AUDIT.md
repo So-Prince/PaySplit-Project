@@ -293,3 +293,35 @@ No numeric target is approved by the PRD. Suggested operational definitions must
 - Keep `HEPAID_LIVE_API_AVAILABLE=false`, `HEPAID_BALANCE_HELD_SETTLEMENT_CONFIRMED=false`, `PAYOUT_LIVE_ENABLED=false` and `PAYOUT_FUNDING_CONFIRMED=false` until documented provider/operational approvals.
 - Do not fabricate provider balance, pay-in, liveness or regulatory functionality.
 - A passing unit test suite is not proof of external integration, financial reconciliation or production readiness.
+
+## Implementation batch 1 — engineering work and verification status (2026-12-10)
+
+This section records repository changes made after the initial audit. It does not represent a production sign-off.
+
+### Completed in this batch
+
+- **Phase 1 — traceability baseline:** retained the FR-01–FR-33 audit above and aligned the success-metric definitions with the current PRD v1.2 and HePaid/Ninja provider architecture. The audit remains a preliminary backend-only traceability baseline; frontend acceptance evidence is not available in this repository.
+- **Phase 4 — split correctness:** removed a redundant second salary-account SELECT FOR UPDATE read in the split execution context loader. The first locked read remains the serialization point. Added regression tests for exact minor-unit conversion, percentage calculations against original salary, round-down behaviour, and the sub-minor-unit zero case.
+- **Phase 5 — ledger/reconciliation:** retained the existing double-entry posting and provider-funding statement reconciliation controls. Existing tests cover balanced/unbalanced journals, ownership/currency/status checks, statement idempotency, duplicate statement entries, unmatched lines and mismatches. No external statement evidence was available in this batch, so real provider reconciliation remains unverified.
+- **Phase 9 — analytics privacy hardening:** product-event properties now accept only primitive scalar values, truncate strings to 120 characters, reject non-finite floats, and drop arbitrary objects rather than stringifying their representations. This avoids accidentally persisting sensitive data embedded in provider/object representations.
+- **Phase 10 — metric data quality:** added regression coverage for the analytics property allowlist and privacy boundaries, in addition to financial rounding regressions.
+
+### Not implemented in this batch
+
+- **Phase 7 — administrator dashboard and operational controls:** no admin router, admin identity/role model, dedicated admin session lifecycle, administrative audit log, dashboard UI, or admin pay-in action was added. These controls require a dedicated admin authorization and audit design. Admin-initiated pay-ins must be isolated to a provider-confirmed test environment and must traverse the verified incoming-payment flow; they must not create synthetic customer salary receipts. Until those conditions are met, implementing a privileged money-moving endpoint would be unsafe.
+- **Phase 8 — notification/receipt/statement acceptance:** existing in-app notifications, transactional email outbox/worker, receipt and statement APIs remain in place. The batch did not claim delivery acceptance because SMTP delivery, end-user rendering, download integrity and provider status notification require configured external services and end-to-end checks.
+- **Formal Phase 9 security/performance sign-off:** code-level privacy hardening is not a substitute for threat modelling, dependency scanning, penetration testing, load testing, backup/restore drills or independent review.
+- **Phase 10 dashboard and launch thresholds:** the CLI report and event instrumentation remain. No admin dashboard, scheduled report/alerting, approved baseline or numeric launch threshold was fabricated.
+
+### Verification status
+
+The new regression tests and split-service cleanup were committed to the feature branch. They have **not yet been executed in the user's local environment or confirmed by a CI run**. Run the complete test suite after pulling the branch. Existing user-reported baseline before this batch was 388 passed, 9 skipped, 5 warnings; that baseline does not validate the new commits.
+
+### Remaining release gates
+
+- Run all tests and resolve regressions.
+- Review the final PRD v1.2 acceptance criteria against the frontend and backend together.
+- Complete admin authentication, audit logging and read-only operations views before admin pay-in.
+- Complete provider-backed HePaid sandbox collection, transfer and reconciliation tests.
+- Complete the formal security, privacy, performance and operational reviews.
+- Keep all HePaid production and payout gates disabled until written provider and settlement evidence is approved.
