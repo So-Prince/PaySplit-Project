@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import ipaddress
 import hashlib
 import hmac
 import time
@@ -80,6 +81,63 @@ def consume_rate_limit(
     return count <= limit, retry_after
 
 
+
+def get_trusted_client_host(request: Request) -> str | None:
+    """Resolve the client IP without trusting arbitrary forwarded headers.
+
+    X-Forwarded-For is considered only when the immediate ASGI peer belongs
+    to TRUSTED_PROXY_CIDRS. Walk the chain from right to left and select the
+    first address outside the trusted proxy ranges. Invalid input falls back
+    to the direct peer, never to an unvalidated forwarded value.
+    """
+    peer = request.client.host if request.client else None
+    if not peer:
+        return None
+
+    try:
+        peer_ip = ipaddress.ip_address(peer)
+    except ValueError:
+        return peer
+
+    configured = [
+        value.strip()
+        for value in settings.trusted_proxy_cidrs.split(",")
+        if value.strip()
+    ]
+    if not configured:
+        return str(peer_ip)
+
+    try:
+        trusted_networks = [ipaddress.ip_network(value, strict=False) for value in configured]
+    except ValueError:
+        # Misconfiguration must not grant trust to a forwarded address.
+        return str(peer_ip)
+
+    def is_trusted(address):
+        return any(address.version == network.version and address in network
+                   for network in trusted_networks)
+
+    if not is_trusted(peer_ip):
+        return str(peer_ip)
+
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if not forwarded:
+        return str(peer_ip)
+
+    try:
+        chain = [ipaddress.ip_address(item.strip()) for item in forwarded.split(",")]
+    except ValueError:
+        return str(peer_ip)
+
+    for address in reversed(chain):
+        if not is_trusted(address):
+            return str(address)
+
+    # All supplied hops are trusted proxies. Use the leftmost hop; the edge
+    # proxy must overwrite client-supplied X-Forwarded-For before forwarding.
+    return str(chain[0]) if chain else str(peer_ip)
+
+
 def rate_limit(policy: str, *, limit: int, window_seconds: int):
     """FastAPI dependency applying an atomic, cross-worker IP quota."""
 
@@ -87,7 +145,7 @@ def rate_limit(policy: str, *, limit: int, window_seconds: int):
         request: Request,
         db: Session = Depends(get_db),
     ) -> None:
-        client_host = request.client.host if request.client else None
+        client_host = get_trusted_client_host(request)
         if not client_host:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
