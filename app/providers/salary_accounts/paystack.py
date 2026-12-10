@@ -79,6 +79,79 @@ class PaystackSalaryAccountProvider:
         data = body.get("data")
         return data if isinstance(data, dict) else {}
 
+    def _get(self, path: str) -> dict:
+        headers = {"Authorization": f"Bearer {self.secret_key}"}
+        try:
+            if self.client is not None:
+                response = self.client.get(
+                    f"{self.base_url}{path}",
+                    headers=headers,
+                    timeout=self.timeout_seconds,
+                )
+            else:
+                response = httpx.get(
+                    f"{self.base_url}{path}",
+                    headers=headers,
+                    timeout=self.timeout_seconds,
+                )
+            response.raise_for_status()
+            body = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise PaystackProviderError(
+                "Paystack verification request failed; retry the read-only verification."
+            ) from exc
+
+        if not isinstance(body, dict) or body.get("status") is not True:
+            raise PaystackProviderError("Paystack did not return a verified transaction.")
+        data = body.get("data")
+        if not isinstance(data, dict):
+            raise PaystackProviderError("Paystack transaction verification response is incomplete.")
+        return data
+
+    def verify_transaction(self, *, reference: str) -> dict:
+        """Fetch authoritative transaction details; never trust webhook fields."""
+        if not isinstance(reference, str) or not reference.strip() or len(reference) > 150:
+            raise PaystackProviderError("A valid Paystack transaction reference is required.")
+        from urllib.parse import quote
+
+        data = self._get(f"/transaction/verify/{quote(reference.strip(), safe='')}")
+        returned_reference = data.get("reference")
+        if returned_reference != reference.strip():
+            raise PaystackProviderError("Paystack transaction reference did not match.")
+        if str(data.get("status") or "").lower() not in {"success", "successful"}:
+            raise PaystackProviderError("Paystack transaction is not successful.")
+        amount = data.get("amount")
+        if type(amount) is not int or amount <= 0:
+            raise PaystackProviderError("Paystack transaction amount is invalid.")
+        currency = data.get("currency")
+        if not isinstance(currency, str) or currency.upper() != "NGN":
+            raise PaystackProviderError("Paystack transaction currency is unsupported.")
+        authorization = data.get("authorization")
+        customer = data.get("customer")
+        if not isinstance(authorization, dict) or not isinstance(customer, dict):
+            raise PaystackProviderError("Paystack transaction verification details are incomplete.")
+        customer_code = customer.get("customer_code")
+        receiver_account = authorization.get("receiver_bank_account_number")
+        channel = authorization.get("channel")
+        if (
+            not isinstance(customer_code, str)
+            or not customer_code.startswith("CUS_")
+            or channel != "dedicated_nuban"
+            or not isinstance(receiver_account, str)
+            or len(receiver_account) != 10
+            or not receiver_account.isdigit()
+        ):
+            raise PaystackProviderError("Paystack transaction is not a valid dedicated-account credit.")
+        return {
+            "reference": returned_reference,
+            "amount_minor": amount,
+            "currency_code": currency.upper(),
+            "customer_code": customer_code,
+            "receiver_account_number": receiver_account,
+            "channel": channel,
+            "paid_at": data.get("paid_at"),
+        }
+
     def assign_dedicated_account(self, *, customer_code: str) -> dict:
         """Request DVA assignment after Paystack confirms customer identification.
 
