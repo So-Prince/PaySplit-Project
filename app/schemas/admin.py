@@ -27,3 +27,20 @@ class AdminOverviewResponse(BaseModel):
     payouts_by_status: dict[str, int]
     funding_statements_by_status: dict[str, int]
     product_events_last_24h: int
+
+class AdminAuditEntry(BaseModel):
+    id: int
+    admin_id: int | None
+    action: str
+    target_type: str | None
+    target_id: str | None
+    purpose_code: str
+    request_id: str | None
+    outcome: str
+    created_at: str
+
+
+class AdminAuditPage(BaseModel):
+    items: list[AdminAuditEntry]
+    limit: int
+    offset: int
