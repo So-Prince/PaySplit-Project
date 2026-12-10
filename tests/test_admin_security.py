@@ -237,16 +237,28 @@ def test_support_read_only_role_cannot_access_payout_operations(client):
     assert response.status_code == 403
 
 
-def test_admin_api_ip_quota_covers_read_routes(client):
-    # The router-level quota applies even when the request is unauthenticated,
-    # preventing cheap repeated probing of administrative endpoints.
+def test_admin_api_ip_quota_covers_read_routes(client, monkeypatch):
+    # Isolate the router dependency from the fixed-window clock and shared
+    # database state; rate_limiting has separate persistence/threshold tests.
+    from app.services import rate_limiting
+
+    calls = {"admin_api": 0}
+
+    def fake_consume_rate_limit(db, *, policy, client_host, limit, window_seconds, now=None):
+        if policy == "admin_api":
+            calls["admin_api"] += 1
+            return calls["admin_api"] <= 120, 30
+        return True, 30
+
+    monkeypatch.setattr(rate_limiting, "consume_rate_limit", fake_consume_rate_limit)
     responses = [
         client.get("/api/v1/admin/operations/overview")
         for _ in range(121)
     ]
+    assert calls["admin_api"] == 121
     assert all(response.status_code == 401 for response in responses[:120])
     assert responses[120].status_code == 429
-    assert int(responses[120].headers["Retry-After"]) > 0
+    assert int(responses[120].headers["Retry-After"]) == 30
 
 
 def test_unknown_admin_login_is_audited_without_storing_submitted_email(client):
