@@ -165,6 +165,8 @@ def _settings(**overrides):
     values = {
         "database_url": "sqlite:///./test.db",
         "secret_key": SecretStr("unit-test-secret-key-with-more-than-thirty-two-characters"),
+        "salary_account_provider": "disabled",
+        "payout_provider": "disabled",
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)
