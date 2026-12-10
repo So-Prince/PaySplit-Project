@@ -153,6 +153,47 @@ inbox; email, SMS, and push delivery require separately configured providers
 and are not represented as delivered by this feature.
 
 
+
+## Nigeria identity-provider integration (work in progress)
+
+The integration branch includes a server-side Ninja verify-mode adapter for
+BVN/NIN matching. Configure:
+
+```env
+NINJA_API_KEY=your_ninja_secret_key
+NINJA_BASE_URL=https://api.sandbox.ninja.boucloud.io
+KYC_LIVENESS_REQUIRED=true
+```
+
+The API accepts one selected identifier (BVN or NIN), sends it to Ninja over
+HTTPS, and stores only the provider verdict and correlation reference. It
+does not persist the raw identifier or registry data. An `accept` verdict
+does not by itself unlock financial functionality while
+`KYC_LIVENESS_REQUIRED=true`; the user remains at the liveness-required
+stage. The liveness provider and completion workflow are not integrated yet.
+The current matching request uses first and last name; date-of-birth matching
+is not configured because the current PaySplit profile does not collect DOB.
+
+Ninja sandbox mode is the default. Do not use a live key until the Ninja
+business account, KYB, pricing and data-processing requirements are approved.
+
+## Paystack salary-account integration (not production-ready)
+
+The integration branch includes an initial Paystack customer/DVA request
+adapter. DVA assignment is asynchronous; a successful API acknowledgement
+is not proof that an account has been assigned. The account must remain
+pending until the authenticated assignment event is processed and reconciled.
+The Paystack DVA assignment webhook, encrypted account persistence,
+incoming `charge.success` normalization and salary-credit reconciliation
+are not yet complete. Do not set `SALARY_ACCOUNT_PROVIDER=paystack` for a
+shared or production environment yet.
+
+Paystack's DVA onboarding requirements depend on the merchant's business
+category. Certain categories, including Financial Services, require
+additional customer identity validation and bank-account details before
+assignment. Confirm PaySplit's approved Paystack business category and the
+applicable flow before enabling DVA provisioning.
+
 ## Paystack payout outbox worker
 
 The backend includes an executable worker for the durable payout outbox. It processes verified Paystack transfer notifications first, then attempts to dispatch eligible reserved payouts. Provider webhook payloads are not treated as settlement evidence: the worker retrieves the transfer from Paystack before applying a settlement, failure, or review outcome.
