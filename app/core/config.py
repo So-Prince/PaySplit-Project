@@ -1,4 +1,5 @@
 from functools import lru_cache
+import ipaddress
 
 from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -85,6 +86,14 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_salary_account_provider(self):
+        for cidr in self.trusted_proxy_cidrs.split(","):
+            value = cidr.strip()
+            if value:
+                try:
+                    ipaddress.ip_network(value, strict=False)
+                except ValueError as exc:
+                    raise ValueError("TRUSTED_PROXY_CIDRS must contain valid comma-separated IP networks.") from exc
+
         environment = self.app_env.lower()
         provider = self.salary_account_provider.strip().lower()
 
