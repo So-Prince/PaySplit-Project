@@ -32,3 +32,13 @@ def test_hsts_is_enabled_only_for_production_environment(client, monkeypatch):
     assert production_response.headers["strict-transport-security"] == (
         "max-age=31536000; includeSubDomains"
     )
+
+
+
+def test_hsts_is_enabled_for_demo_environment(client, monkeypatch):
+    monkeypatch.setattr(settings, "app_env", "demo")
+    response = client.get("/")
+
+    assert response.headers["strict-transport-security"] == (
+        "max-age=31536000; includeSubDomains"
+    )
