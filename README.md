@@ -193,8 +193,7 @@ The customer-identification webhook intake is now implemented at
 `POST /api/v1/webhooks/paystack/salary-account-identification`. It verifies the timestamped `paystack-signature` using the shared
 HMAC-SHA512 verifier (with the legacy `x-paystack-signature` fallback),
 accepts only the two customer-identification event types, correlates the
-Paystack customer code to a provisioning request, and stores only a payload
-digest plus minimal event metadata. Duplicate deliveries are idempotent. The event metadata and a PII-minimized
+Paystack customer code to a provisioning request, and stores only a semantic event-identity digest plus minimal event metadata. Duplicate deliveries are idempotent. The event metadata and a PII-minimized
 outbox message are committed atomically. Unmatched events are retained for
 reconciliation.
 
