@@ -99,3 +99,41 @@ def test_write_5xx_is_reported_as_retryable_but_not_silent():
         assert error.value.retryable is True
     finally:
         client.close()
+
+
+
+def test_hepaid_transfer_response_rejects_invalid_amount_fee_and_currency():
+    base = {
+        "reference": "payout_1",
+        "status": "Pending",
+        "amount": 50000,
+        "currency": "NGN",
+        "fee": 100,
+    }
+    invalid_payloads = [
+        {**base, "amount": -1},
+        {**base, "amount": 50},
+        {**base, "fee": -1},
+        {**base, "currency": ""},
+        {**base, "currency": "NAIRA"},
+    ]
+    for payload in invalid_payloads:
+        with pytest.raises(HePaidError):
+            HePaidClient._transfer_from_data(
+                payload, expected_reference="payout_1"
+            )
+
+
+def test_hepaid_server_error_500_is_retryable():
+    client = _client(lambda request: httpx.Response(500, json={
+        "success": False,
+        "data": None,
+        "error": {"code": "internal_error", "message": "try again"},
+    }))
+    try:
+        with pytest.raises(HePaidError) as error:
+            client.get_transfer(reference="payout_1")
+        assert error.value.code == "internal_error"
+        assert error.value.retryable is True
+    finally:
+        client.close()
