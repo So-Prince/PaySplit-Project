@@ -2,7 +2,7 @@ from datetime import date
 
 from app.models.product_event import ProductEvent
 from app.services.product_analytics import record_support_contact_event
-from conftest import TestingSessionLocal, get_auth_email_token
+from tests.conftest import TestingSessionLocal, get_auth_email_token
 
 
 def test_signup_and_email_verification_events_are_recorded(client):
