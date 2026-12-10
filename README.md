@@ -179,7 +179,7 @@ business account, KYB, pricing and data-processing requirements are approved.
 
 ## Paystack salary-account integration (not production-ready)
 
-PaySplit's approved Paystack business category is Financial Services.
+PaySplit's approved Paystack business category is Financial Services. Paystack currently limits DVA availability to registered Nigerian or Ghanaian businesses that have completed its go-live process; this integration has not been approved for live DVA issuance.
 Paystack therefore requires customer validation using a BVN and a bank
 account linked to that BVN before DVA assignment. The provisioning endpoint
 accepts these values only in the request body and requires explicit consent.
