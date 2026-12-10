@@ -132,6 +132,7 @@ class NinjaIdentityProvider:
                 },
             },
         )
+        # Ninja's hosted-link API returns the session identifier as "id".
         verification_id = body.get("id")
         url = body.get("url")
         if not isinstance(verification_id, str) or not verification_id.startswith("vs_"):
@@ -139,7 +140,7 @@ class NinjaIdentityProvider:
         if not isinstance(url, str):
             raise NinjaProviderError("Ninja returned an invalid hosted-verification link.")
         parsed = urlparse(url)
-        if parsed.scheme != "https" or parsed.hostname not in {"www.ninja.ng", "ninja.ng"}:
+        if parsed.scheme != "https" or parsed.hostname != "www.ninja.ng":
             raise NinjaProviderError("Ninja returned an untrusted hosted-verification URL.")
         return {
             "verification_id": verification_id,
