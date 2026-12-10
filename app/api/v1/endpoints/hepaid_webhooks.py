@@ -131,8 +131,17 @@ async def receive_hepaid_webhook(
                 raise HTTPException(status_code=400, detail="Virtual-account credit payload is incomplete.")
             payment_reference = transaction.get("reference")
             account_reference = virtual_account.get("reference")
-            if not isinstance(payment_reference, str) or not payment_reference or not isinstance(account_reference, str) or not account_reference:
-                raise HTTPException(status_code=400, detail="Payment or virtual-account reference is missing.")
+            expected_amount = transaction.get("amount")
+            event_amount_paid = transaction.get("amountPaid")
+            currency_code = transaction.get("currency")
+            if (
+                not isinstance(payment_reference, str) or not payment_reference
+                or not isinstance(account_reference, str) or not account_reference
+                or type(expected_amount) is not int or expected_amount <= 0
+                or type(event_amount_paid) is not int or event_amount_paid <= 0
+                or not isinstance(currency_code, str) or len(currency_code) != 3
+            ):
+                raise HTTPException(status_code=400, detail="Payment reference, amountPaid or currency is missing or invalid.")
             existing = db.scalar(select(SalaryProvisioningEvent).where(
                 SalaryProvisioningEvent.provider_name == "hepaid",
                 SalaryProvisioningEvent.event_reference == event_id,
@@ -155,6 +164,9 @@ async def receive_hepaid_webhook(
                     "event_id": event_id,
                     "payment_reference": payment_reference,
                     "account_reference": account_reference,
+                    "expected_amount_minor": expected_amount,
+                    "event_amount_paid_minor": event_amount_paid,
+                    "currency_code": currency_code.upper(),
                     "mode": mode,
                 },
                 status=OutboxEventStatus.PENDING, attempts=0,

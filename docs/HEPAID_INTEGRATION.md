@@ -26,9 +26,11 @@ Branch: `feature/hepaid-provider-integration`
   must be used by the salary provisioning adapter. The client accepts that
   object without inventing its structure; the existing salary provisioning
   API still has a Paystack-specific BVN request contract.
-- The collection webhook outbox consumer that calls HePaid transaction
-  verification with a fresh per-attempt idempotency key and then maps the
-  verified transaction into PaySplit's incoming-payment ledger service.
+- The HePaid virtual-account credit outbox consumer now calls transaction
+  verification with a fresh per-call idempotency key, validates reference,
+  amount, amountPaid, currency, status and source, and then passes verified
+  salary credits into PaySplit's existing incoming-payment ledger service.
+  Run it with `python -m app.workers.hepaid_events --once`.
 - The payout dispatch worker adaptation. HePaid accepts bank details directly
   and does not create recipient codes; the existing dispatch worker is still
   recipient-code oriented.

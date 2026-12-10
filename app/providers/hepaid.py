@@ -264,6 +264,8 @@ class HePaidClient:
         )
 
     def verify_transaction(self, *, reference: str, idempotency_key: str) -> dict:
+        if not reference or len(reference) > 100 or not all(ch.isalnum() or ch in "_.:-" for ch in reference):
+            raise ValueError("HePaid transaction reference is invalid.")
         data = self._request(
             "POST", f"/transactions/{reference}/verify",
             idempotency_key=idempotency_key,
