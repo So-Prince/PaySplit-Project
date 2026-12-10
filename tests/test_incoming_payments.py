@@ -607,3 +607,43 @@ def test_beneficiary_split_is_not_reserved_when_hepaid_dispatch_is_disabled(
         ).count() == 0
     finally:
         db.close()
+
+
+def test_legacy_paystack_beneficiary_is_not_reserved_for_hepaid_payout(
+    client, monkeypatch
+):
+    import app.services.split_execution as split_execution_service
+
+    monkeypatch.setattr(
+        split_execution_service, "payout_dispatch_enabled", lambda config=None: True
+    )
+    db = TestingSessionLocal()
+    try:
+        user, _ = make_owner(db)
+        beneficiary, _ = _create_hepaid_beneficiary_rule(db, user.id)
+        beneficiary.payout_provider = "paystack"
+        beneficiary.provider_recipient_status = "provisioned"
+        beneficiary.provider_recipient_code = "RCP_legacy"
+        db.commit()
+
+        receipt_event, _ = process(db, make_event())
+        execution = db.scalar(
+            select(SplitExecution).where(
+                SplitExecution.salary_receipt_transaction_id
+                == receipt_event.journal_transaction_id
+            )
+        )
+        allocation = db.scalar(
+            select(SplitAllocation).where(
+                SplitAllocation.split_execution_id == execution.id,
+                SplitAllocation.destination_id_snapshot == beneficiary.id,
+            )
+        )
+        assert allocation.status == SplitAllocationStatus.SKIPPED
+        assert allocation.skip_reason == "beneficiary_requires_hepaid_reverification"
+        assert allocation.allocated_minor == 0
+        assert db.query(PayoutTransfer).filter_by(
+            beneficiary_id=beneficiary.id
+        ).count() == 0
+    finally:
+        db.close()
