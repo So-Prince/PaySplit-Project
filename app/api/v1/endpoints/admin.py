@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import ipaddress
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -24,17 +25,49 @@ from app.schemas.admin import (
 )
 from app.services.admin_audit import record_admin_audit
 from app.services.admin_security import create_admin_access_token, decrypt_totp_secret, verify_totp
-from app.services.rate_limiting import consume_rate_limit, rate_limit
+from app.services.rate_limiting import consume_rate_limit, get_trusted_client_host, rate_limit
 
 router = APIRouter(
     prefix="/admin",
     tags=["Administrator Operations"],
     # Apply a shared IP quota to every administrator route, including reads.
     # Authentication routes retain their stricter route/account-specific limits.
-    dependencies=[Depends(rate_limit("admin_api", limit=120, window_seconds=60))],
+    dependencies=[
+        Depends(enforce_admin_network),
+        Depends(rate_limit("admin_api", limit=120, window_seconds=60)),
+    ],
 )
 admin_bearer = HTTPBearer(auto_error=False)
 ADMIN_ROLES = {"support_read_only", "operations", "compliance", "finance", "super_admin"}
+
+
+def _admin_network_allowed(client_host: str | None, configured_cidrs: str) -> bool:
+    """Return whether an administrator request is inside the optional allowlist."""
+    configured = [value.strip() for value in configured_cidrs.split(",") if value.strip()]
+    if not configured:
+        return True
+    if not client_host:
+        return False
+    try:
+        address = ipaddress.ip_address(client_host)
+        networks = [ipaddress.ip_network(value, strict=False) for value in configured]
+    except ValueError:
+        return False
+    return any(
+        address.version == network.version and address in network
+        for network in networks
+    )
+
+
+def enforce_admin_network(request: Request) -> None:
+    if not settings.admin_allowed_cidrs.strip():
+        return
+    client_host = get_trusted_client_host(request)
+    if not _admin_network_allowed(client_host, settings.admin_allowed_cidrs):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator access is not permitted from this network.",
+        )
 
 
 def _aware(value: datetime) -> datetime:
