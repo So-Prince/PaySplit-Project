@@ -47,6 +47,9 @@ from app.services.ledger_balances import get_ledger_account_balance
 from app.services.ledger_posting import post_journal_transaction
 from app.services.notifications import create_notification
 from app.models.user import User
+from app.core.config import settings
+from app.services.payout_worker import payout_dispatch_enabled
+from app.services.payout_reservations import reserve_beneficiary_payout
 
 def utc_now():
     return datetime.now(timezone.utc)
@@ -550,6 +553,7 @@ def execute_split_for_salary_receipt(
     remaining_minor = available_minor
     allocated_total = 0
     skipped_count = 0
+    pending_payout_count = 0
 
     for rule in rules:
         if rule.id in already_allocated_rule_ids:
@@ -596,12 +600,38 @@ def execute_split_for_salary_receipt(
         allocation_status = SplitAllocationStatus.SKIPPED
         allocated_minor = 0
         journal_id = None
+        reserve_payout = False
 
         if destination is None:
             skip_reason = "destination_unavailable"
 
         elif destination_type == "beneficiary":
-            skip_reason = "payout_provider_not_configured"
+            beneficiary = destination["record"]
+            if not payout_dispatch_enabled(settings):
+                skip_reason = "payout_dispatch_disabled"
+            elif (
+                beneficiary.payout_provider != "hepaid"
+                or beneficiary.account_validation_status != "verified"
+                or beneficiary.account_verified_at is None
+                or beneficiary.provider_recipient_status != "not_required"
+                or beneficiary.provider_recipient_code is not None
+            ):
+                # Existing Paystack beneficiaries must be re-verified with
+                # HePaid before they can receive new payout reservations.
+                skip_reason = "beneficiary_requires_hepaid_reverification"
+            elif beneficiary.currency_code != receipt.currency_code:
+                skip_reason = "currency_mismatch"
+            elif requested_minor <= 0:
+                skip_reason = "rounded_allocation_is_zero"
+            elif requested_minor > remaining_minor:
+                skip_reason = "insufficient_available_funds"
+            else:
+                allocation_status = SplitAllocationStatus.PENDING
+                allocated_minor = requested_minor
+                remaining_minor -= allocated_minor
+                allocated_total += allocated_minor
+                pending_payout_count += 1
+                reserve_payout = True
 
         elif destination["record"].currency_code != receipt.currency_code:
             skip_reason = "currency_mismatch"
@@ -649,43 +679,60 @@ def execute_split_for_salary_receipt(
             journal_transaction_id=journal_id,
         )
         db.add(allocation)
+        if reserve_payout:
+            # The payout instruction, reservation journal and dispatch outbox
+            # are created in this same transaction as the split execution.
+            # No provider request occurs here; the worker handles dispatch.
+            db.flush()
+            reserve_beneficiary_payout(
+                db,
+                execution=execution,
+                allocation=allocation,
+                beneficiary=beneficiary,
+                salary_ledger=salary_ledger,
+            )
 
     execution.allocated_minor = allocated_total
     execution.remaining_minor = remaining_minor
-    execution.status = _execution_status(
-        allocated_total,
-        skipped_count,
+    execution.status = (
+        SplitExecutionStatus.PENDING
+        if pending_payout_count
+        else _execution_status(allocated_total, skipped_count)
     )
-    execution.completed_at = utc_now()
+    execution.completed_at = None if pending_payout_count else utc_now()
     db.flush()
 
-    allocated_amount = Decimal(execution.allocated_minor) / Decimal(100)
-    remaining_amount = Decimal(execution.remaining_minor) / Decimal(100)
-    status_label = execution.status.value.replace("_", " ").title()
-    create_notification(
-        db,
-        user_id=user_id,
-        notification_type="split_execution_completed",
-        title="Salary split completed",
-        body=(
-            f"Your {execution.execution_type.value} salary split is "
-            f"{status_label.lower()}. "
-            f"{execution.currency_code} {allocated_amount:,.2f} allocated; "
-            f"{execution.currency_code} {remaining_amount:,.2f} remains "
-            "in your Salary Account."
-        ),
-        deduplication_key=f"split_execution:{execution.id}",
-        data={
-            "split_execution_id": execution.id,
-            "salary_receipt_transaction_id": receipt.id,
-            "execution_type": execution.execution_type.value,
-            "status": execution.status.value,
-            "currency_code": execution.currency_code,
-            "original_salary_minor": execution.original_salary_minor,
-            "allocated_minor": execution.allocated_minor,
-            "remaining_minor": execution.remaining_minor,
-        },
-    )
+    # Do not send a completion notification while any external payout is
+    # pending. The payout accounting transition sends it when the final
+    # beneficiary transfer reaches a terminal state.
+    if not pending_payout_count:
+        allocated_amount = Decimal(execution.allocated_minor) / Decimal(100)
+        remaining_amount = Decimal(execution.remaining_minor) / Decimal(100)
+        status_label = execution.status.value.replace("_", " ").title()
+        create_notification(
+            db,
+            user_id=user_id,
+            notification_type="split_execution_completed",
+            title="Salary split completed",
+            body=(
+                f"Your {execution.execution_type.value} salary split is "
+                f"{status_label.lower()}. "
+                f"{execution.currency_code} {allocated_amount:,.2f} allocated; "
+                f"{execution.currency_code} {remaining_amount:,.2f} remains "
+                "in your Salary Account."
+            ),
+            deduplication_key=f"split_execution:{execution.id}",
+            data={
+                "split_execution_id": execution.id,
+                "salary_receipt_transaction_id": receipt.id,
+                "execution_type": execution.execution_type.value,
+                "status": execution.status.value,
+                "currency_code": execution.currency_code,
+                "original_salary_minor": execution.original_salary_minor,
+                "allocated_minor": execution.allocated_minor,
+                "remaining_minor": execution.remaining_minor,
+            },
+        )
 
     return execution
 
