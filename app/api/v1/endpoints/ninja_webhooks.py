@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Header, HTTPException, Request, status
 from sqlalchemy import select
@@ -96,6 +97,11 @@ async def receive_ninja_kyc_webhook(
         )
         if flow_id != expected_flow:
             raise HTTPException(status_code=409, detail="Ninja flow does not match the verification.")
+        if data.get("id_type") != record.identity_type.value:
+            raise HTTPException(status_code=409, detail="Ninja identity type does not match the verification.")
+        expected_sandbox = "sandbox" in settings.ninja_base_url
+        if data.get("sandbox") is not expected_sandbox:
+            raise HTTPException(status_code=409, detail="Ninja environment does not match the configured environment.")
 
         if record.status in {
             VerificationStatus.APPROVED,
@@ -108,6 +114,7 @@ async def receive_ninja_kyc_webhook(
 
         record.provider_event_id = event_id
         record.provider_status = outcome
+        record.decision_at = datetime.now(timezone.utc)
 
         if outcome == "verified":
             record.status = VerificationStatus.APPROVED
