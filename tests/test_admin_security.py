@@ -26,7 +26,7 @@ def _create_admin(role="operations"):
     try:
         secret = "JBSWY3DPEHPK3PXP"
         admin = AdminUser(
-            email="ops@example.test",
+            email="ops@example.com",
             password_hash=hash_password("a-very-long-test-password"),
             role=role,
             totp_secret_encrypted=encrypt_totp_secret(secret),
@@ -54,7 +54,7 @@ def test_admin_login_requires_password_and_totp_and_creates_audit():
     with TestClient(__import__("app.main", fromlist=["app"]).app) as client:
         response = client.post(
             "/api/v1/admin/auth/login",
-            json={"email": "ops@example.test", "password": "a-very-long-test-password", "totp_code": code},
+            json={"email": "ops@example.com", "password": "a-very-long-test-password", "totp_code": code},
         )
     assert response.status_code == 200
     assert response.json()["role"] == "operations"
@@ -80,7 +80,7 @@ def test_admin_role_is_checked_server_side():
     with TestClient(app) as client:
         login = client.post(
             "/api/v1/admin/auth/login",
-            json={"email": "ops@example.test", "password": "a-very-long-test-password", "totp_code": code},
+            json={"email": "ops@example.com", "password": "a-very-long-test-password", "totp_code": code},
         )
         assert login.status_code == 200
         token = login.json()["access_token"]
@@ -99,7 +99,7 @@ def test_admin_logout_revokes_session_immediately():
     with TestClient(app) as client:
         login = client.post(
             "/api/v1/admin/auth/login",
-            json={"email": "ops@example.test", "password": "a-very-long-test-password", "totp_code": code},
+            json={"email": "ops@example.com", "password": "a-very-long-test-password", "totp_code": code},
         )
         token = login.json()["access_token"]
         headers = {"Authorization": f"Bearer {token}"}
@@ -117,7 +117,7 @@ def test_compliance_role_can_read_paginated_audit_logs():
     with TestClient(app) as client:
         login = client.post(
             "/api/v1/admin/auth/login",
-            json={"email": "ops@example.test", "password": "a-very-long-test-password", "totp_code": code},
+            json={"email": "ops@example.com", "password": "a-very-long-test-password", "totp_code": code},
         )
         token = login.json()["access_token"]
         response = client.get(
@@ -134,7 +134,7 @@ def test_totp_code_cannot_be_reused_for_second_admin_login():
     code = _code("JBSWY3DPEHPK3PXP", now)
     from app.main import app
     with TestClient(app) as client:
-        payload = {"email": "ops@example.test", "password": "a-very-long-test-password", "totp_code": code}
+        payload = {"email": "ops@example.com", "password": "a-very-long-test-password", "totp_code": code}
         first = client.post("/api/v1/admin/auth/login", json=payload)
         second = client.post("/api/v1/admin/auth/login", json=payload)
     assert first.status_code == 200
@@ -145,7 +145,7 @@ def test_five_failed_admin_logins_trigger_temporary_lockout():
     _create_admin()
     from app.main import app
     with TestClient(app) as client:
-        payload = {"email": "ops@example.test", "password": "incorrect-password", "totp_code": "000000"}
+        payload = {"email": "ops@example.com", "password": "incorrect-password", "totp_code": "000000"}
         statuses = [
             client.post("/api/v1/admin/auth/login", json=payload).status_code
             for _ in range(5)
@@ -183,7 +183,7 @@ def test_admin_refresh_rotation_and_reuse_revokes_session_family():
     with TestClient(app) as client:
         login = client.post(
             "/api/v1/admin/auth/login",
-            json={"email": "ops@example.test", "password": "a-very-long-test-password", "totp_code": code},
+            json={"email": "ops@example.com", "password": "a-very-long-test-password", "totp_code": code},
         )
         assert login.status_code == 200
         old_refresh = login.json()["refresh_token"]
