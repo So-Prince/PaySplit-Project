@@ -1,5 +1,3 @@
-import json
-
 import httpx
 import pytest
 
@@ -50,22 +48,25 @@ def test_resolve_bank_account_uses_camel_case_query_and_exact_name():
 
 
 def test_write_requires_idempotency_key_and_sends_it():
-    client = _client(lambda request: httpx.Response(200, json={
-        "success": True, "data": {"reference": "pay_1", "status": "Active",
-        "currency": "NGN", "accounts": []}, "error": None,
-    }))
+    def handler(request):
+        assert request.headers["Idempotency-Key"] == "virtual-account:user:1"
+        return httpx.Response(200, json={
+            "success": True, "data": {"reference": "pay_1", "status": "Active",
+            "currency": "NGN", "accounts": []}, "error": None,
+        })
+    client = _client(handler)
     try:
         with pytest.raises(ValueError):
             client.create_virtual_account(
                 reference="pay_1", customer_email="person@example.com",
                 customer_name="Person", external_id="u-1", idempotency_key="",
-                identity_type="NIN", identity_number="12345678901",
+                identity={"opaque_identity_payload": "example"},
             )
         # Valid key reaches the provider and is included in the request.
         result = client.create_virtual_account(
             reference="pay_1", customer_email="person@example.com",
             customer_name="Person", external_id="u-1", idempotency_key="virtual-account:user:1",
-            identity_type="NIN", identity_number="12345678901",
+            identity={"opaque_identity_payload": "example"},
         )
         assert result.reference == "pay_1"
     finally:
