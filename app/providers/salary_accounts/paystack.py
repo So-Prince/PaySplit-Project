@@ -1,0 +1,129 @@
+"""Paystack Dedicated Virtual Account provisioning adapter.
+
+The adapter intentionally returns PENDING: DVA assignment is asynchronous
+and must be confirmed by an authenticated Paystack webhook before activation.
+"""
+import httpx
+
+from app.providers.salary_accounts.base import (
+    ProviderProvisioningStatus,
+    SalaryAccountProvisioningRequest,
+    SalaryAccountProviderResult,
+)
+
+
+class PaystackProviderError(RuntimeError):
+    """A safe, non-sensitive Paystack integration error."""
+
+
+class PaystackSalaryAccountProvider:
+    provider_name = "paystack"
+
+    def __init__(
+        self,
+        *,
+        secret_key: str,
+        base_url: str = "https://api.paystack.co",
+        preferred_bank: str = "test-bank",
+        timeout_seconds: float = 15.0,
+        client: httpx.Client | None = None,
+    ):
+        if not secret_key:
+            raise ValueError("Paystack secret key is required.")
+        if not base_url.startswith("https://"):
+            raise ValueError("Paystack API must use HTTPS.")
+        if not preferred_bank:
+            raise ValueError("A Paystack preferred bank is required.")
+        self.secret_key = secret_key
+        self.base_url = base_url.rstrip("/")
+        self.preferred_bank = preferred_bank
+        self.timeout_seconds = timeout_seconds
+        self.client = client
+
+    def _post(self, path: str, payload: dict) -> dict:
+        headers = {
+            "Authorization": f"Bearer {self.secret_key}",
+            "Content-Type": "application/json",
+        }
+        try:
+            if self.client is not None:
+                response = self.client.post(
+                    f"{self.base_url}{path}",
+                    json=payload,
+                    headers=headers,
+                    timeout=self.timeout_seconds,
+                )
+            else:
+                response = httpx.post(
+                    f"{self.base_url}{path}",
+                    json=payload,
+                    headers=headers,
+                    timeout=self.timeout_seconds,
+                )
+            response.raise_for_status()
+            body = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            # Do not include provider response bodies or credentials in logs.
+            raise PaystackProviderError(
+                "Paystack request failed; the outcome may require reconciliation."
+            ) from exc
+
+        if not isinstance(body, dict) or body.get("status") is not True:
+            raise PaystackProviderError(
+                "Paystack did not confirm the requested operation."
+            )
+        data = body.get("data")
+        return data if isinstance(data, dict) else {}
+
+    def request_salary_account(
+        self,
+        request: SalaryAccountProvisioningRequest,
+    ) -> SalaryAccountProviderResult:
+        required = (
+            request.email,
+            request.first_name,
+            request.last_name,
+            request.phone_number,
+        )
+        if not all(isinstance(value, str) and value.strip() for value in required):
+            raise PaystackProviderError(
+                "A completed customer profile is required for Paystack DVA assignment."
+            )
+        if request.currency_code.upper() != "NGN":
+            raise PaystackProviderError("Paystack DVA currently requires NGN.")
+
+        # Persisting the PaySplit provisioning request before this call makes
+        # an uncertain timeout visible; the caller must not blindly retry it.
+        customer = self._post(
+            "/customer",
+            {
+                "email": request.email,
+                "first_name": request.first_name,
+                "last_name": request.last_name,
+                "phone": request.phone_number,
+                "metadata": {
+                    "paysplit_user_reference": request.user_reference,
+                },
+            },
+        )
+        customer_code = customer.get("customer_code")
+        if not isinstance(customer_code, str) or not customer_code.startswith("CUS_"):
+            raise PaystackProviderError(
+                "Paystack customer creation returned no valid customer reference."
+            )
+
+        self._post(
+            "/dedicated_account",
+            {
+                "customer": customer_code,
+                "preferred_bank": self.preferred_bank,
+            },
+        )
+
+        return SalaryAccountProviderResult(
+            provider_name=self.provider_name,
+            status=ProviderProvisioningStatus.PENDING,
+            provider_request_reference=customer_code,
+            currency_code="NGN",
+            is_simulated=False,
+        )
