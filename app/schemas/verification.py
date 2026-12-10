@@ -17,7 +17,7 @@ class NigerianIdentityType(str, Enum):
 
 class VerificationStartRequest(BaseModel):
     identity_type: NigerianIdentityType
-    id_number: str = Field(pattern=r"^\\d{11}$", min_length=11, max_length=11)
+    id_number: str = Field(pattern=r"^\d{11}$", min_length=11, max_length=11)
 
 
 class VerificationRecordResponse(BaseModel):
