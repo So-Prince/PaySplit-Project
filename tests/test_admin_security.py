@@ -272,3 +272,14 @@ def test_unknown_admin_login_is_audited_without_storing_submitted_email(client):
         assert submitted_email not in str(record.metadata_json)
     finally:
         db.close()
+
+
+def test_admin_network_allowlist_supports_ipv4_and_ipv6_and_denies_outside():
+    from app.api.v1.endpoints.admin import _admin_network_allowed
+
+    assert _admin_network_allowed("203.0.113.12", "203.0.113.0/24")
+    assert _admin_network_allowed("2001:db8::10", "2001:db8::/32")
+    assert not _admin_network_allowed("198.51.100.20", "203.0.113.0/24")
+    assert not _admin_network_allowed("not-an-ip", "203.0.113.0/24")
+    assert not _admin_network_allowed(None, "203.0.113.0/24")
+    assert _admin_network_allowed("198.51.100.20", "")
