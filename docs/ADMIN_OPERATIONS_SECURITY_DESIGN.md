@@ -82,6 +82,7 @@ Implemented in the backend:
 - Separate `admin_users`, `admin_sessions` and `admin_audit_logs` persistence models and Alembic migration.
 - No public administrator registration endpoint. Provisioning is performed through `python -m scripts.create_admin` after migration.
 - Password plus TOTP MFA login; TOTP secrets are encrypted at rest. Production requires a dedicated `ADMIN_MFA_ENCRYPTION_KEY`.
+- Rotating, hashed refresh tokens; reuse of a rotated token revokes its administrator session family.
 - TOTP counter replay prevention, five-failure/15-minute per-account lockout, ten-minute access JWTs and revocable eight-hour server-side sessions.
 - Customer access tokens cannot satisfy administrator authentication.
 - Server-side role checks for aggregate operational overview and restricted, bounded audit-log reads.
