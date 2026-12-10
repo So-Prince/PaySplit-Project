@@ -70,3 +70,24 @@ def test_auth_login_rate_limit_returns_429_after_ten_attempts(client):
     assert [response.status_code for response in responses[:10]] == [401] * 10
     assert responses[10].status_code == 429
     assert int(responses[10].headers["Retry-After"]) > 0
+
+
+def test_account_rate_limit_is_shared_across_source_ips():
+    db = TestingSessionLocal()
+    try:
+        # The endpoint supplies a normalized account identifier rather than
+        # the source IP, so changing networks cannot reset this quota.
+        assert consume_rate_limit(
+            db, policy="auth_login_account", client_host="account:user@example.com",
+            limit=2, window_seconds=900, now=900,
+        )[0] is True
+        assert consume_rate_limit(
+            db, policy="auth_login_account", client_host="account:user@example.com",
+            limit=2, window_seconds=900, now=901,
+        )[0] is True
+        assert consume_rate_limit(
+            db, policy="auth_login_account", client_host="account:user@example.com",
+            limit=2, window_seconds=900, now=902,
+        )[0] is False
+    finally:
+        db.close()

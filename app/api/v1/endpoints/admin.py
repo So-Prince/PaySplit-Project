@@ -24,7 +24,7 @@ from app.schemas.admin import (
 )
 from app.services.admin_audit import record_admin_audit
 from app.services.admin_security import create_admin_access_token, decrypt_totp_secret, verify_totp
-from app.services.rate_limiting import rate_limit
+from app.services.rate_limiting import consume_rate_limit, rate_limit
 
 router = APIRouter(prefix="/admin", tags=["Administrator Operations"])
 admin_bearer = HTTPBearer(auto_error=False)
@@ -89,6 +89,19 @@ def admin_login(
     _rate_limit: None = Depends(rate_limit("admin_login", limit=5, window_seconds=60)),
 ):
     email = str(payload.email).strip().lower()
+    account_allowed, account_retry_after = consume_rate_limit(
+        db,
+        policy="admin_login_account",
+        client_host=f"account:{email}",
+        limit=5,
+        window_seconds=300,
+    )
+    if not account_allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many administrator sign-in attempts for this account.",
+            headers={"Retry-After": str(account_retry_after)},
+        )
     admin = db.scalar(select(AdminUser).where(AdminUser.email == email).with_for_update())
     now = datetime.now(timezone.utc)
     if admin and admin.locked_until is not None and _aware(admin.locked_until) > now:

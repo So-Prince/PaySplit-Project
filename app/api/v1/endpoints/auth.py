@@ -33,7 +33,7 @@ from app.schemas.auth import (
 )
 from app.services.email_outbox import queue_auth_email
 from app.services.product_analytics import record_product_event
-from app.services.rate_limiting import rate_limit
+from app.services.rate_limiting import consume_rate_limit, rate_limit
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -213,6 +213,19 @@ def login(
     _rate_limit: None = Depends(rate_limit("auth_login", limit=10, window_seconds=60)),
 ):
     email = str(request.email).strip().lower()
+    account_allowed, account_retry_after = consume_rate_limit(
+        db,
+        policy="auth_login_account",
+        client_host=f"account:{email}",
+        limit=10,
+        window_seconds=900,
+    )
+    if not account_allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many sign-in attempts for this account. Try again later.",
+            headers={"Retry-After": str(account_retry_after)},
+        )
     user = db.scalar(select(User).where(User.email == email))
 
     if user is None or not verify_password(request.password, user.password_hash):
