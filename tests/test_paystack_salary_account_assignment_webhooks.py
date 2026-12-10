@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from app.core.config import settings
 from app.models.salary_account import SalaryAccount, SalaryAccountStatus
+from app.services.salary_account_encryption import decrypt_salary_account_number
 from app.models.salary_provisioning import (
     SalaryProvisioningEvent,
     SalaryProvisioningRequest,
@@ -106,6 +107,8 @@ def test_assignment_success_encrypts_account_and_activates_owner_account(
         )
         assert account is not None
         assert account.status == SalaryAccountStatus.ACTIVE
+        assert account.provider_account_reference == "CUS_assignment_test_001"
+        assert decrypt_salary_account_number(account.account_number_encrypted) == "1234567890"
         assert account.account_number_encrypted != "1234567890"
         assert "1234567890" not in account.account_number_encrypted
         assert account.account_number_last4 == "7890"
