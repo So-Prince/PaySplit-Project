@@ -33,6 +33,7 @@ from app.schemas.auth import (
 )
 from app.services.email_outbox import queue_auth_email
 from app.services.product_analytics import record_product_event
+from app.services.rate_limiting import rate_limit
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -94,7 +95,11 @@ def create_token_response(db: Session, user: User) -> TokenResponse:
     response_model=MessageResponse,
     status_code=status.HTTP_201_CREATED,
 )
-def register(request: RegisterRequest, db: Session = Depends(get_db)):
+def register(
+    request: RegisterRequest,
+    db: Session = Depends(get_db),
+    _rate_limit: None = Depends(rate_limit("auth_register", limit=5, window_seconds=3600)),
+):
     email = str(request.email).strip().lower()
     record_product_event(
         db,
@@ -163,6 +168,7 @@ def register(request: RegisterRequest, db: Session = Depends(get_db)):
 def verify_email(
     request: VerifyEmailRequest,
     db: Session = Depends(get_db),
+    _rate_limit: None = Depends(rate_limit("auth_verify_email", limit=10, window_seconds=60)),
 ):
     token_record = db.scalar(
         select(AuthToken)
@@ -201,7 +207,11 @@ def verify_email(
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(request: LoginRequest, db: Session = Depends(get_db)):
+def login(
+    request: LoginRequest,
+    db: Session = Depends(get_db),
+    _rate_limit: None = Depends(rate_limit("auth_login", limit=10, window_seconds=60)),
+):
     email = str(request.email).strip().lower()
     user = db.scalar(select(User).where(User.email == email))
 
@@ -239,6 +249,7 @@ def login(request: LoginRequest, db: Session = Depends(get_db)):
 def refresh_tokens(
     request: RefreshTokenRequest,
     db: Session = Depends(get_db),
+    _rate_limit: None = Depends(rate_limit("auth_refresh", limit=30, window_seconds=60)),
 ):
     token_digest = hash_token(request.refresh_token)
     session = db.scalar(
@@ -326,6 +337,7 @@ def logout(request: LogoutRequest, db: Session = Depends(get_db)):
 def forgot_password(
     request: ForgotPasswordRequest,
     db: Session = Depends(get_db),
+    _rate_limit: None = Depends(rate_limit("auth_forgot_password", limit=5, window_seconds=3600)),
 ):
     email = str(request.email).strip().lower()
     user = db.scalar(
@@ -363,6 +375,7 @@ def forgot_password(
 def reset_password(
     request: ResetPasswordRequest,
     db: Session = Depends(get_db),
+    _rate_limit: None = Depends(rate_limit("auth_reset_password", limit=10, window_seconds=60)),
 ):
     token_record = db.scalar(
         select(AuthToken)

@@ -1,6 +1,7 @@
 from app.models.base import Base
 from app.models.user import User
 from app.models.auth import AuthToken, RefreshSession
+from app.models.rate_limit import RateLimitBucket
 
 from app.models.verification import (
     VerificationRecord,
@@ -55,6 +56,7 @@ __all__ = [
     "User",
     "AuthToken",
     "RefreshSession",
+    "RateLimitBucket",
     "VerificationRecord",
     "VerificationStatus",
     "IdentityType",

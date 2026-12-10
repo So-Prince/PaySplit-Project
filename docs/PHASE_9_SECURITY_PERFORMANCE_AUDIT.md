@@ -9,7 +9,7 @@
 
 | Area | Evidence in repository | Assessment |
 |---|---|---|
-| Authentication tokens | Signed access JWTs with required claims and explicit access-token type | Implemented foundation; production key lifecycle and revocation strategy still require operational review. |
+| Authentication tokens | Signed access JWTs with required claims and explicit access-token type; shared database-backed limits on customer auth and recovery routes | Implemented foundation; production key lifecycle and revocation strategy still require operational review. |
 | Password storage | Recommended pwdlib password hasher | Implementation present; no independent password-policy or credential-stuffing assessment completed. |
 | Admin authentication | Separate admin identity/session/RBAC, TOTP, refresh rotation/reuse detection, lockout, audit logging | Implemented foundation; production operational controls remain incomplete. |
 | Financial data ownership | User-scoped transaction, receipt, wallet, statement and notification queries | Automated ownership regression tests exist; requires broader authorization review. |
@@ -20,7 +20,7 @@
 | Reconciliation | Statement matching and discrepancy detection; tests prove identical replay is safe and no journal/ledger mutation occurs | Controlled test fixtures only; no genuine HePaid settlement statement reconciled. |
 | Provider safety | Live API, balance-held settlement and payout gates default false and validate required conditions | Must remain disabled until independently evidenced and approved. |
 
-## Baseline response security headers added
+## Shared database-backed rate limiting added\n\nCustomer auth endpoints use fixed-window quotas stored in `rate_limit_buckets`. Atomic PostgreSQL/SQLite UPSERTs make the counter shared across application workers. The current policy is 5 registrations/hour, 10 login attempts/minute, 10 email verifications/minute, 30 refreshes/minute, 5 password-recovery requests/hour, and 10 password-reset attempts/minute per observed client IP and route policy. The IP comes from the direct ASGI client connection; deployments behind a reverse proxy must configure trusted proxy handling at the ASGI/server layer before relying on end-user IP attribution. Do not blindly trust `X-Forwarded-For`. Expired buckets require a scheduled cleanup job; no cleanup worker is included yet.\n\n## Baseline response security headers added
 
 The API now applies these headers to successful and error responses:
 
@@ -34,7 +34,7 @@ HSTS is added only when `APP_ENV` is `production` or `prod`. The API currently s
 
 ## Outstanding security and privacy work
 
-1. **Rate limiting and abuse controls:** no verified distributed rate-limiting control was established in this review. Login, password reset, email verification, admin login and sensitive read endpoints need shared-store rate limits, abuse telemetry and tested lockout behavior. Process-local counters are not sufficient for multi-worker production.
+1. **Rate limiting and abuse controls:** a shared database-backed fixed-window limiter now protects customer registration, login, refresh, email verification and password recovery. PostgreSQL and SQLite use atomic UPSERT/RETURNING; keys are HMAC-SHA256 digests and the limiter fails closed if its database is unavailable. Initial tests cover threshold behavior, window reset and policy/client isolation. Admin login, sensitive reads, per-account credential-stuffing controls, abuse telemetry, trusted-proxy IP configuration and bucket cleanup scheduling remain outstanding. The forwarded client IP is intentionally not trusted by this implementation.
 2. **Production secrets:** use a managed secret store, rotation procedures and least-privilege access for JWT, database, HePaid, SMTP, encryption and admin MFA keys. Do not commit secrets or place production values in example files.
 3. **Database access:** separate runtime, migration and audit-retention/export database roles. ORM protections and triggers do not prevent a database owner/superuser from modifying audit records.
 4. **Admin controls:** complete MFA recovery, security alerts, maker/checker controls, IP/network controls where appropriate, and operational audit retention/export before production use.
