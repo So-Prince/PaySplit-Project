@@ -24,7 +24,7 @@ Create **two separate hosted KYC flows** in the Ninja dashboard, first in Sandbo
 
 Do not set `min_age` until PaySplit's legal/compliance owner has approved the applicable minimum-age policy. If the policy is 18+, set `rules.min_age=18` on both flows. Do not infer age from the profile or client.
 
-Ninja's hosted KYC flow supports ID matching, selfie comparison and an active liveness video challenge. A plain direct REST verify call does not complete the selfie/liveness step; it cannot satisfy PaySplit's mandatory liveness gate by itself.
+Ninja's hosted KYC flow supports ID matching, selfie comparison and an active liveness video challenge. The documented sandbox API base is `https://api.sandbox.ninja.boucloud.io` and sandbox secret keys begin `sk_sandbox_`. The live API base is `https://api.ninja.boucloud.io` and live secret keys begin `sk_` (not `sk_sandbox_`). Ninja's live links require approved Ninja KYB. A plain direct REST verify call does not complete the selfie/liveness step; it cannot satisfy PaySplit's mandatory liveness gate by itself.
 
 ## Environment configuration
 
@@ -33,6 +33,10 @@ Copy these values from the matching Ninja environment into the deployment secret
 ```dotenv
 NINJA_API_KEY=sk_sandbox_REPLACE_ME
 NINJA_BASE_URL=https://api.sandbox.ninja.boucloud.io
+
+# Live only after Ninja KYB approval and controlled production sign-off:
+# NINJA_API_KEY=sk_REPLACE_WITH_LIVE_SECRET
+# NINJA_BASE_URL=https://api.ninja.boucloud.io
 
 NINJA_NIN_FLOW_ID=vf_REPLACE_WITH_NIN_FLOW
 NINJA_NIN_WEBHOOK_SECRET=REPLACE_WITH_NIN_FLOW_SIGNING_SECRET
@@ -111,9 +115,9 @@ It adds:
 
 ## Sandbox acceptance checklist
 
-1. Configure the sandbox API key, both sandbox flow IDs and both per-flow webhook secrets.
+1. Configure the sandbox API key (`sk_sandbox_...`), sandbox base URL, both sandbox flow IDs and both per-flow webhook secrets.
 2. Apply `alembic upgrade head`.
-3. Complete the NIN hosted flow using Ninja's sandbox identity test data (James Bond, 1975-01-01; test ID 77777777777).
+3. Complete the NIN hosted flow using Ninja's sandbox identity test data (James Bond, 1975-01-01; test ID 77777777777). Ninja's documented sandbox hosted-KYC flow simulates selfie acceptance and liveness; sandbox verifications are free.
 4. Complete the BVN hosted flow using the same sandbox test identity.
 5. Confirm a signed webhook changes the record to `approved` and `liveness_status=approved`.
 6. Replay the same webhook and confirm it is acknowledged as a duplicate without a second state change.
