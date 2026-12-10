@@ -48,7 +48,11 @@ async def receive_hepaid_webhook(
 ):
     secret = (
         settings.hepaid_webhook_secret.get_secret_value()
-        if getattr(settings, "hepaid_webhook_secret", None) else None
+        if settings.hepaid_webhook_secret else None
+    )
+    api_key = (
+        settings.hepaid_secret_key.get_secret_value()
+        if settings.hepaid_secret_key else None
     )
     if not secret:
         raise HTTPException(status_code=404, detail="HePaid webhook is not configured.")
@@ -79,6 +83,9 @@ async def receive_hepaid_webhook(
         or event_type_header != event_type
         or not isinstance(data, dict)
         or mode not in {"Test", "Live"}
+        or api_key is None
+        or (mode == "Test" and not api_key.startswith("hp_test_sk_"))
+        or (mode == "Live" and not api_key.startswith("hp_live_sk_"))
     ):
         raise HTTPException(status_code=400, detail="Webhook headers and event body do not match.")
 
@@ -136,7 +143,7 @@ async def receive_hepaid_webhook(
                 provisioning_request_id=None, provider_name="hepaid",
                 event_reference=event_id, event_type=event_type,
                 processing_status=SalaryProvisioningEventStatus.RECEIVED,
-                is_simulated=(mode == "Test"),
+                is_simulated=False,
             )
             db.add(record)
             db.flush()

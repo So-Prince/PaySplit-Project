@@ -67,8 +67,14 @@ class HePaidClient:
     ):
         if not secret_key or not secret_key.strip():
             raise ValueError("HePaid secret key is required.")
+        if not (secret_key.startswith("hp_test_sk_") or secret_key.startswith("hp_live_sk_")):
+            raise ValueError("HePaid server-side secret key must use the documented secret-key prefix.")
         if not base_url.startswith("https://"):
             raise ValueError("HePaid API URL must use HTTPS.")
+        if "hepaid-be-dev-" in base_url and not secret_key.startswith("hp_test_sk_"):
+            raise ValueError("The HePaid test API requires a test secret key.")
+        if "api.hepaid.com" in base_url and not secret_key.startswith("hp_live_sk_"):
+            raise ValueError("The HePaid production API requires a live secret key.")
         self._client = httpx.Client(
             base_url=base_url.rstrip("/"),
             timeout=httpx.Timeout(timeout_seconds),
@@ -197,6 +203,8 @@ class HePaidClient:
             or not all(isinstance(item, dict) for item in identities)
         ):
             raise ValueError("identities must be a non-empty list of objects.")
+        if not reference or len(reference) > 100 or not all(ch.isalnum() or ch in "_.:-" for ch in reference):
+            raise ValueError("HePaid virtual-account reference is invalid.")
         customer = {"email": customer_email, "externalId": external_id}
         if customer_name:
             customer["name"] = customer_name
@@ -250,6 +258,8 @@ class HePaidClient:
                         bank_code: str, account_number: str, account_name: str,
                         narration: str, idempotency_key: str,
                         metadata: dict[str, str] | None = None) -> HePaidTransfer:
+        if not reference or len(reference) > 100 or not all(ch.isalnum() or ch in "_.:-" for ch in reference):
+            raise ValueError("HePaid transfer reference is invalid.")
         if not 100 <= amount_minor <= 10_000_000_000:
             raise ValueError("HePaid transfer amount is outside its documented minor-unit limits.")
         if len(account_number) != 10 or not account_number.isdigit():
@@ -277,6 +287,8 @@ class HePaidClient:
         return self._transfer_from_data(data, expected_reference=reference)
 
     def get_transfer(self, *, reference: str) -> HePaidTransfer:
+        if not reference or len(reference) > 100 or not all(ch.isalnum() or ch in "_.:-" for ch in reference):
+            raise ValueError("HePaid transfer reference is invalid.")
         data = self._request("GET", f"/transfers/{reference}")
         return self._transfer_from_data(data, expected_reference=reference)
 
