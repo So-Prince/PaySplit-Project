@@ -111,3 +111,61 @@ def test_analytics_report_date_bounds_and_zero_denominator_are_explicit():
         "denominator": 0,
         "rate": None,
     }
+
+
+def test_percentage_minor_units_match_floor_arithmetic_across_boundaries():
+    """Percentage allocations use integer minor units and always round down."""
+    percentages = (
+        Decimal("0.01"),
+        Decimal("0.10"),
+        Decimal("1"),
+        Decimal("12.34"),
+        Decimal("33.3333"),
+        Decimal("49.99"),
+        Decimal("50"),
+        Decimal("66.6667"),
+        Decimal("99.99"),
+        Decimal("100"),
+    )
+    salary_amounts = (
+        1,
+        2,
+        9,
+        10,
+        99,
+        100,
+        101,
+        9_999,
+        10_001,
+        1_000_000,
+        9_999_999_999,
+    )
+
+    for salary_minor in salary_amounts:
+        previous = -1
+        for percentage in percentages:
+            actual = _percentage_minor(salary_minor, percentage)
+            exact = (
+                Decimal(salary_minor) * percentage / Decimal("100")
+            )
+            expected = int(exact)
+
+            assert actual == expected
+            assert 0 <= actual <= salary_minor
+            assert actual >= previous
+            previous = actual
+
+
+def test_percentage_minor_units_are_deterministic_for_repeated_calls():
+    cases = (
+        (1, Decimal("33.3333")),
+        (101, Decimal("33.3333")),
+        (10_001, Decimal("15.50")),
+        (25_000_000, Decimal("99.99")),
+    )
+
+    for salary_minor, percentage in cases:
+        first = _percentage_minor(salary_minor, percentage)
+        second = _percentage_minor(salary_minor, percentage)
+        assert first == second
+
