@@ -352,3 +352,17 @@ evidence, reconcile the provider funding movement against the Model A clearing
 accounts, and confirm balance-held settlement. Do not set
 `PAYOUT_FUNDING_CONFIRMED=true` until that evidence has been reviewed and
 recorded.
+
+
+## Phase 3 and Phase 6 — Provider acceptance
+
+The backend implementation and safety boundaries for HePaid salary collection and beneficiary payouts are documented in:
+
+- `docs/PHASE_3_6_PROVIDER_ACCEPTANCE_RUNBOOK.md` — sandbox prerequisites, salary collection and payout acceptance matrices, reconciliation evidence and the salary-identification policy decision.
+- `docs/PRD_V1_IMPLEMENTATION_AUDIT.md` — FR-01 to FR-33 traceability and current phase evidence.
+
+## Phase 11 — Regulatory and production readiness
+
+See `docs/PHASE_11_REGULATORY_PRODUCTION_READINESS.md` for the Nigerian regulatory-perimeter review, provider/partner evidence, custody and settlement controls, AML/CFT, privacy, operational ownership and production release gates.
+
+These documents are readiness requirements, not a declaration of regulatory compliance or production approval. HePaid live API, balance-held settlement, payout dispatch and payout funding gates remain disabled until the required written approvals and evidence exist.
