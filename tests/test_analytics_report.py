@@ -127,27 +127,29 @@ def test_report_calculates_d_day_retention_from_login_events():
 def test_report_excludes_events_at_end_date_exclusive_boundary():
     db = TestingSessionLocal()
     try:
+        # Use a dedicated future cohort window to avoid collisions with
+        # other tests sharing the in-memory SQLite database.
         user = _user(
             db,
-            created_at=datetime(2026, 12, 10, 12, tzinfo=timezone.utc),
+            created_at=datetime(2099, 1, 10, 12, tzinfo=timezone.utc),
         )
         _event(
             db,
             name="signup_attempt",
-            occurred_at=datetime(2027, 1, 1, 0, tzinfo=timezone.utc),
+            occurred_at=datetime(2099, 2, 1, 0, tzinfo=timezone.utc),
         )
         _event(
             db,
             name="signup_completed",
-            occurred_at=datetime(2027, 1, 1, 0, tzinfo=timezone.utc),
+            occurred_at=datetime(2099, 2, 1, 0, tzinfo=timezone.utc),
             user_id=user.id,
         )
         db.commit()
 
         report = build_report(
             db,
-            date(2026, 12, 1),
-            date(2026, 12, 31),
+            date(2099, 1, 1),
+            date(2099, 1, 31),
             retention_day=30,
         )
         assert report["metrics"]["signup_completion_rate"]["numerator"] == 0
