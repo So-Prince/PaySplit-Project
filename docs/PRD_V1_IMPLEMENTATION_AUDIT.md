@@ -460,3 +460,40 @@ The subsequent change that maps a missing production MFA encryption key to a saf
 - Raw BVN/NIN, registry payloads, selfie/video and one-time link URLs are not persisted by PaySplit.
 
 **Evidence boundary:** the code and migration are in the feature branch. CI must pass on the final branch head. Ninja sandbox credentials, actual flow IDs/secrets, webhook delivery and provider acceptance are not available to the repository automation, so they remain to be tested with the user's Ninja sandbox account. Live Ninja use requires approved Ninja KYB and PaySplit legal/compliance sign-off.
+
+
+
+## Implementation follow-up — Phase 3, Phase 6 and Phase 11 (2026-12-10)
+
+This follow-up supersedes earlier baseline statements only where it explicitly records newer evidence. It does not claim external acceptance or production approval.
+
+### Phase 3 — Salary collection
+
+- The repository includes HePaid virtual-account provisioning, encrypted account-number persistence, pending-account reconciliation by original provider reference, signed webhook intake, deduplicated outbox processing, fresh-idempotency transaction verification and a salary-receipt posting path.
+- The collection worker checks that HePaid balance-held settlement is confirmed before claiming collection events.
+- The expected salary day model, GET/PUT salary settings API and month-end-clamped next-date calculation are implemented. This value is informational and never initiates a provider request or split.
+- Provider-backed virtual-account creation, credit, transaction verification, settlement/finality and funding statement reconciliation have not been demonstrated against the user's HePaid account.
+- A material product/compliance decision remains: whether every verified credit to the dedicated salary account may be treated as salary, or whether an additional payroll/payer classification or review control is required. HePaid's `VirtualAccount` source alone is not evidence of employer/payroll origin. Automatic salary posting for ambiguous credits must remain subject to an approved policy.
+
+### Phase 6 — Beneficiary payouts
+
+- The repository includes HePaid bank lookup/account resolution, beneficiary verification, encrypted account-number storage, immutable payout destination snapshots, durable outbox dispatch, persisted payout attempts, provider lookup/event reconciliation and ledger accounting for success, failure and reversal.
+- HePaid payout dispatch is fail-closed unless the HePaid credentials/webhook secret, live dispatch flag, funding confirmation and balance-held settlement confirmation are all present.
+- Unknown transfer outcomes are preserved for reconciliation; a second transfer request is not issued merely because the original request timed out or the worker stopped.
+- Provider-backed sandbox transfers, fee/failure/reversal semantics and settlement evidence remain unverified. Historical Paystack records are retained, but Paystack is not an active gateway.
+
+### Phase 11 — Regulatory and production readiness
+
+- Added `docs/PHASE_11_REGULATORY_PRODUCTION_READINESS.md` as an evidence register for Nigerian regulatory perimeter, regulated partner/custody model, AML/CFT, privacy, provider approvals, operational controls and production release gates.
+- Added `docs/PHASE_3_6_PROVIDER_ACCEPTANCE_RUNBOOK.md` with salary collection and payout test matrices, provider prerequisites, evidence handling and the unresolved salary-identification policy.
+- These documents define required work and evidence. They are not proof of legal compliance, provider approval, funding, settlement, penetration testing, restore drills or production readiness.
+- Production and payout safety gates remain disabled. No live provider request, deployment, PR or merge was performed by this documentation batch.
+
+### Next acceptance dependencies
+
+1. Decide and document the salary-identification policy before automatic treatment of ambiguous incoming credits.
+2. Complete HePaid sandbox provisioning, verified credit, duplicate/replay and ledger reconciliation tests using the user's isolated test account.
+3. Complete HePaid sandbox beneficiary resolution, transfer lifecycle, fee and reversal tests using approved test recipient details.
+4. Obtain written provider confirmation of balance-held settlement, funds availability and authenticated reconciliation evidence.
+5. Obtain qualified legal/compliance and regulated-partner sign-off for the Nigerian operating model, AML/CFT, privacy, custody and customer disclosures.
+6. Complete formal Phase 9 security/performance/operational evidence and all Must-have PRD acceptance criteria.
