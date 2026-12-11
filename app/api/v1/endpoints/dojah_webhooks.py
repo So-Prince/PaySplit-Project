@@ -124,6 +124,11 @@ async def receive_dojah_webhook(
     if record.status in terminal_states:
         return {"accepted": True, "already_final": True}
 
+    # Dojah documents Completed as a terminal provider event, even when the
+    # result requires manual review on our side.
+    if record.provider_status == "Completed":
+        return {"accepted": True, "already_final": True}
+
     # Provider deliveries may arrive out of order. An Ongoing event must never
     # regress a session that has already reached Pending or Completed.
     if (
