@@ -52,5 +52,19 @@ services:
         value: 6b1bbf970565ae8d6a276f23
       - key: DOJAH_NIN_WIDGET_ID
         sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM_EMAIL
+        sync: false
+      - key: SMTP_USE_STARTTLS
+        value: "true"
+      - key: SMTP_TIMEOUT_SECONDS
+        value: "10"
       - key: KYC_LIVENESS_REQUIRED
         value: "true"
