@@ -7,7 +7,7 @@ from app.models.verification import (
     VerificationStatus,
 )
 from tests.conftest import TestingSessionLocal, get_auth_email_token
-from app.providers.ninja_identity import NinjaIdentityProvider
+from app.providers.dojah_identity import DojahIdentityProvider
 from pydantic import SecretStr
 from app.core.config import settings
 
@@ -103,6 +103,25 @@ def _create_user(
         db.close()
 
 
+def _create_legacy_ninja_verification(user_id):
+    db = TestingSessionLocal()
+    try:
+        verification = VerificationRecord(
+            user_id=user_id,
+            country_code="NG",
+            identity_type=IdentityType.BVN,
+            status=VerificationStatus.PENDING_REVIEW,
+            provider_name="ninja",
+            provider_status="legacy_pending_review",
+            liveness_required=True,
+            liveness_status=LivenessStatus.PENDING_REVIEW,
+        )
+        db.add(verification)
+        db.commit()
+    finally:
+        db.close()
+
+
 def _create_approved_verification(user_id, liveness_required=False):
     db = TestingSessionLocal()
 
@@ -111,6 +130,7 @@ def _create_approved_verification(user_id, liveness_required=False):
             user_id=user_id,
             country_code="NG",
             identity_type=IdentityType.BVN,
+            provider_name="dojah",
             status=VerificationStatus.APPROVED,
             liveness_required=liveness_required,
             liveness_status=(
@@ -197,16 +217,20 @@ def test_onboarding_status_after_kyc_is_started(
     caplog,
     monkeypatch,
 ):
+    monkeypatch.setattr(settings, "dojah_app_id", "test-dojah-app")
+    monkeypatch.setattr(settings, "dojah_secret_key", SecretStr("test-dojah-secret"))
+    monkeypatch.setattr(settings, "dojah_webhook_secret", SecretStr("test-dojah-webhook"))
+    monkeypatch.setattr(settings, "dojah_bvn_widget_id", "test-bvn-widget")
+    monkeypatch.setattr(settings, "dojah_nin_widget_id", "test-nin-widget")
+    monkeypatch.setattr(settings, "dojah_base_url", "https://sandbox.dojah.io")
     monkeypatch.setattr(
-        settings,
-        "ninja_api_key",
-        SecretStr("test-only-ninja-api-key"),
-    )
-
-    monkeypatch.setattr(
-        NinjaIdentityProvider,
-        "verify",
-        lambda self, **kwargs: ("accept", "ninja-onboarding-reference"),
+        DojahIdentityProvider,
+        "initiate_verification",
+        lambda self, **kwargs: {
+            "reference_id": "DJ-ONBOARD-123456",
+            "url": "https://identity.dojah.io/verify/DJTEST",
+            "sandbox": True,
+        },
     )
 
     headers = _register_and_login(
@@ -218,12 +242,8 @@ def test_onboarding_status_after_kyc_is_started(
     _complete_profile(client, headers)
 
     start_response = client.post(
-        "/api/v1/verification/me",
+        "/api/v1/verification/hosted-link?identity_type=bvn",
         headers=headers,
-        json={
-            "identity_type": "bvn",
-            "id_number": "77777777777",
-        },
     )
 
     assert start_response.status_code == 201
@@ -239,12 +259,79 @@ def test_onboarding_status_after_kyc_is_started(
 
     assert data["identity_verification"]["started"] is True
     assert data["identity_verification"]["identity_type"] == "bvn"
-    assert data["identity_verification"]["status"] == "action_required"
+    assert data["identity_verification"]["status"] == "in_progress"
 
     assert data["financial_access"]["restricted_operations_allowed"] is False
     assert data["financial_access"]["restriction_code"] == "kyc_approval_required"
 
-    assert data["onboarding_status"] == "identity_verification_action_required"
+    assert data["onboarding_status"] == "identity_verification_in_progress"
+
+
+def test_legacy_ninja_record_is_preserved_but_does_not_block_dojah_migration(
+    client,
+    monkeypatch,
+):
+    monkeypatch.setattr(settings, "dojah_app_id", "test-dojah-app")
+    monkeypatch.setattr(settings, "dojah_secret_key", SecretStr("test-dojah-secret"))
+    monkeypatch.setattr(
+        settings, "dojah_webhook_secret", SecretStr("test-dojah-webhook")
+    )
+    monkeypatch.setattr(settings, "dojah_bvn_widget_id", "test-bvn-widget")
+    monkeypatch.setattr(settings, "dojah_nin_widget_id", "test-nin-widget")
+    monkeypatch.setattr(settings, "dojah_base_url", "https://sandbox.dojah.io")
+    monkeypatch.setattr(
+        DojahIdentityProvider,
+        "initiate_verification",
+        lambda self, **kwargs: {
+            "reference_id": "DJ-LEGACY-MIGRATION-123",
+            "url": "https://identity.dojah.io/verify/DJTEST",
+            "sandbox": True,
+        },
+    )
+
+    user_id, headers = _create_user(
+        email="onboarding-legacy-ninja@example.com",
+    )
+    _create_legacy_ninja_verification(user_id)
+
+    previous_status = client.get(
+        "/api/v1/verification/me",
+        headers=headers,
+    )
+    assert previous_status.status_code == 200
+    assert previous_status.json()["verification"] is None
+
+    onboarding_before = client.get(
+        "/api/v1/onboarding/status",
+        headers=headers,
+    )
+    assert onboarding_before.status_code == 200
+    assert onboarding_before.json()["identity_verification"]["started"] is False
+    assert onboarding_before.json()["financial_access"]["restricted_operations_allowed"] is False
+
+    start_response = client.post(
+        "/api/v1/verification/hosted-link?identity_type=bvn",
+        headers=headers,
+    )
+    assert start_response.status_code == 201
+    assert start_response.json()["verification"]["provider_name"] == "dojah"
+
+    db = TestingSessionLocal()
+    try:
+        legacy = (
+            db.query(VerificationRecord)
+            .filter_by(user_id=user_id, provider_name="ninja")
+            .one()
+        )
+        current = (
+            db.query(VerificationRecord)
+            .filter_by(user_id=user_id, provider_name="dojah")
+            .one()
+        )
+        assert legacy.status == VerificationStatus.PENDING_REVIEW
+        assert current.status == VerificationStatus.IN_PROGRESS
+    finally:
+        db.close()
 
 
 def test_approved_kyc_does_not_claim_salary_account_is_provisioned(client):

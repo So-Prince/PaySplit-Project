@@ -20,9 +20,13 @@ The backend is designed around financial correctness: provider events are authen
 | ORM / migrations | SQLAlchemy / Alembic | Data access and schema evolution |
 | Validation | Pydantic / pydantic-settings | Request, response and configuration validation |
 | Testing | pytest / HTTPX | Unit and API integration tests |
-| Identity verification | Ninja Hosted KYC | Nigerian BVN/NIN verification integration |
+| Identity verification | Dojah EasyOnboard | Nigerian BVN/NIN verification integration |
 | Payment gateway | HePaid | Salary-account and beneficiary payout integration |
 | CI | GitHub Actions | Automated tests and dependency checks |
+
+## Identity verification
+
+PaySplit uses Dojah EasyOnboard for Nigerian BVN/NIN verification with selfie/liveness. Development uses `https://sandbox.dojah.io`; production uses `https://api.dojah.io` with separate credentials. PaySplit approves KYC only after a valid signed `kyc_widget` webhook confirms the selected government-data and selfie/liveness checks. Browser redirects are not authoritative. See `docs/PHASE_2_DOJAH_KYC_SETUP.md`.
 
 ## Architecture at a glance
 
@@ -44,7 +48,7 @@ The repository is backend-only. Web and mobile clients are separate consumers of
 ```bash
 git clone https://github.com/So-Prince/PaySplit-Project.git
 cd PaySplit-Project
-git switch feature/hepaid-provider-integration
+git switch main
 ```
 
 If you are intentionally working from another branch, replace the branch name with that branch. The feature branch is the current development branch; do not assume it has been merged into `main`.
@@ -165,7 +169,7 @@ An importable Postman collection is provided at `postman/PaySplit-Backend.postma
 
 - Authentication, email verification, password reset and refresh-session lifecycle.
 - User profile and onboarding status.
-- Nigerian BVN/NIN hosted identity verification through Ninja, with signed webhook processing.
+- Nigerian BVN/NIN hosted identity verification through Dojah EasyOnboard, with signed webhook processing.
 - Salary-account provisioning and incoming HePaid event intake.
 - Provider verification before qualifying incoming credits are posted.
 - Configurable split rules, allocation calculations and split execution records.
@@ -197,7 +201,7 @@ Run a worker only after its dependencies and environment configuration have been
 - The balance-held settlement model must be confirmed in writing by HePaid before enabling the relevant account and payout flows.
 - Incoming credits must be verified against the provider before salary credit. A virtual-account credit alone does not independently prove employer/payroll origin; the salary-identification policy remains a product/compliance decision.
 - Payouts must be funded and reconciled. Unknown provider outcomes must be reconciled by their original reference, not blindly retried.
-- Ninja live KYC requires provider onboarding/KYB and separately configured live flows and webhook secrets.
+- Dojah live KYC requires account approval, live App ID/secret, published BVN/NIN widgets, funded wallet and a separate live webhook secret.
 - Never use real BVN/NIN, bank account details or personal data in examples, tests, screenshots or demo recordings.
 
 Keep these safety gates false unless the required provider evidence, approvals and controlled release process have been completed:
@@ -225,7 +229,7 @@ A local or hosted demonstration must use isolated test data and clearly identify
 | `render.yaml` | Restricted Render demo service blueprint; automatic deploys disabled |
 | `.python-version` | Python 3.12 version line used by local setup and CI |
 | `.github/workflows/openapi-export.yml` | CI workflow that validates and uploads a downloadable OpenAPI artifact |
-| `docs/PHASE_2_NINJA_KYC_SETUP.md` | Ninja Sandbox/Live setup, hosted flows and webhook acceptance |
+| `docs/PHASE_2_DOJAH_KYC_SETUP.md` | Dojah Sandbox/Live setup, hosted flows and webhook acceptance |
 | `docs/PHASE_3_6_PROVIDER_ACCEPTANCE_RUNBOOK.md` | HePaid collection and payout acceptance matrices |
 | `docs/PHASE_9_PRODUCTION_SECURITY_RUNBOOK.md` | Security controls, operational prerequisites and remaining gaps |
 | `docs/PHASE_11_REGULATORY_PRODUCTION_READINESS.md` | Regulatory, partner, operational and production release gates |
@@ -242,7 +246,7 @@ The runbooks describe required work and evidence; they are not proof that provid
 - **Database connection fails:** confirm PostgreSQL is running, the database and role exist, and the username/password/host in `DATABASE_URL` are correct.
 - **Missing tables or schema errors:** activate the virtual environment and run `alembic upgrade head` against the intended database.
 - **Swagger UI is unavailable:** confirm Uvicorn started without import/configuration errors and visit `/docs` on the same host/port.
-- **Ninja hosted-link creation is unavailable:** the matching flow ID and its per-flow webhook secret must be configured; placeholder flow IDs are not valid provider resources.
+- **Dojah hosted-link creation requires configuration:** set the sandbox App ID, secret key, webhook signing secret, and published BVN/NIN widget IDs; use the documented sandbox host.
 - **Provider or payout workflow is blocked:** this may be an intentional safety control. Do not bypass it by enabling live gates without documented provider evidence and approval.
 
 ## Project status and contribution

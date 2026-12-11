@@ -47,11 +47,13 @@ def create_verification(
     verification_status=VerificationStatus.PENDING_REVIEW,
     liveness_required=False,
     liveness_status=LivenessStatus.NOT_REQUIRED,
+    provider_name="dojah",
 ):
     verification = VerificationRecord(
         user_id=user.id,
         country_code="NG",
         identity_type=IdentityType.BVN,
+        provider_name=provider_name,
         status=verification_status,
         liveness_required=liveness_required,
         liveness_status=liveness_status,
@@ -197,6 +199,35 @@ def test_approved_kyc_allows_restricted_operation(client):
             user=user,
             operation=FinancialOperation.EXECUTE_BENEFICIARY_TRANSFER,
         )
+
+    finally:
+        db.close()
+
+
+
+def test_legacy_ninja_approval_does_not_grant_current_kyc_eligibility(client):
+    db = TestingSessionLocal()
+
+    try:
+        user = create_test_user(db)
+        create_verification(
+            db,
+            user,
+            verification_status=VerificationStatus.APPROVED,
+            liveness_required=True,
+            liveness_status=LivenessStatus.APPROVED,
+            provider_name="ninja",
+        )
+
+        with pytest.raises(HTTPException) as error:
+            enforce_eligibility(
+                db=db,
+                user=user,
+                operation=FinancialOperation.EXECUTE_BENEFICIARY_TRANSFER,
+            )
+
+        assert error.value.status_code == 403
+        assert error.value.detail["code"] == "kyc_required"
 
     finally:
         db.close()

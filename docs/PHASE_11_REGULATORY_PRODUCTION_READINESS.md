@@ -33,7 +33,7 @@ The intended design depends on **balance-held settlement**. HePaid direct-split 
 | Consumer protection | Are customer disclosures, fees, terms, complaints, error resolution, refunds, reversals and service limitations accurate and approved? | Approved terms, privacy notice, fee schedule and complaint procedure | BLOCKED |
 | AML/CFT and sanctions | Who performs customer due diligence, sanctions/PEP screening, transaction monitoring, suspicious-activity escalation and recordkeeping? | Approved AML/CFT policy, partner allocation and escalation SOP | BLOCKED |
 | Data protection | What are the controller/processor roles, lawful bases, consent requirements, data-subject rights, breach process and retention periods? | Data inventory, DPIA where required, DPA and privacy review | BLOCKED |
-| Cross-border processing | Where are HePaid, Ninja, email, monitoring and hosting data processed? What transfer safeguards and notices apply? | Data-flow map and approved transfer assessment | BLOCKED |
+| Cross-border processing | Where are HePaid, Dojah, email, monitoring and hosting data processed? What transfer safeguards and notices apply? | Data-flow map and approved transfer assessment | BLOCKED |
 | Tax and accounting | What tax, fee, revenue recognition and customer-funds accounting treatment applies? | Professional tax/accounting opinion and chart-of-accounts approval | BLOCKED |
 | Age and eligibility | What minimum age, supported jurisdictions and identity requirements apply? | Approved customer eligibility policy | BLOCKED |
 
@@ -56,18 +56,18 @@ Required before production:
 - Support contacts, incident escalation, operational SLA and business continuity arrangements.
 - Executed contract, data-processing terms and approved production credentials.
 
-### Ninja
+### Dojah
 
 Required before production:
 
-- Approved Ninja KYB and live Hosted KYC flow configuration.
-- Separate live NIN and BVN flow IDs and their respective signing secrets.
+- Approved Dojah KYB and live Hosted KYC flow configuration.
+- Separate published live NIN and BVN widget IDs, plus the live `kyc_widget` webhook subscription secret. Do not assume a separate webhook secret per widget; use the secret issued for the relevant Dojah webhook subscription and keep Sandbox and Live credentials separate.
 - Written confirmation of selfie/liveness configuration and result semantics.
 - Data-processing agreement, subprocessors, data residency/transfer details and retention/deletion policy.
 - Approved customer notices/consent and handling of manual-review, mismatch and re-verification cases.
 - Provider support and incident escalation contacts.
 
-Sandbox acceptance is not production approval. Ninja Sandbox must not be used with real people's identity details.
+Sandbox acceptance is not production approval. Dojah Sandbox must not be used with real people's identity details.
 
 ## 4. Security, privacy and technical controls
 
@@ -149,7 +149,7 @@ Do not set these values to true merely to pass a test or start a worker. The bal
 Production must also use:
 
 - HePaid production credentials and production base URL only after provider approval.
-- Ninja live credentials and live flows only after Ninja KYB and PaySplit approvals.
+- Dojah live credentials and live flows only after Dojah KYB and PaySplit approvals.
 - Managed secret storage; no production secrets in `.env`, source control, CI output or chat.
 - Production-grade database backups, least-privilege runtime credentials and reviewed migrations.
 - Registered HTTPS webhooks with verified signatures and monitored delivery.
@@ -167,7 +167,7 @@ A production release requires all rows below to be marked APPROVED with an evide
 | Nigerian regulatory perimeter and partner model | Qualified counsel + regulated partner | BLOCKED |
 | AML/CFT and sanctions controls | Compliance owner / regulated partner | BLOCKED |
 | Data protection and privacy | Privacy lead / qualified counsel | BLOCKED |
-| Ninja live KYC/KYB and data terms | Ninja + Compliance | BLOCKED |
+| Dojah live KYC/KYB and data terms | Dojah + Compliance | BLOCKED |
 | Accounting and daily reconciliation | Finance owner / independent reviewer | BLOCKED |
 | Security and penetration testing | Security reviewer | BLOCKED |
 | Performance, backup and incident drills | Engineering/Operations | BLOCKED |
@@ -180,7 +180,7 @@ Phase 11 is not complete until:
 
 - The legal and regulatory perimeter is documented by qualified counsel.
 - The regulated partner, custody and settlement responsibilities are contractually clear.
-- HePaid and Ninja production capabilities are approved and independently tested.
+- HePaid and Dojah production capabilities are approved and independently tested.
 - The funds-flow, accounting and reconciliation model is signed off.
 - AML/CFT, fraud, privacy, customer support and incident-response procedures are approved and staffed.
 - Production security, access controls, secrets, monitoring, backups and recovery have passed review.

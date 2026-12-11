@@ -103,6 +103,7 @@ def approve_user_kyc(email):
             user_id=user.id,
             country_code="NG",
             identity_type=IdentityType.BVN,
+            provider_name="dojah",
             status=VerificationStatus.APPROVED,
             liveness_required=False,
             liveness_status=LivenessStatus.NOT_REQUIRED,

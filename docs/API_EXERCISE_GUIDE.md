@@ -62,7 +62,7 @@ To choose another output path:
 python scripts/export_openapi.py --output /tmp/paysplit-openapi.json
 ```
 
-The exporter imports the actual FastAPI application and calls `app.openapi()`; it does not hand-maintain a second API schema. It supplies isolated non-production environment defaults only when the corresponding environment variables are not already set. It does not provision a database, call HePaid or Ninja, send requests, or perform financial operations.\n\nThe `PaySplit OpenAPI export` GitHub Actions workflow also generates and validates the JSON document on qualifying pushes to the development branch, then uploads it as a downloadable Actions artifact named `paysplit-openapi-<commit-sha>`. Artifacts are retained for 30 days. Open the repository's Actions tab, select the successful OpenAPI export run, and download its artifact.
+The exporter imports the actual FastAPI application and calls `app.openapi()`; it does not hand-maintain a second API schema. It supplies isolated non-production environment defaults only when the corresponding environment variables are not already set. It does not provision a database, call HePaid or Dojah, send requests, or perform financial operations.\n\nThe `PaySplit OpenAPI export` GitHub Actions workflow also generates and validates the JSON document on qualifying pushes to the development branch, then uploads it as a downloadable Actions artifact named `paysplit-openapi-<commit-sha>`. Artifacts are retained for 30 days. Open the repository's Actions tab, select the successful OpenAPI export run, and download its artifact.
 
 If the application cannot import because a required dependency is missing, activate the project virtual environment and reinstall `requirements.txt`. If configuration validation fails, review your local `.env`; do not resolve it by enabling production provider gates.
 
@@ -194,7 +194,7 @@ PAYOUT_LIVE_ENABLED=false
 PAYOUT_FUNDING_CONFIRMED=false
 ```
 
-HePaid test credentials must be paired with the documented test host. Ninja sandbox credentials and hosted-flow IDs must be paired with the Ninja sandbox host. Never mix sandbox and live credentials, flow IDs, webhook secrets or API hosts.
+HePaid test credentials must be paired with the documented test host. Dojah sandbox App ID/secret, BVN/NIN widget IDs and webhook secret must be paired with the Dojah sandbox host. Never mix sandbox and live credentials, widget IDs, webhook secrets or API hosts.
 
 A successful local API response, passing automated test, generated OpenAPI document or Postman response does not prove:
 - that real salary funds were received;

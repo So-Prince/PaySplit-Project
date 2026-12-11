@@ -6,8 +6,8 @@ from app.api.v1.endpoints import (
     beneficiaries,
     health,
     hepaid_webhooks,
-    ninja_kyc,
-    ninja_webhooks,
+    dojah_kyc,
+    dojah_webhooks,
     notifications,
     onboarding,
     payment_webhooks,
@@ -26,8 +26,8 @@ api_router.include_router(auth.router)
 api_router.include_router(admin.router)
 api_router.include_router(users.router)
 api_router.include_router(verification.router)
-api_router.include_router(ninja_kyc.router)
-api_router.include_router(ninja_webhooks.router)
+api_router.include_router(dojah_kyc.router)
+api_router.include_router(dojah_webhooks.router)
 api_router.include_router(onboarding.router)
 
 api_router.include_router(wallets.router)

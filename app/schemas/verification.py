@@ -1,7 +1,7 @@
 from datetime import datetime
 from enum import Enum
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 from app.models.verification import (
     IdentityType,
@@ -13,12 +13,6 @@ from app.models.verification import (
 class NigerianIdentityType(str, Enum):
     BVN = "bvn"
     NIN = "nin"
-
-
-class VerificationStartRequest(BaseModel):
-    identity_type: NigerianIdentityType
-    # Used only for the direct Ninja verify-mode request; never persisted or returned.
-    id_number: str = Field(min_length=11, max_length=11, pattern=r"^\d{11}$")
 
 
 class VerificationRecordResponse(BaseModel):

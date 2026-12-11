@@ -1,1 +1,7 @@
 Generic single-database configuration.
+
+Historical migration revision identifiers and descriptions are immutable. The revisions
+`a7d9e2c4f610` and `b8e2c6d4a901` were originally created while Ninja was the KYC
+provider; they remain in the Alembic graph solely to preserve upgrade compatibility
+for databases that have already applied them. Runtime KYC configuration, API routes,
+and eligibility now use Dojah. Do not rename or delete applied migration revisions.
