@@ -83,7 +83,7 @@ Dojah sandbox and production credentials, widget IDs and webhook secrets must re
 1. **API layer:** FastAPI receives a request, validates its schema and applies authentication and authorization dependencies.
 2. **Domain/service layer:** business services enforce onboarding, eligibility, allocation, payout and transaction rules.
 3. **Persistence layer:** SQLAlchemy manages database access; PostgreSQL constraints and transactions protect durable state.
-4. **Provider adapters:** HePaid and Ninja integrations isolate external API contracts and signature verification.
+4. **Provider adapters:** HePaid and Dojah integrations isolate external API contracts and signature verification.
 5. **Asynchronous processing:** durable outbox records allow bounded workers to process provider events, verify incoming payments, dispatch eligible payouts and send email.
 6. **Ledger and reconciliation:** financial movements are recorded as balanced ledger entries; balances are derived from posted entries and provider outcomes are reconciled against durable references.
 7. **Operational visibility:** audit records, read-only admin views, notifications and statements support controlled operations and customer transparency.
