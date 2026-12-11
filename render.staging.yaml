@@ -48,7 +48,3 @@ services:
         value: 6b1bbf970565ae8d6a276f23
       - key: KYC_LIVENESS_REQUIRED
         value: "true"
-      - key: DOJAH_SECRET_KEY
-        sync: false
-      - key: DOJAH_WEBHOOK_SECRET
-        sync: false
