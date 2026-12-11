@@ -128,7 +128,7 @@ Testing is layered:
 
 GitHub Actions runs automated tests and dependency checks. A separate workflow exports and validates the generated OpenAPI document. The Postman collection supports manual API exploration, but it has not been represented as a completed end-to-end test against a deployed live API.
 
-A passing automated suite is evidence about scenarios covered by those tests. It does not establish that HePaid or Ninja enabled the required products, that external webhooks were delivered, that money settled, or that the system is production-ready.
+A passing automated suite is evidence about scenarios covered by those tests. It does not establish that HePaid or Dojah enabled the required products, that external webhooks were delivered, that money settled, or that the system is production-ready.
 
 ## 8. Hosting approach under consideration
 
