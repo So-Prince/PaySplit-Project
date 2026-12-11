@@ -37,13 +37,14 @@ class Settings(BaseSettings):
     hepaid_live_api_available: bool = False
     hepaid_balance_held_settlement_confirmed: bool = False
 
-    # Ninja server-to-server credentials and separate per-flow signing secrets.
-    ninja_api_key: SecretStr | None = None
-    ninja_base_url: str = "https://api.sandbox.ninja.boucloud.io"
-    ninja_nin_flow_id: str | None = None
-    ninja_bvn_flow_id: str | None = None
-    ninja_nin_webhook_secret: SecretStr | None = None
-    ninja_bvn_webhook_secret: SecretStr | None = None
+    # Dojah EasyOnboard KYC; sandbox and production credentials are separate.
+    dojah_env: str = "sandbox"
+    dojah_base_url: str = "https://sandbox.dojah.io"
+    dojah_app_id: str | None = None
+    dojah_secret_key: SecretStr | None = None
+    dojah_webhook_secret: SecretStr | None = None
+    dojah_bvn_widget_id: str | None = None
+    dojah_nin_widget_id: str | None = None
     kyc_liveness_required: bool = True
 
     log_level: str = "INFO"
@@ -137,27 +138,21 @@ class Settings(BaseSettings):
             if not self.hepaid_live_api_available or self.hepaid_base_url != live_api_url:
                 raise ValueError("HePaid production API is not confirmed available; live integration is blocked.")
 
-        self.ninja_base_url = self.ninja_base_url.rstrip("/")
-        allowed_ninja_urls = {
-            "https://api.sandbox.ninja.boucloud.io",
-            "https://api.ninja.boucloud.io",
-        }
-        if self.ninja_base_url not in allowed_ninja_urls:
-            raise ValueError("NINJA_BASE_URL must be the documented Ninja sandbox or live API URL.")
-        ninja_key = self.ninja_api_key.get_secret_value().strip() if self.ninja_api_key else ""
-        if ninja_key:
-            if self.ninja_base_url == "https://api.sandbox.ninja.boucloud.io":
-                if not ninja_key.startswith("sk_sandbox_"):
-                    raise ValueError("Ninja sandbox API URL requires an sk_sandbox_ secret key.")
-            elif not ninja_key.startswith("sk_") or ninja_key.startswith("sk_sandbox_"):
-                raise ValueError("Ninja live API URL requires a live sk_ secret key.")
-        for flow_id in (self.ninja_nin_flow_id, self.ninja_bvn_flow_id):
-            if flow_id and not flow_id.startswith("vf_"):
-                raise ValueError("Ninja hosted KYC flow IDs must start with 'vf_'.")
-        if self.ninja_nin_flow_id and not self.ninja_nin_webhook_secret:
-            raise ValueError("NINJA_NIN_WEBHOOK_SECRET is required when NINJA_NIN_FLOW_ID is configured.")
-        if self.ninja_bvn_flow_id and not self.ninja_bvn_webhook_secret:
-            raise ValueError("NINJA_BVN_WEBHOOK_SECRET is required when NINJA_BVN_FLOW_ID is configured.")
+        self.dojah_env = self.dojah_env.strip().lower()
+        self.dojah_base_url = self.dojah_base_url.rstrip("/")
+        hosts = {"sandbox": "https://sandbox.dojah.io", "production": "https://api.dojah.io"}
+        if self.dojah_env not in hosts or self.dojah_base_url != hosts[self.dojah_env]:
+            raise ValueError("DOJAH_ENV and DOJAH_BASE_URL must select the matching Dojah host.")
+        if environment in {"production", "prod"} and self.dojah_env != "production":
+            raise ValueError("Production application mode requires Dojah production KYC.")
+        if self.dojah_env == "production" and environment not in {"production", "prod"}:
+            raise ValueError("Dojah production credentials may only be used in production application mode.")
+        dojah_secret = self.dojah_secret_key.get_secret_value().strip() if self.dojah_secret_key else ""
+        dojah_webhook = self.dojah_webhook_secret.get_secret_value().strip() if self.dojah_webhook_secret else ""
+        if dojah_secret and not (self.dojah_app_id and dojah_webhook):
+            raise ValueError("Dojah App ID and webhook signing secret are required with the API secret.")
+        if environment in {"production", "prod"} and not all((dojah_secret, dojah_webhook, self.dojah_app_id, self.dojah_bvn_widget_id, self.dojah_nin_widget_id)):
+            raise ValueError("Production KYC requires Dojah live credentials and published BVN/NIN widgets.")
 
         if self.payout_live_enabled:
             if payout_provider != "hepaid":
@@ -195,9 +190,8 @@ class Settings(BaseSettings):
             configured_secrets = (
                 self.hepaid_secret_key,
                 self.hepaid_webhook_secret,
-                self.ninja_api_key,
-                self.ninja_nin_webhook_secret,
-                self.ninja_bvn_webhook_secret,
+                self.dojah_secret_key,
+                self.dojah_webhook_secret,
                 self.paystack_secret_key,
                 self.paystack_webhook_secret,
                 self.payment_webhook_secret,
@@ -210,8 +204,8 @@ class Settings(BaseSettings):
             has_external_flow_or_delivery_config = any(
                 bool(value and value.strip())
                 for value in (
-                    self.ninja_nin_flow_id,
-                    self.ninja_bvn_flow_id,
+                    self.dojah_bvn_widget_id,
+                    self.dojah_nin_widget_id,
                     self.smtp_host,
                     self.smtp_username,
                     self.smtp_from_email,

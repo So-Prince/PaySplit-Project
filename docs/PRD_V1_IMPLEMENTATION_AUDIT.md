@@ -37,7 +37,7 @@
 | FR-01 | Registration and email verification | Partial | Auth endpoints and tests exist. Verify delivery, expiry, resend throttling, password/confirm-password UI and full email-provider operation. |
 | FR-02 | Dashboard access and onboarding continuation | Partial | Backend onboarding and eligibility exist. Customer frontend/dashboard is not in this backend repository; verify resumable journey and incomplete-state messaging in the client. |
 | FR-03 | Country and phone profile setup | Partial | Profile and phone-related services/tests exist. Verify required country persistence and country-specific phone validation end to end. |
-| FR-04 | Regional identity verification and liveness | Implemented foundation / external acceptance pending | Ninja hosted BVN/NIN flows, selfie/liveness configuration contract, signed webhook and sandbox/live environment checks are implemented. Actual Ninja flow configuration, credentials, provider-backed acceptance, compliance sign-off and international jurisdiction flows remain outstanding. |
+| FR-04 | Regional identity verification and liveness | Implemented foundation / external acceptance pending | Ninja hosted BVN/NIN flows, selfie/liveness configuration contract, signed webhook and sandbox/live environment checks are implemented. Actual Dojah widget configuration, credentials, provider-backed acceptance, compliance sign-off and international jurisdiction flows remain outstanding. |
 | FR-05 | Verification status lifecycle | Partial | User-scoped status and onboarding APIs, hosted-link creation, signed outcome mapping, duplicate-event handling and re-verification initiation are implemented. Manual review resolution, provider-backed transition tests and complete lifecycle acceptance remain outstanding. |
 | FR-06 | Financial eligibility restrictions | Implemented foundation | Central eligibility service and tests exist. Complete endpoint-by-endpoint bypass review, provider-policy mapping and adversarial authorization tests. |
 | FR-07 | Dedicated salary collection account | Partial / Blocked | HePaid provisioning, pending-account reconciliation, webhook and collection worker exist. No real sandbox provisioning/credit test; settlement model and production provider readiness unconfirmed. |
@@ -77,7 +77,7 @@
 
 ## Phase 2 — Onboarding, KYC and eligibility
 
-**Already present:** registration/authentication, profile/phone foundation, verification records, Ninja BVN/NIN verify-mode adapter, status model, centralized eligibility enforcement and tests.
+**Already present:** registration/authentication, profile/phone foundation, verification records, Dojah EasyOnboard BVN/NIN hosted adapter, status model, centralized eligibility enforcement and tests.
 
 **Remaining implementation:**
 - Complete email verification delivery, expiry, resend limits and UX acceptance tests.
@@ -497,3 +497,21 @@ This follow-up supersedes earlier baseline statements only where it explicitly r
 4. Obtain written provider confirmation of balance-held settlement, funds availability and authenticated reconciliation evidence.
 5. Obtain qualified legal/compliance and regulated-partner sign-off for the Nigerian operating model, AML/CFT, privacy, custody and customer disclosures.
 6. Complete formal Phase 9 security/performance/operational evidence and all Must-have PRD acceptance criteria.
+
+
+### Phase 2 — Dojah KYC provider migration (2026-12-11; supersedes Ninja)
+
+The product owner selected Dojah because the Ninja sandbox KYC could not be tested and validated. Dojah EasyOnboard is now the selected KYC provider for Nigeria BVN/NIN with selfie/liveness.
+
+- Sandbox API: `https://sandbox.dojah.io`; production API: `https://api.dojah.io`. Credentials and webhook secrets are environment-specific.
+- Separate published BVN and NIN widget IDs are required. Each flow must require the matching government-data check and selfie/liveness.
+- API authentication sends raw `Authorization` secret key plus `AppId` (no Bearer prefix).
+- Hosted sessions use `POST /api/v1/kyc/verification/initiate` and `https://identity.dojah.io/verify/{ucode}`.
+- Signed `kyc_widget` webhook HMAC-SHA256 over the exact raw body is authoritative; browser callbacks/redirects are not.
+- Approval requires Completed, top-level success, matching widget/type/customer correlation, successful expected government-data step and successful selfie/liveness step.
+- Persist only provider reference, internal correlation, normalized status and safe decision metadata. Never store raw identity numbers, registry payloads, selfies, documents, temporary file links or raw webhook bodies.
+- Existing verification-record columns support the migration; no schema migration is required.
+- Dojah sandbox test values: BVN `22222222222`; NIN `70123456789`. No real identity data in sandbox.
+- FR-04/FR-05 remain partial until both sandbox journeys, negative/status cases, signed webhook delivery and KYC eligibility tests pass. Production support in code is not live approval.
+
+See `docs/PHASE_2_DOJAH_KYC_SETUP.md` for setup, test matrix and production gates.
