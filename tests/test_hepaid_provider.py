@@ -321,3 +321,28 @@ def test_get_virtual_account_rejects_reference_or_currency_mismatch():
             assert error.value.code == "provider_response_mismatch"
         finally:
             client.close()
+
+
+
+def test_hepaid_client_rejects_unapproved_test_host_before_network_call():
+    with pytest.raises(ValueError, match="test credentials can only use"):
+        HePaidClient(
+            secret_key="hp_test_sk_unit_test_only",
+            base_url="https://attacker.example/v1",
+        )
+
+
+def test_hepaid_client_rejects_test_key_on_production_host():
+    with pytest.raises(ValueError, match="test credentials can only use"):
+        HePaidClient(
+            secret_key="hp_test_sk_unit_test_only",
+            base_url="https://api.hepaid.com/v1",
+        )
+
+
+def test_hepaid_client_rejects_live_key_on_test_host():
+    with pytest.raises(ValueError, match="live credentials can only use"):
+        HePaidClient(
+            secret_key="hp_live_sk_unit_test_only",
+            base_url="https://hepaid-be-dev-14573850302.europe-west1.run.app/v1",
+        )
