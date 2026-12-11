@@ -226,6 +226,7 @@ A local or hosted demonstration must use isolated test data and clearly identify
 | `.python-version` | Python 3.12 version line used by local setup and CI |
 | `.github/workflows/openapi-export.yml` | CI workflow that validates and uploads a downloadable OpenAPI artifact |
 | `docs/PHASE_2_DOJAH_KYC_SETUP.md` | Dojah Sandbox/Live setup, hosted flows and webhook acceptance |
+| `docs/MAILTRAP_STAGING_EMAIL_SETUP.md` | Mailtrap Email Sandbox configuration and isolated staging email worker |
 | `docs/PHASE_3_6_PROVIDER_ACCEPTANCE_RUNBOOK.md` | HePaid collection and payout acceptance matrices |
 | `docs/PHASE_9_PRODUCTION_SECURITY_RUNBOOK.md` | Security controls, operational prerequisites and remaining gaps |
 | `docs/PHASE_11_REGULATORY_PRODUCTION_READINESS.md` | Regulatory, partner, operational and production release gates |
