@@ -4,7 +4,7 @@ services:
     runtime: python
     plan: free
     region: frankfurt
-    branch: feature/hepaid-provider-integration
+    branch: feature/dojah-kyc-migration
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/v1/health/database
@@ -40,7 +40,9 @@ services:
         value: "false"
       - key: HEPAID_BASE_URL
         value: https://hepaid-be-dev-14573850302.europe-west1.run.app/v1
-      - key: NINJA_BASE_URL
-        value: https://api.sandbox.ninja.boucloud.io
+      - key: DOJAH_ENV
+        value: sandbox
+      - key: DOJAH_BASE_URL
+        value: https://sandbox.dojah.io
       - key: KYC_LIVENESS_REQUIRED
         value: "true"
