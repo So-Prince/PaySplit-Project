@@ -71,3 +71,17 @@ def test_smtp_error_diagnostics_bound_provider_response_length():
 
     assert code == 451
     assert len(response) == 300
+
+
+def test_email_worker_requires_authenticated_smtp():
+    with pytest.raises(RuntimeError, match="Authenticated email delivery"):
+        emails.validate_email_worker_configuration(
+            SimpleNamespace(
+                smtp_host="smtp.example.test",
+                smtp_from_email="noreply@example.test",
+                smtp_username=None,
+                smtp_password=None,
+                app_env="staging",
+                smtp_use_starttls=True,
+            )
+        )
