@@ -102,8 +102,9 @@ async def receive_dojah_webhook(
     ):
         raise HTTPException(409, "KYC correlation mismatch.")
 
+    received_widget_id = event.get("widget_id")
     if (
-        event.get("widget_id") != expected_widget_id
+        (received_widget_id is not None and received_widget_id != expected_widget_id)
         or str(event.get("id_type") or "").lower() != record.identity_type.value
     ):
         raise HTTPException(409, "KYC widget or identity type mismatch.")
@@ -158,28 +159,39 @@ async def receive_dojah_webhook(
         record.failure_reason_code = "provider_verification_failed"
 
     elif verification_state == "Completed":
-        government_step = data.get("government_data")
-        government_data = (
-            government_step.get("data")
-            if isinstance(government_step, dict)
-            else None
+        # Dojah's KYC widget payload uses one data key per configured flow
+        # step. The government-ID step is commonly "id"; retain aliases for
+        # widget configurations that name it "government_data", "bvn" or "nin".
+        identity_step_names = (
+            "id",
+            "government_data",
+            record.identity_type.value,
         )
-        identity_result = (
-            government_data.get(record.identity_type.value)
-            if isinstance(government_data, dict)
-            else None
-        )
-        government_check_succeeded = (
-            _step_succeeded(data, "government_data")
-            and isinstance(identity_result, dict)
-            and isinstance(identity_result.get("entity"), dict)
+        identity_check_succeeded = any(
+            _step_succeeded(data, step_name)
+            for step_name in identity_step_names
         )
         selfie_check_succeeded = _step_succeeded(data, "selfie")
 
+        # A completed session is not necessarily a successful verification.
+        # Every returned step with an explicit status must pass; steps without
+        # a status (for example, optional document metadata) are not decisions.
+        configured_steps_succeeded = all(
+            step.get("status") is True
+            for step in data.values()
+            if isinstance(step, dict) and "status" in step
+        )
+        aml_result = event.get("aml")
+        aml_check_succeeded = not (
+            isinstance(aml_result, dict) and aml_result.get("status") is False
+        )
+
         if (
             event.get("status") is True
-            and government_check_succeeded
+            and identity_check_succeeded
             and selfie_check_succeeded
+            and configured_steps_succeeded
+            and aml_check_succeeded
         ):
             record.status = VerificationStatus.APPROVED
             record.liveness_status = LivenessStatus.APPROVED
