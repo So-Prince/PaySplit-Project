@@ -51,6 +51,7 @@ def _latest_dojah_verification(db: Session, user_id: int) -> VerificationRecord 
 )
 def create_dojah_link(
     identity_type: Literal["bvn"],
+    retry_existing: bool = False,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     _ip_limit: None = Depends(
@@ -127,6 +128,7 @@ def create_dojah_link(
     # Only an existing Dojah session can block a new Dojah session. Legacy
     # Ninja records remain in the database for audit, but are not authoritative.
     latest = _latest_dojah_verification(db, user.id)
+    record = None
     if latest is not None:
         if (
             latest.status == VerificationStatus.APPROVED
@@ -142,34 +144,61 @@ def create_dojah_link(
             VerificationStatus.PENDING_REVIEW,
             VerificationStatus.NOT_STARTED,
         }:
+            # A retry is allowed only when the caller explicitly requests it
+            # and the previous attempt has no provider reference. This supports
+            # recovery from the previously confirmed Dojah HTTP 401 while
+            # preserving the same audit record and customer correlation ID.
+            retryable_legacy_failure = (
+                latest.status == VerificationStatus.PENDING_REVIEW
+                and latest.provider_status == "initiation_unknown"
+                and latest.failure_reason_code in {
+                    "provider_auth_rejected",
+                    "provider_unavailable",
+                }
+                and latest.provider_reference is None
+            )
+            if not (retry_existing and retryable_legacy_failure):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="A Dojah KYC workflow is already active.",
+                )
+            record = latest
+            record.status = VerificationStatus.IN_PROGRESS
+            record.provider_status = "retry_requested"
+            record.failure_reason_code = None
+            record.submitted_at = datetime.now(timezone.utc)
+        elif retry_existing:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="A Dojah KYC workflow is already active.",
+                detail="There is no eligible failed Dojah session to retry.",
             )
-
-        if latest.status in {
+        elif latest.status in {
             VerificationStatus.ACTION_REQUIRED,
             VerificationStatus.REJECTED,
             VerificationStatus.REVERIFICATION_REQUIRED,
         }:
             latest.status = VerificationStatus.REVERIFICATION_REQUIRED
 
-    record = VerificationRecord(
-        user_id=user.id,
-        country_code="NG",
-        identity_type=IdentityType(identity_type),
-        status=VerificationStatus.IN_PROGRESS,
-        provider_name="dojah",
-        provider_status="session_requested",
-        liveness_required=True,
-        liveness_status=LivenessStatus.IN_PROGRESS,
-        submitted_at=datetime.now(timezone.utc),
-    )
-    db.add(record)
-    db.commit()
-    db.refresh(record)
+    if record is None:
+        record = VerificationRecord(
+            user_id=user.id,
+            country_code="NG",
+            identity_type=IdentityType(identity_type),
+            status=VerificationStatus.IN_PROGRESS,
+            provider_name="dojah",
+            provider_status="session_requested",
+            liveness_required=True,
+            liveness_status=LivenessStatus.IN_PROGRESS,
+            submitted_at=datetime.now(timezone.utc),
+        )
+        db.add(record)
+        db.commit()
+        db.refresh(record)
 
-    customer_reference = f"paysplit-{user.id}-{record.id}"
+    customer_reference = record.provider_customer_reference or f"paysplit-{user.id}-{record.id}"
+    record.provider_customer_reference = customer_reference
+    record.provider_status = "session_requested"
+    db.commit()
     provider = DojahIdentityProvider(
         app_id=app_id,
         secret_key=secret_key,
@@ -187,7 +216,11 @@ def create_dojah_link(
     except DojahProviderError as exc:
         record.status = VerificationStatus.PENDING_REVIEW
         record.provider_status = "initiation_unknown"
-        record.failure_reason_code = "provider_unavailable"
+        record.failure_reason_code = (
+            "provider_auth_rejected"
+            if exc.status_code in {401, 403}
+            else "provider_unavailable"
+        )
         db.commit()
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
