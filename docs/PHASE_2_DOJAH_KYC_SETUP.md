@@ -32,6 +32,10 @@ Authenticated, active, email-verified Nigerian users with completed profiles cal
 
 Approval requires Completed, top-level success, matching reference/customer correlation/widget/identity type, successful selected government-data step and successful selfie/liveness step. A Completed status alone is not approval.
 
+## Legacy verification records
+
+Existing records created by the retired Ninja integration are preserved for audit and historical traceability. PaySplit does not rewrite those records as Dojah verifications. Current verification status and financial eligibility use Dojah records only; an old Ninja approval cannot unlock restricted financial actions, and an old Ninja pending session cannot block a new Dojah session. No destructive data migration is required.
+
 ## Acceptance matrix
 - BVN and NIN sandbox happy paths.
 - Mismatch/failure, Pending, Failed, Abandoned and upstream-unavailable outcomes.
