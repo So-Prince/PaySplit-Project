@@ -7,7 +7,7 @@ from app.models.verification import (
     VerificationStatus,
 )
 from tests.conftest import TestingSessionLocal, get_auth_email_token
-from app.providers.ninja_identity import NinjaIdentityProvider
+from app.providers.dojah_identity import DojahIdentityProvider
 from pydantic import SecretStr
 from app.core.config import settings
 
@@ -197,16 +197,20 @@ def test_onboarding_status_after_kyc_is_started(
     caplog,
     monkeypatch,
 ):
+    monkeypatch.setattr(settings, "dojah_app_id", "test-dojah-app")
+    monkeypatch.setattr(settings, "dojah_secret_key", SecretStr("test-dojah-secret"))
+    monkeypatch.setattr(settings, "dojah_webhook_secret", SecretStr("test-dojah-webhook"))
+    monkeypatch.setattr(settings, "dojah_bvn_widget_id", "test-bvn-widget")
+    monkeypatch.setattr(settings, "dojah_nin_widget_id", "test-nin-widget")
+    monkeypatch.setattr(settings, "dojah_base_url", "https://sandbox.dojah.io")
     monkeypatch.setattr(
-        settings,
-        "ninja_api_key",
-        SecretStr("test-only-ninja-api-key"),
-    )
-
-    monkeypatch.setattr(
-        NinjaIdentityProvider,
-        "verify",
-        lambda self, **kwargs: ("accept", "ninja-onboarding-reference"),
+        DojahIdentityProvider,
+        "initiate_verification",
+        lambda self, **kwargs: {
+            "reference_id": "DJ-ONBOARD-123456",
+            "url": "https://identity.dojah.io/verify/DJTEST",
+            "sandbox": True,
+        },
     )
 
     headers = _register_and_login(
@@ -218,12 +222,8 @@ def test_onboarding_status_after_kyc_is_started(
     _complete_profile(client, headers)
 
     start_response = client.post(
-        "/api/v1/verification/me",
+        "/api/v1/verification/hosted-link?identity_type=bvn",
         headers=headers,
-        json={
-            "identity_type": "bvn",
-            "id_number": "77777777777",
-        },
     )
 
     assert start_response.status_code == 201
@@ -239,12 +239,12 @@ def test_onboarding_status_after_kyc_is_started(
 
     assert data["identity_verification"]["started"] is True
     assert data["identity_verification"]["identity_type"] == "bvn"
-    assert data["identity_verification"]["status"] == "action_required"
+    assert data["identity_verification"]["status"] == "in_progress"
 
     assert data["financial_access"]["restricted_operations_allowed"] is False
     assert data["financial_access"]["restriction_code"] == "kyc_approval_required"
 
-    assert data["onboarding_status"] == "identity_verification_action_required"
+    assert data["onboarding_status"] == "identity_verification_in_progress"
 
 
 def test_approved_kyc_does_not_claim_salary_account_is_provisioned(client):
