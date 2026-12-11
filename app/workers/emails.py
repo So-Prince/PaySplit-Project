@@ -32,12 +32,12 @@ def _smtp_error_details(exc: Exception) -> tuple[int | None, str | None]:
     if smtp_error is not None:
         smtp_error = str(smtp_error)
         smtp_error = re.sub(
-            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}",
             "[redacted-email]",
             smtp_error,
         )
         smtp_error = re.sub(
-            r"token=[^&\s]+",
+            r"token=[^&\\s]+",
             "token=[redacted]",
             smtp_error,
             flags=re.IGNORECASE,
@@ -56,8 +56,10 @@ def validate_email_worker_configuration(config=settings) -> None:
     )
     if smtp_username_configured != smtp_password_configured:
         raise RuntimeError("SMTP_USERNAME and SMTP_PASSWORD must be configured together.")
-    if getattr(config, "app_env", "development").lower() in {"production", "prod"} and not config.smtp_use_starttls:
-        raise RuntimeError("Production email delivery requires SMTP STARTTLS.")
+    if not smtp_username_configured or not smtp_password_configured:
+        raise RuntimeError("Authenticated email delivery requires SMTP_USERNAME and SMTP_PASSWORD.")
+    if getattr(config, "app_env", "development").lower() in {"production", "prod", "staging"} and not config.smtp_use_starttls:
+        raise RuntimeError("Staging and production email delivery require SMTP STARTTLS.")
 
 
 def _build_message(event: OutboxEvent, config=settings) -> EmailMessage:
@@ -69,15 +71,20 @@ def _build_message(event: OutboxEvent, config=settings) -> EmailMessage:
         raise ValueError("Authentication email outbox payload is invalid.")
 
     token = decrypt_auth_email_token(encrypted_token)
-    base_url = config.frontend_base_url.rstrip("/")
     if purpose == "email_verification":
         subject = "Verify your PaySplit email address"
-        action_url = f"{base_url}/verify-email?token={token}"
-        instruction = "Use the link below to verify your email address."
+        instruction = (
+            "Use the one-time token below to verify your email address. "
+            "Open your PaySplit API documentation, find POST "
+            "/api/v1/auth/verify-email, and submit this JSON body."
+        )
     else:
         subject = "Reset your PaySplit password"
-        action_url = f"{base_url}/reset-password?token={token}"
-        instruction = "Use the link below to reset your password."
+        instruction = (
+            "Use the one-time token below to reset your password. "
+            "Submit it to POST /api/v1/auth/reset-password using the "
+            "password-reset request schema."
+        )
 
     message = EmailMessage()
     message["Subject"] = subject
@@ -85,7 +92,9 @@ def _build_message(event: OutboxEvent, config=settings) -> EmailMessage:
     message["To"] = recipient
     message["Message-ID"] = f"<paysplit-auth-{event.id}@{config.smtp_from_email.split('@')[-1]}>"
     message.set_content(
-        f"{instruction}\n\n{action_url}\n\n"
+        f"{instruction}\\n\\n"
+        f"Token: {token}\\n\\n"
+        'For email verification, use {"token": "YOUR_TOKEN"} as the request body.\\n'
         "If you did not request this, you can ignore this email."
     )
     return message
