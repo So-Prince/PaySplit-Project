@@ -11,7 +11,7 @@
 | Phase | Focus | Evidence-based status | Priority |
 |---|---|---|---|
 | 1 | Functional requirements audit: FR-01 to FR-33 | Audit baseline documented; individual acceptance tests still need completion | Critical |
-| 2 | Onboarding, KYC and eligibility | Backend hosted Ninja BVN/NIN + selfie/liveness workflow implemented; provider-backed sandbox acceptance and compliance sign-off outstanding | Critical |
+| 2 | Onboarding, KYC and eligibility | Backend hosted Dojah BVN/NIN + selfie/liveness workflow implemented; provider-backed sandbox acceptance and compliance sign-off outstanding | Critical |
 | 3 | Salary collection and payment identification | Provider integration implemented in code; real HePaid sandbox and salary classification/settlement validation blocked | Critical |
 | 4 | Split engine edge-case and financial correctness | Substantial implementation and tests exist; full PRD scenario matrix and PostgreSQL concurrency proof remain | Critical |
 | 5 | Ledger and end-to-end reconciliation | Double-entry ledger and provider-funding reconciliation foundation exist; end-to-end provider reconciliation incomplete | Critical |
@@ -37,7 +37,7 @@
 | FR-01 | Registration and email verification | Partial | Auth endpoints and tests exist. Verify delivery, expiry, resend throttling, password/confirm-password UI and full email-provider operation. |
 | FR-02 | Dashboard access and onboarding continuation | Partial | Backend onboarding and eligibility exist. Customer frontend/dashboard is not in this backend repository; verify resumable journey and incomplete-state messaging in the client. |
 | FR-03 | Country and phone profile setup | Partial | Profile and phone-related services/tests exist. Verify required country persistence and country-specific phone validation end to end. |
-| FR-04 | Regional identity verification and liveness | Implemented foundation / external acceptance pending | Ninja hosted BVN/NIN flows, selfie/liveness configuration contract, signed webhook and sandbox/live environment checks are implemented. Actual Dojah widget configuration, credentials, provider-backed acceptance, compliance sign-off and international jurisdiction flows remain outstanding. |
+| FR-04 | Regional identity verification and liveness | Implemented foundation / external acceptance pending | Dojah EasyOnboard BVN/NIN flows, selfie/liveness configuration contract, signed webhook and environment checks are implemented. Actual widget configuration, credentials, provider-backed acceptance, compliance sign-off and international jurisdiction flows remain outstanding. |
 | FR-05 | Verification status lifecycle | Partial | User-scoped status and onboarding APIs, hosted-link creation, signed outcome mapping, duplicate-event handling and re-verification initiation are implemented. Manual review resolution, provider-backed transition tests and complete lifecycle acceptance remain outstanding. |
 | FR-06 | Financial eligibility restrictions | Implemented foundation | Central eligibility service and tests exist. Complete endpoint-by-endpoint bypass review, provider-policy mapping and adversarial authorization tests. |
 | FR-07 | Dedicated salary collection account | Partial / Blocked | HePaid provisioning, pending-account reconciliation, webhook and collection worker exist. No real sandbox provisioning/credit test; settlement model and production provider readiness unconfirmed. |
@@ -82,7 +82,7 @@
 **Remaining implementation:**
 - Complete email verification delivery, expiry, resend limits and UX acceptance tests.
 - Complete country-specific phone validation and profile completion.
-- Confirm Ninja BVN/NIN contract, code/challenge requirements, matching fields, provider references, error/status mapping and data-processing terms.
+- Confirm Dojah EasyOnboard BVN/NIN flow contract, required checks, provider references, webhook payload/status mapping and data-processing terms.
 - Select and integrate an approved liveness provider; implement start, permission, capture/session, retry, pending-review and authoritative result handling.
 - Keep overall KYC pending until every mandatory identity and liveness stage succeeds.
 - Add re-verification-required and action-required flows.
@@ -217,7 +217,7 @@
 - PRD does not set numeric targets; baselines and operating constraints must inform thresholds.
 
 **Remaining implementation:**
-- Correct stale provider references in metric documentation to reflect HePaid as sole payment gateway and Ninja as KYC provider.
+- Correct stale provider references in metric documentation to reflect HePaid as sole payment gateway and Dojah as KYC provider.
 - Complete event coverage for all signup, KYC, account, destination, split, payout, receipt/statement and support events.
 - Validate event deduplication and cohort/period definitions.
 - Build an admin/operations analytics dashboard with role-restricted access and drill-down to aggregate-safe records.
@@ -235,7 +235,7 @@
 - Nigerian regulatory perimeter and licensing/partner model reviewed by qualified counsel/compliance professionals.
 - Approved funds custody, collection, holding, allocation, payout and settlement operating model.
 - HePaid production API availability, account approval, settlement model, fees, limits, support SLA and authenticated reconciliation statements confirmed in writing.
-- Ninja KYC/KYB, BVN/NIN processing, liveness, data protection and retention terms approved.
+- Dojah KYC/KYB, BVN/NIN processing, liveness, data protection and retention terms approved.
 - Data-protection impact assessment and applicable privacy notices/consents reviewed.
 - Customer terms, privacy notice, complaints/refunds/error-resolution and fee disclosures approved.
 - AML/CFT, sanctions screening, fraud monitoring, transaction limits and suspicious-activity escalation defined with the responsible regulated partner/compliance owner.
@@ -300,7 +300,7 @@ This section records repository changes made after the initial audit. It does no
 
 ### Completed in this batch
 
-- **Phase 1 — traceability baseline:** retained the FR-01–FR-33 audit above and aligned the success-metric definitions with the current PRD v1.2 and HePaid/Ninja provider architecture. The audit remains a preliminary backend-only traceability baseline; frontend acceptance evidence is not available in this repository.
+- **Phase 1 — traceability baseline:** retained the FR-01–FR-33 audit above and aligned the success-metric definitions with the current PRD v1.2 and HePaid/Dojah provider architecture. The audit remains a preliminary backend-only traceability baseline; frontend acceptance evidence is not available in this repository.
 - **Phase 4 — split correctness:** removed a redundant second salary-account SELECT FOR UPDATE read in the split execution context loader. The first locked read remains the serialization point. Added regression tests for exact minor-unit conversion, percentage calculations against original salary, round-down behaviour, and the sub-minor-unit zero case.
 - **Phase 5 — ledger/reconciliation:** retained the existing double-entry posting and provider-funding statement reconciliation controls. Existing tests cover balanced/unbalanced journals, ownership/currency/status checks, statement idempotency, duplicate statement entries, unmatched lines and mismatches. No external statement evidence was available in this batch, so real provider reconciliation remains unverified.
 - **Phase 9 — analytics privacy hardening:** product-event properties now accept only primitive scalar values, truncate strings to 120 characters, reject non-finite floats, and drop arbitrary objects rather than stringifying their representations. This avoids accidentally persisting sensitive data embedded in provider/object representations.
@@ -447,21 +447,11 @@ GitHub Actions run `48588755033` on commit `a769ec44` completed successfully:
 The subsequent change that maps a missing production MFA encryption key to a safe HTTP 503 response is a small fail-closed error-handling adjustment and has its own workflow run pending. The result above verifies the preceding administrator implementation, including login/MFA, refresh rotation/replay revocation, role restrictions, audit immutability, payout queue and reconciliation exception APIs.
 
 
-### Phase 2 — Ninja hosted KYC implementation follow-up (2026-12-10)
+### Phase 2 — Retired Ninja KYC implementation (2026-12-10; superseded 2026-12-11)
 
-- Added a dedicated Ninja hosted KYC adapter using the documented `POST /api/flows/{flow_id}/links` contract and documented `id` / `url` response fields.
-- Added separate configured NIN/BVN flow IDs and signing secrets, HTTPS allowlisting for Ninja's documented sandbox/live API origins, and secret-key/environment pairing validation.
-- Added authenticated `POST /api/v1/verification/hosted-link` for Nigerian NIN/BVN onboarding. The API requires an active, email-verified user with a completed profile and applies per-IP and per-account rate limits.
-- Added `POST /api/v1/webhooks/ninja` with raw-body HMAC-SHA256 signature verification, user/session correlation, identity/flow/environment checks, unique provider-event deduplication and conservative status mapping.
-- The webhook now uses the application database dependency, so test and request-scoped database sessions are handled consistently.
-- Added Alembic fields for provider customer correlation and unique webhook event IDs, plus a migration merge to preserve a single migration head.
-- Added `docs/PHASE_2_NINJA_KYC_SETUP.md` with sandbox setup and acceptance instructions.
-- The hosted flow is intended to require both selfie and liveness in Ninja's dashboard. A provider `verified` result is treated as completion of the configured flow; therefore the configured flow itself must be reviewed before any provider acceptance test.
-- Raw BVN/NIN, registry payloads, selfie/video and one-time link URLs are not persisted by PaySplit.
+Ninja was the initial KYC integration. It has been retired and removed from active application code, configuration, API routing, provider tests and setup instructions. Dojah EasyOnboard is the sole active KYC provider for the Nigerian BVN/NIN journey.
 
-**Evidence boundary:** the code and migration are in the feature branch. CI must pass on the final branch head. Ninja sandbox credentials, actual flow IDs/secrets, webhook delivery and provider acceptance are not available to the repository automation, so they remain to be tested with the user's Ninja sandbox account. Live Ninja use requires approved Ninja KYB and PaySplit legal/compliance sign-off.
-
-
+The historical Alembic revisions `a7d9e2c4f610` and `b8e2c6d4a901` retain their original identifiers and descriptions because applied migration history must remain immutable. They preserve upgrade compatibility for existing databases; they do not activate Ninja, require Ninja credentials or make legacy Ninja verification records authoritative.
 
 ## Implementation follow-up — Phase 3, Phase 6 and Phase 11 (2026-12-10)
 
