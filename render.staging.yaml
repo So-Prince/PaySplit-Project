@@ -44,7 +44,13 @@ services:
         value: https://sandbox.dojah.io
       - key: DOJAH_APP_ID
         value: 6b1ad007e96dc9112c2d0f10
+      - key: DOJAH_SECRET_KEY
+        sync: false
+      - key: DOJAH_WEBHOOK_SECRET
+        sync: false
       - key: DOJAH_BVN_WIDGET_ID
         value: 6b1bbf970565ae8d6a276f23
+      - key: DOJAH_NIN_WIDGET_ID
+        sync: false
       - key: KYC_LIVENESS_REQUIRED
         value: "true"
