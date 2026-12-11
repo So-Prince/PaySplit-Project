@@ -75,6 +75,14 @@ of PaySplit's HePaid product.
   contract.
 - Salary identification policy, provider fee/refund/reversal semantics,
   operational support and production availability require documented approval.
+  Before fee-bearing credits can be enabled, confirm with HePaid whether
+  `amount`/`amountPaid` are gross or net, the meaning and allowed values of
+  `feePaidBy`/`feeBearer`, the exact amount credited to the organisation
+  balance, and the applicable fee/refund/reversal rules. Then implement
+  balanced gross-receipt, fee-expense/liability and net-funding entries, with
+  an explicit product decision on whether the user or PaySplit bears the fee.
+  Do not simply subtract the fee from the salary amount: that would silently
+  change percentage split bases and user-facing salary receipts.
 - Historical Paystack records remain audit-only; no Paystack provider route is
   enabled for new transactions.
 

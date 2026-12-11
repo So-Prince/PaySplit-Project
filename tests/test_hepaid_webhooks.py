@@ -85,6 +85,7 @@ def test_hepaid_virtual_account_credit_is_deduplicated_and_queued(
                 "status": "Succeeded",
                 "amount": 125000,
                 "amountPaid": 125000,
+                "fee": 0,
                 "currency": "NGN",
             },
             "virtualAccount": {
@@ -126,6 +127,7 @@ def test_hepaid_virtual_account_credit_is_deduplicated_and_queued(
         ).all()
         assert len(events) == 1
         assert len(outbox) == 1
+        assert outbox[0].payload["event_fee_minor"] == 0
         assert "0123456789" not in str(outbox[0].payload)
     finally:
         db.close()
@@ -194,3 +196,41 @@ def test_collection_worker_fails_closed_without_balance_held_confirmation(
     )
     with pytest.raises(RuntimeError, match="balance-held settlement is not confirmed"):
         run_hepaid_collection_worker_once(provider=object())
+
+
+
+@pytest.mark.parametrize("fee", [None, -1, 1.5, "0", True])
+def test_hepaid_virtual_account_credit_rejects_missing_or_invalid_fee(
+    client, monkeypatch, fee
+):
+    secret = "whsec_test_webhook_secret"
+    monkeypatch.setattr(settings, "hepaid_webhook_secret", SecretStr(secret))
+    monkeypatch.setattr(
+        settings, "hepaid_secret_key", SecretStr("hp_test_sk_unit_test_only")
+    )
+    event = {
+        "id": "evt_collection_invalid_fee",
+        "type": "virtual_account.credited",
+        "createdAt": "2026-12-10T08:00:00+00:00",
+        "mode": "Test",
+        "data": {
+            "transaction": {
+                "reference": "salary_payment_invalid_fee",
+                "status": "Succeeded",
+                "amount": 125000,
+                "amountPaid": 125000,
+                "fee": fee,
+                "currency": "NGN",
+            },
+            "virtualAccount": {
+                "reference": "salary_account_001",
+                "status": "Active",
+            },
+        },
+    }
+    body = json.dumps(event, separators=(",", ":")).encode()
+    headers = _signed_event_headers(body, event["id"], event["type"], secret)
+    response = client.post(
+        "/api/v1/webhooks/hepaid", content=body, headers=headers
+    )
+    assert response.status_code == 400

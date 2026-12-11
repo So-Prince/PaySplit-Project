@@ -76,6 +76,27 @@ def _validated_credit_paid_at(
     return settled_at.astimezone(timezone.utc)
 
 
+def _validated_credit_fee_minor(
+    verified: dict[str, Any],
+    *,
+    expected_fee_minor: int,
+) -> int | None:
+    """Return the verified fee only when it matches the signed event.
+
+    HePaid documents virtual-account credits as adding amount less fee to the
+    organisation balance. Until fee-bearer and settlement accounting are
+    formally mapped into PaySplit's ledger, only zero-fee credits may post.
+    """
+    fee_minor = verified.get("fee")
+    if (
+        type(expected_fee_minor) is not int or expected_fee_minor < 0
+        or type(fee_minor) is not int or fee_minor < 0
+        or fee_minor != expected_fee_minor
+    ):
+        return None
+    return fee_minor
+
+
 def process_hepaid_collection_outbox_item(
     db: Session,
     *,
@@ -99,6 +120,7 @@ def process_hepaid_collection_outbox_item(
     account_reference = payload.get("account_reference")
     expected_amount = payload.get("expected_amount_minor")
     event_amount_paid = payload.get("event_amount_paid_minor")
+    event_fee_minor = payload.get("event_fee_minor")
     currency_code = str(payload.get("currency_code") or "").upper()
     if (
         not isinstance(event_id, str) or not event_id
@@ -106,6 +128,7 @@ def process_hepaid_collection_outbox_item(
         or not isinstance(account_reference, str) or not account_reference
         or type(expected_amount) is not int or expected_amount <= 0
         or type(event_amount_paid) is not int or event_amount_paid <= 0
+        or type(event_fee_minor) is not int or event_fee_minor < 0
         or currency_code != "NGN"
     ):
         raise RuntimeError("HePaid collection outbox payload is incomplete or invalid.")
@@ -225,6 +248,42 @@ def process_hepaid_collection_outbox_item(
         )
         event.processing_status = SalaryProvisioningEventStatus.FAILED
         event.processing_error = "Verified HePaid transaction did not match the signed event's reference, amount, currency or source."
+        event.processed_at = utc_now()
+        complete_outbox_event(db, event_id=outbox_event_id)
+        db.commit()
+        return "needs_review"
+
+    verified_fee_minor = _validated_credit_fee_minor(
+        verified, expected_fee_minor=event_fee_minor,
+    )
+    if verified_fee_minor is None:
+        event = db.scalar(
+            select(SalaryProvisioningEvent).where(
+                SalaryProvisioningEvent.provider_name == "hepaid",
+                SalaryProvisioningEvent.event_reference == event_id,
+            ).with_for_update()
+        )
+        event.processing_status = SalaryProvisioningEventStatus.FAILED
+        event.processing_error = (
+            "Verified HePaid fee did not match the signed virtual-account credit event."
+        )
+        event.processed_at = utc_now()
+        complete_outbox_event(db, event_id=outbox_event_id)
+        db.commit()
+        return "needs_review"
+
+    if verified_fee_minor > 0:
+        event = db.scalar(
+            select(SalaryProvisioningEvent).where(
+                SalaryProvisioningEvent.provider_name == "hepaid",
+                SalaryProvisioningEvent.event_reference == event_id,
+            ).with_for_update()
+        )
+        event.processing_status = SalaryProvisioningEventStatus.FAILED
+        event.processing_error = (
+            "HePaid charged a non-zero virtual-account collection fee; salary "
+            "posting is held until fee-bearer and net-settlement accounting are approved."
+        )
         event.processed_at = utc_now()
         complete_outbox_event(db, event_id=outbox_event_id)
         db.commit()

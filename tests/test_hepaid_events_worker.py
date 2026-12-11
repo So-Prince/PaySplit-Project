@@ -2,7 +2,10 @@ from datetime import datetime, timezone
 
 import pytest
 
-from app.workers.hepaid_events import _validated_credit_paid_at
+from app.workers.hepaid_events import (
+    _validated_credit_fee_minor,
+    _validated_credit_paid_at,
+)
 
 
 def _verified_credit(**overrides):
@@ -10,6 +13,7 @@ def _verified_credit(**overrides):
         "reference": "salary_payment_001",
         "amount": 125000,
         "amountPaid": 125000,
+        "fee": 0,
         "currency": "NGN",
         "source": "VirtualAccount",
         "paidAt": "2026-12-10T08:00:00+00:00",
@@ -62,3 +66,23 @@ def test_verified_credit_rejects_mismatched_reference_amount_currency_or_source(
     assert _validate(_verified_credit(amountPaid=124999)) is None
     assert _validate(_verified_credit(currency="USD")) is None
     assert _validate(_verified_credit(source="BankTransfer")) is None
+
+
+
+def test_verified_credit_fee_must_be_a_matching_non_negative_integer():
+    assert _validated_credit_fee_minor(
+        _verified_credit(), expected_fee_minor=0
+    ) == 0
+    assert _validated_credit_fee_minor(
+        _verified_credit(fee=250), expected_fee_minor=250
+    ) == 250
+    assert _validated_credit_fee_minor(
+        _verified_credit(fee=250), expected_fee_minor=0
+    ) is None
+
+
+@pytest.mark.parametrize("fee", [None, -1, 1.5, "0", True])
+def test_verified_credit_rejects_missing_or_invalid_fee(fee):
+    assert _validated_credit_fee_minor(
+        _verified_credit(fee=fee), expected_fee_minor=0
+    ) is None
