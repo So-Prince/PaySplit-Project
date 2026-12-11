@@ -44,7 +44,7 @@ The repository is backend-only. Web and mobile clients are separate consumers of
 ```bash
 git clone https://github.com/So-Prince/PaySplit-Project.git
 cd PaySplit-Project
-git switch feature/hepaid-provider-integration
+git switch main
 ```
 
 If you are intentionally working from another branch, replace the branch name with that branch. The feature branch is the current development branch; do not assume it has been merged into `main`.
