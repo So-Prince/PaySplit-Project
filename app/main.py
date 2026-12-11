@@ -1,4 +1,6 @@
+import asyncio
 import logging
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 
@@ -8,6 +10,7 @@ from app.core.config import settings
 # Importing the service registers SQLAlchemy lifecycle listeners. Product
 # events are written in the same database transaction as the source change.
 from app.services import product_analytics as _product_analytics  # noqa: F401
+from app.services.email_worker import run_auth_email_worker
 
 
 # Configure application logging.
@@ -20,6 +23,18 @@ logging.basicConfig(
         "%(message)s"
     ),
 )
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    """Run the transactional auth-email consumer within the API process."""
+    email_worker_task = asyncio.create_task(run_auth_email_worker())
+    try:
+        yield
+    finally:
+        email_worker_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await email_worker_task
 
 
 def create_application() -> FastAPI:
@@ -37,6 +52,7 @@ def create_application() -> FastAPI:
         ),
         version="1.0.0",
         debug=settings.debug,
+        lifespan=lifespan,
     )
 
     @application.middleware("http")
