@@ -111,6 +111,7 @@ def _create_approved_verification(user_id, liveness_required=False):
             user_id=user_id,
             country_code="NG",
             identity_type=IdentityType.BVN,
+            provider_name="dojah",
             status=VerificationStatus.APPROVED,
             liveness_required=liveness_required,
             liveness_status=(
