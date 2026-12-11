@@ -21,7 +21,6 @@ from app.providers.dojah_identity import (
 )
 from app.schemas.verification import (
     HostedVerificationLinkResponse,
-    NigerianIdentityType,
     VerificationRecordResponse,
 )
 from app.services.rate_limiting import consume_rate_limit, rate_limit
