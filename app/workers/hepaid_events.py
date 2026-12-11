@@ -31,6 +31,54 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _validated_credit_paid_at(
+    verified: dict[str, Any],
+    *,
+    payment_reference: str,
+    account_reference: str,
+    expected_amount: int,
+    event_amount_paid: int,
+    currency_code: str,
+) -> datetime | None:
+    """Validate the provider's authoritative credit details before ledger posting.
+
+    The webhook is only a notification. The verification response must bind
+    the same payment and virtual account, exact integer amounts, NGN currency,
+    VirtualAccount source, and a timezone-aware settlement timestamp.
+    """
+    virtual_account = verified.get("virtualAccount")
+    verified_account_reference = (
+        virtual_account.get("reference")
+        if isinstance(virtual_account, dict)
+        else None
+    )
+    amount = verified.get("amount")
+    amount_paid = verified.get("amountPaid")
+    verified_currency = str(verified.get("currency") or "").upper()
+    paid_at = verified.get("paidAt")
+    if (
+        verified.get("reference") != payment_reference
+        or verified_account_reference != account_reference
+        or type(amount) is not int
+        or amount != expected_amount
+        or type(amount_paid) is not int
+        or amount_paid <= 0
+        or amount_paid != event_amount_paid
+        or amount_paid != expected_amount
+        or verified_currency != currency_code
+        or verified.get("source") != "VirtualAccount"
+        or not isinstance(paid_at, str)
+    ):
+        return None
+    try:
+        settled_at = datetime.fromisoformat(paid_at.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if settled_at.tzinfo is None or settled_at.utcoffset() is None:
+        return None
+    return settled_at.astimezone(timezone.utc)
+
+
 def process_hepaid_collection_outbox_item(
     db: Session,
     *,
@@ -139,22 +187,17 @@ def process_hepaid_collection_outbox_item(
         db.commit()
         return "not_successful"
 
-    verified_reference = verified.get("reference")
     amount_paid = verified.get("amountPaid")
     verified_currency = str(verified.get("currency") or "").upper()
-    source = verified.get("source")
-    paid_at = verified.get("paidAt")
-    if (
-        verified_reference != payment_reference
-        or type(amount_paid) is not int
-        or amount_paid <= 0
-        or verified.get("amount") != expected_amount
-        or amount_paid != event_amount_paid
-        or amount_paid != expected_amount
-        or verified_currency != currency_code
-        or source != "VirtualAccount"
-        or not isinstance(paid_at, str)
-    ):
+    settled_at = _validated_credit_paid_at(
+        verified,
+        payment_reference=payment_reference,
+        account_reference=account_reference,
+        expected_amount=expected_amount,
+        event_amount_paid=event_amount_paid,
+        currency_code=currency_code,
+    )
+    if settled_at is None:
         event = db.scalar(
             select(SalaryProvisioningEvent).where(
                 SalaryProvisioningEvent.provider_name == "hepaid",
@@ -177,7 +220,7 @@ def process_hepaid_collection_outbox_item(
         currency_code=verified_currency,
         settlement_status="settled",
         payment_category="salary",
-        settled_at=datetime.fromisoformat(paid_at.replace("Z", "+00:00")),
+        settled_at=settled_at,
     )
     record, _ = receive_and_process_payment_event(
         db,

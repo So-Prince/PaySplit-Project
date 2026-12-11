@@ -1,11 +1,16 @@
 # HePaid integration implementation status
 
-Branch: `feature/hepaid-provider-integration`
+Implementation: `main` (HePaid provider integration)
 
 ## Implemented in this branch
 
 - HePaid v1 client for bank listing, bank-account resolution, virtual-account
   creation, transaction verification, transfer creation and transfer lookup.
+- The client enforces an exact test/live API-host and secret-key pairing; arbitrary
+  HTTPS hosts cannot receive HePaid credentials.
+- Incoming-credit verification binds the provider-confirmed payment to the same
+  virtual-account reference from the signed webhook, requires exact integer
+  amounts and NGN currency, and accepts only a valid timezone-aware paidAt value.
 - Secret-key prefix and test/live base-URL checks; write requests require an
   `Idempotency-Key`.
 - Raw-body HMAC-SHA256 webhook verification using the full `whsec_` secret
