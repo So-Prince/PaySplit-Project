@@ -66,15 +66,17 @@ The integration is designed around these controls:
 
 Balance-held settlement, available-funds semantics, payout funding, transaction finality, fees, reversals and provider statements require written confirmation and controlled acceptance evidence before live operations.
 
-### 4.2 Ninja — identity verification
+### 4.2 Dojah — identity verification
 
-Ninja is the selected identity-verification provider for Nigerian BVN/NIN hosted verification workflows.
+Dojah EasyOnboard is the active identity-verification integration for Nigerian BVN/NIN hosted verification workflows. The backend creates hosted verification sessions using the configured Dojah BVN or NIN widget and correlates each session to the PaySplit customer.
 
-The integration uses separate hosted verification flows for NIN and BVN, with provider-issued flow references and signed webhook handling. The backend treats the signed provider webhook—not a browser redirect—as the authoritative verification outcome.
+The integration uses Dojah's hosted widget flow and a signed `kyc_widget` webhook. The backend verifies the HMAC-SHA256 signature against the exact raw request body before processing an event. The webhook correlation checks include the provider reference, customer reference, identity type and configured widget. A browser redirect is not treated as authoritative proof of approval.
+
+Approval is deliberately gated: provider completion, the selected identity step, required selfie/liveness and configured verification steps must report successful statuses. An AML result is considered when supplied. Duplicate events and stale/out-of-order deliveries are guarded against so an old event cannot silently regress or reopen a final decision.
 
 The design minimizes sensitive-data exposure: raw identity numbers, registry responses, selfie/video material and one-time hosted verification URLs should not be persisted in application records or logs. Verification state is correlated to the customer and provider event, and financial eligibility remains restricted until required outcomes are approved.
 
-Sandbox and live environments, flow IDs and webhook secrets are separate. A sandbox result is not a live identity-verification approval. Live onboarding requires provider KYB, approved live flows, consent and data-processing arrangements, and verified webhook configuration.
+Dojah sandbox and production credentials, widget IDs and webhook secrets must remain separate. A sandbox result is not a live identity-verification approval. Live onboarding requires provider KYB, approved live widgets, consent and data-processing arrangements, and verified production webhook configuration.
 
 ## 5. Backend architecture and request lifecycle
 
@@ -158,7 +160,7 @@ No live deployment URL is claimed here. Production hosting requires a separate c
 - A verified incoming virtual-account credit does not, by itself, prove that the payer is the customer's employer or that the credit is payroll. The initial salary-classification policy must be approved. Until then, unclassified credits should not automatically trigger salary splitting.
 - Provider-backed sandbox acceptance for collection and payouts remains outstanding.
 - Balance-held settlement and payout funding semantics require written HePaid confirmation.
-- Ninja live KYB, live hosted flows and live webhook configuration remain outstanding.
+- Dojah production KYB, production widget approval and production webhook configuration remain outstanding.
 - Real email delivery, deployed API behavior and a recorded end-to-end demonstration require separate acceptance.
 - Nigerian regulatory perimeter, custody/funds-flow responsibilities, AML/CFT, consumer disclosures, privacy and data-protection obligations require qualified legal/compliance review based on the actual operating model.
 - Production security, performance, disaster recovery and operational readiness have not been certified.
@@ -168,13 +170,13 @@ No live deployment URL is claimed here. Production hosting requires a separate c
 - README.md — setup and project overview.
 - docs/PRD_V1_IMPLEMENTATION_AUDIT.md — requirements traceability and phase status.
 - docs/API_EXERCISE_GUIDE.md — OpenAPI export and Postman usage.
-- docs/PHASE_2_NINJA_KYC_SETUP.md — Ninja setup and hosted verification.
+- docs/PHASE_2_DOJAH_KYC_SETUP.md — Dojah setup and hosted verification.
 - docs/PHASE_3_6_PROVIDER_ACCEPTANCE_RUNBOOK.md — HePaid collection and payout acceptance.
 - docs/PHASE_9_PRODUCTION_SECURITY_RUNBOOK.md — security controls and outstanding prerequisites.
 - docs/PHASE_11_REGULATORY_PRODUCTION_READINESS.md — regulatory and production release gates.
 
 ## 12. Summary
 
-The selected stack prioritizes delivery speed without abandoning the properties required by a financial backend: explicit validation, transactional persistence, auditable accounting, idempotent provider workflows, reconciliation and controlled operations. Python, FastAPI and PostgreSQL provide a maintainable foundation; HePaid and Ninja are isolated as external provider integrations; GitHub Actions, pytest, OpenAPI and Postman support repeatable development and API verification.
+The selected stack prioritizes delivery speed without abandoning the properties required by a financial backend: explicit validation, transactional persistence, auditable accounting, idempotent provider workflows, reconciliation and controlled operations. Python, FastAPI and PostgreSQL provide a maintainable foundation; HePaid and Dojah are isolated as external provider integrations; GitHub Actions, pytest, OpenAPI and Postman support repeatable development and API verification.
 
 The architecture is suitable for continued development and a carefully isolated technical demonstration. It must not be described as ready to process real customer funds until provider acceptance, legal/compliance review, independent security validation and production operational controls have been completed.
