@@ -57,12 +57,12 @@ Sandbox acceptance must cover successful/duplicate/invalid/stale/unknown credits
 
 **Pass:** provider authorises the actual production use case in writing, tests match contract semantics, and Finance signs reconciliation. Sandbox results alone do not pass production approval.
 
-### WS-04 — Ninja KYC
+### WS-04 — Dojah KYC
 **Accountable:** Compliance owner.
 
-Obtain Ninja KYB and production approval; separate live NIN/BVN flow configuration evidence; selfie/liveness settings; result semantics; test verified, review, mismatch, not-found, underage, face mismatch, liveness failure, timeout, duplicate and invalid webhook cases; DPA, subprocessors, data location, retention/deletion and support terms; approved notices/consent and manual-review process.
+Obtain Dojah KYB and production approval; separate live NIN/BVN EasyOnboard widget configuration evidence; selfie/liveness settings; result semantics; test verified, review, mismatch, not-found, underage, face mismatch, liveness failure, timeout, duplicate and invalid webhook cases; DPA, subprocessors, data location, retention/deletion and support terms; approved notices/consent and manual-review process.
 
-**Pass:** Compliance and Privacy approve the data flow and customer experience; Ninja approves production use; negative tests deny financial operations for incomplete or failed verification.
+**Pass:** Compliance and Privacy approve the data flow and customer experience; Dojah approves production use; negative tests deny financial operations for incomplete or failed verification.
 
 ### WS-05 — AML/CFT and fraud
 **Accountable:** Appointed Compliance Officer / regulated partner.
@@ -74,7 +74,7 @@ Required: business-wide ML/TF/PF risk assessment for salary inflows, third-party
 ### WS-06 — Data protection and privacy
 **Accountable:** DPO / Privacy Lead.
 
-Required: data inventory and processing register; controller/processor/joint-controller analysis for PaySplit, HePaid, Ninja, Render, Neon, email and monitoring; lawful basis per purpose; public privacy notice; rights and complaint workflows; DPIA decision and DPIA where required/warranted; cross-border data map and transfer safeguards; vendor DPAs/subprocessors/breach terms; retention/deletion schedule; data breach response; NDPC applicability decision under the NDP Act and GAID 2025, including major-importance registration, DPO and audit-return obligations where applicable.
+Required: data inventory and processing register; controller/processor/joint-controller analysis for PaySplit, HePaid, Dojah, Render, Neon, email and monitoring; lawful basis per purpose; public privacy notice; rights and complaint workflows; DPIA decision and DPIA where required/warranted; cross-border data map and transfer safeguards; vendor DPAs/subprocessors/breach terms; retention/deletion schedule; data breach response; NDPC applicability decision under the NDP Act and GAID 2025, including major-importance registration, DPO and audit-return obligations where applicable.
 
 **Pass:** Privacy/Legal approve lawful bases, notices, vendor terms, transfer mechanism, retention and NDPC applicability; required registration and filings are evidenced. Do not invent retention periods or assume a threshold without checking current NDPC rules.
 
@@ -120,7 +120,7 @@ Required: traceability matrix for every Must-have requirement with test/evidence
 | G0 — Scope | Entity, product and funds flow frozen for counsel | Product owner |
 | G1 — Legal perimeter | Written opinion and regulatory/partner route | G0 |
 | G2 — Custody/partner | Executed partner and custody/settlement model | G1 |
-| G3 — Provider | HePaid and Ninja approvals and acceptance | G1, G2 |
+| G3 — Provider | HePaid and Dojah approvals and acceptance | G1, G2 |
 | G4 — Control framework | AML, privacy, terms, accounting and operations approved | G1–G3 |
 | G5 — Technical assurance | Pen test, DB roles, backup/restore, monitoring and load evidence | G0–G4 |
 | G6 — Product acceptance | Must-have traceability and end-to-end acceptance | G3–G5 |
@@ -134,7 +134,7 @@ Implementers cannot approve their own controls. Conditional approvals must ident
 2. Freeze a one-page product/funds-flow fact sheet for counsel.
 3. Obtain a written preliminary regulatory-perimeter opinion before committing to a custody or wallet model.
 4. Obtain HePaid written settlement/product capability and contract evidence.
-5. Obtain Ninja Hosted KYC enablement, KYB, production and privacy documentation.
+5. Obtain Dojah EasyOnboard enablement, KYB, production and privacy documentation.
 6. Complete data inventory and NDPC applicability review before real-person onboarding.
 7. Build reconciliation and incident evidence using synthetic transactions.
 8. Run independent technical assurance in an isolated environment.
