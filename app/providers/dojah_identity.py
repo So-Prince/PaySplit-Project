@@ -8,6 +8,10 @@ import httpx
 class DojahProviderError(RuntimeError):
     """Raised when Dojah cannot create a valid hosted verification session."""
 
+    def __init__(self, message: str, *, status_code: int | None = None):
+        super().__init__(message)
+        self.status_code = status_code
+
 
 class DojahIdentityProvider:
     HOSTS = {
@@ -77,6 +81,13 @@ class DojahIdentityProvider:
             )
             response.raise_for_status()
             body = response.json()
+        except httpx.HTTPStatusError as exc:
+            # Preserve only the HTTP status for safe classification. Never
+            # include provider response bodies, headers, or credentials.
+            raise DojahProviderError(
+                "Dojah rejected the KYC initiation request.",
+                status_code=exc.response.status_code,
+            ) from exc
         except (httpx.HTTPError, ValueError) as exc:
             raise DojahProviderError(
                 "Dojah KYC is temporarily unavailable."
