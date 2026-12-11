@@ -1,0 +1,54 @@
+services:
+  - type: web
+    name: paysplit-dojah-staging-api
+    runtime: python
+    plan: free
+    region: frankfurt
+    branch: feature/dojah-kyc-migration
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/v1/health/database
+    autoDeployTrigger: off
+    envVars:
+      - key: APP_NAME
+        value: PaySplit API - Dojah Staging
+      - key: APP_ENV
+        value: staging
+      - key: DEBUG
+        value: "false"
+      - key: API_V1_PREFIX
+        value: /api/v1
+      - key: DATABASE_URL
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true
+      - key: LOG_LEVEL
+        value: INFO
+      - key: SALARY_ACCOUNT_PROVIDER
+        value: disabled
+      - key: PAYMENT_WEBHOOK_PROVIDER
+        value: disabled
+      - key: PAYOUT_PROVIDER
+        value: disabled
+      - key: PAYOUT_LIVE_ENABLED
+        value: "false"
+      - key: PAYOUT_FUNDING_CONFIRMED
+        value: "false"
+      - key: HEPAID_LIVE_API_AVAILABLE
+        value: "false"
+      - key: HEPAID_BALANCE_HELD_SETTLEMENT_CONFIRMED
+        value: "false"
+      - key: DOJAH_ENV
+        value: sandbox
+      - key: DOJAH_BASE_URL
+        value: https://sandbox.dojah.io
+      - key: DOJAH_APP_ID
+        value: 6b1ad007e96dc9112c2d0f10
+      - key: DOJAH_BVN_WIDGET_ID
+        value: 6b1bbf970565ae8d6a276f23
+      - key: KYC_LIVENESS_REQUIRED
+        value: "true"
+      - key: DOJAH_SECRET_KEY
+        sync: false
+      - key: DOJAH_WEBHOOK_SECRET
+        sync: false
