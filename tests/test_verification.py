@@ -90,7 +90,7 @@ def make_event(reference, customer_reference, *, state="Completed", identity_typ
     identity_key = identity_type
     data = {}
     if include_government:
-        data["government_data"] = {
+        data["id"] = {
             "status": government_status,
             "data": {
                 identity_key: {"entity": {"first_name": "TEST", "last_name": "USER"}}
@@ -339,6 +339,19 @@ def test_dojah_completed_with_failed_selfie_does_not_approve(client):
     record = get_record_by_reference(reference)
     assert record.status == VerificationStatus.REJECTED
     assert record.liveness_status == LivenessStatus.REJECTED
+
+
+def test_dojah_completed_with_failed_aml_check_does_not_approve(client):
+    _, reference, customer = create_verification()
+    event = make_event(reference, customer)
+    event["aml"] = {"status": False}
+
+    response = signed_webhook(client, event)
+
+    assert response.status_code == 200
+    record = get_record_by_reference(reference)
+    assert record.status != VerificationStatus.APPROVED
+    assert record.liveness_status != LivenessStatus.APPROVED
 
 
 def test_dojah_completed_with_failed_government_check_does_not_approve(client):
