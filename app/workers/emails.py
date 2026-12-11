@@ -32,12 +32,12 @@ def _smtp_error_details(exc: Exception) -> tuple[int | None, str | None]:
     if smtp_error is not None:
         smtp_error = str(smtp_error)
         smtp_error = re.sub(
-            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}",
+            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
             "[redacted-email]",
             smtp_error,
         )
         smtp_error = re.sub(
-            r"token=[^&\\s]+",
+            r"token=[^&\s]+",
             "token=[redacted]",
             smtp_error,
             flags=re.IGNORECASE,
@@ -92,9 +92,9 @@ def _build_message(event: OutboxEvent, config=settings) -> EmailMessage:
     message["To"] = recipient
     message["Message-ID"] = f"<paysplit-auth-{event.id}@{config.smtp_from_email.split('@')[-1]}>"
     message.set_content(
-        f"{instruction}\\n\\n"
-        f"Token: {token}\\n\\n"
-        'For email verification, use {"token": "YOUR_TOKEN"} as the request body.\\n'
+        f"{instruction}\n\n"
+        f"Token: {token}\n\n"
+        'For email verification, use {"token": "YOUR_TOKEN"} as the request body.\n'
         "If you did not request this, you can ignore this email."
     )
     return message
