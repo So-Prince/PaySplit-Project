@@ -232,6 +232,7 @@ A local or hosted demonstration must use isolated test data and clearly identify
 | `docs/PHASE_11_READINESS_EXECUTION_PROGRAMME.md` | Executable Phase 11 workstreams, owners, pass criteria and gate sequence |
 | `docs/PHASE_11_EVIDENCE_REGISTER.csv` | 32-row evidence register with accountable owners and release blockers |
 | `docs/PHASE_11_OPERATIONAL_CONTROL_TEMPLATES.md` | Daily reconciliation, incident, risk acceptance and go/no-go templates |
+| `docs/PHASE_11_COUNSEL_BRIEF.md` | Product/funds-flow facts and legal questions for Nigerian financial-services counsel |
 
 The runbooks describe required work and evidence; they are not proof that provider-backed acceptance, legal review, regulatory compliance or production readiness has been achieved.
 
