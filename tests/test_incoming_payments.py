@@ -63,6 +63,7 @@ def make_owner(db, *, approved=True):
         user_id=user.id,
         country_code="NG",
         identity_type=IdentityType.BVN,
+        provider_name="dojah",
         status=(
             VerificationStatus.APPROVED
             if approved else VerificationStatus.PENDING_REVIEW
