@@ -127,7 +127,7 @@ def salary_settings_response_data(
             "Your expected salary date is an estimate. "
             "It does not confirm salary receipt or trigger a split."
             if expected_day is not None
-            else "Set your expected salary day to see your next expected salary date."
+            else "Set your expected salary day to see your next expected salary date. An expected salary date is informational and does not confirm salary receipt."
         ),
     }
 
@@ -233,3 +233,20 @@ def salary_account_response_data(
         "provisioned_at": account.provisioned_at,
         "message": messages[account.status],
     }
+
+
+def clear_salary_settings(
+    db: Session,
+    user_id: int,
+) -> None:
+    """Remove the user's salary preference without affecting financial records."""
+    settings_record = get_salary_settings(db, user_id)
+    if settings_record is None:
+        return
+
+    try:
+        db.delete(settings_record)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise

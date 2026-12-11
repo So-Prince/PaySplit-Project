@@ -340,6 +340,7 @@ def test_salary_account_endpoints_require_authentication(client):
         "/api/v1/salary-account/settings",
         json={"expected_salary_day": 25},
     )
+    clear_response = client.delete("/api/v1/salary-account/settings")
     summary_response = client.get(
         "/api/v1/salary-account/financial-summary",
     )
@@ -350,6 +351,7 @@ def test_salary_account_endpoints_require_authentication(client):
     assert account_response.status_code == 401
     assert settings_response.status_code == 401
     assert update_response.status_code == 401
+    assert clear_response.status_code == 401
     assert summary_response.status_code == 401
     assert receipts_response.status_code == 401
 
@@ -640,3 +642,78 @@ def test_salary_financial_summary_is_user_scoped(client):
     assert summary_response.json()["balance_minor"] == 0
     assert receipts_response.status_code == 200
     assert receipts_response.json() == []
+
+
+
+def test_salary_settings_can_be_cleared_without_financial_side_effects(client):
+    _, headers = _create_user(
+        email="salary-settings-clear@example.com",
+    )
+
+    saved = client.put(
+        "/api/v1/salary-account/settings",
+        headers=headers,
+        json={"expected_salary_day": 31},
+    )
+    assert saved.status_code == 200
+    assert saved.json()["expected_salary_day"] == 31
+
+    cleared = client.delete(
+        "/api/v1/salary-account/settings",
+        headers=headers,
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["expected_salary_day"] is None
+    assert cleared.json()["next_expected_salary_date"] is None
+    assert "does not confirm salary receipt" in cleared.json()["message"]
+
+    retrieved = client.get(
+        "/api/v1/salary-account/settings",
+        headers=headers,
+    )
+    assert retrieved.status_code == 200
+    assert retrieved.json()["expected_salary_day"] is None
+
+
+def test_clearing_salary_settings_is_scoped_to_authenticated_user(client):
+    _, owner_headers = _create_user(
+        email="salary-settings-clear-owner@example.com",
+    )
+    _, other_headers = _create_user(
+        email="salary-settings-clear-other@example.com",
+    )
+
+    owner_saved = client.put(
+        "/api/v1/salary-account/settings",
+        headers=owner_headers,
+        json={"expected_salary_day": 12},
+    )
+    other_saved = client.put(
+        "/api/v1/salary-account/settings",
+        headers=other_headers,
+        json={"expected_salary_day": 27},
+    )
+    assert owner_saved.status_code == 200
+    assert other_saved.status_code == 200
+
+    cleared = client.delete(
+        "/api/v1/salary-account/settings",
+        headers=owner_headers,
+    )
+    assert cleared.status_code == 200
+
+    owner_after = client.get(
+        "/api/v1/salary-account/settings",
+        headers=owner_headers,
+    )
+    other_after = client.get(
+        "/api/v1/salary-account/settings",
+        headers=other_headers,
+    )
+    assert owner_after.json()["expected_salary_day"] is None
+    assert other_after.json()["expected_salary_day"] == 27
+
+
+def test_clearing_salary_settings_requires_authentication(client):
+    response = client.delete("/api/v1/salary-account/settings")
+    assert response.status_code == 401
