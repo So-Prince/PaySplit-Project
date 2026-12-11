@@ -434,3 +434,27 @@ def download_salary_account_statement(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.delete(
+    "/settings",
+    response_model=SalarySettingsResponse,
+)
+def clear_salary_account_settings(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Clear the authenticated user's expected salary day.
+
+    This is a preference-only operation. It does not cancel, initiate,
+    or modify salary collection, ledger entries, or split executions.
+    """
+    require_configuration_access(current_user)
+
+    clear_salary_settings(
+        db=db,
+        user_id=current_user.id,
+    )
+
+    return salary_settings_response_data(None)

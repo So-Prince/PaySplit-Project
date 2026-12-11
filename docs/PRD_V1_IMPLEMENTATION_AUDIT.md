@@ -41,7 +41,7 @@
 | FR-05 | Verification status lifecycle | Partial | User-scoped status and onboarding APIs, hosted-link creation, signed outcome mapping, duplicate-event handling and re-verification initiation are implemented. Manual review resolution, provider-backed transition tests and complete lifecycle acceptance remain outstanding. |
 | FR-06 | Financial eligibility restrictions | Implemented foundation | Central eligibility service and tests exist. Complete endpoint-by-endpoint bypass review, provider-policy mapping and adversarial authorization tests. |
 | FR-07 | Dedicated salary collection account | Partial / Blocked | HePaid provisioning, pending-account reconciliation, webhook and collection worker exist. No real sandbox provisioning/credit test; settlement model and production provider readiness unconfirmed. |
-| FR-08 | Expected salary date | Not evidenced | No expected-salary-date model/route was found in the inspected route/model tree. Implement day 1–31, month-end clamping, edit/display, and ensure it never triggers a split. |
+| FR-08 | Expected salary date | Implemented foundation; clear operation added in this follow-up | `SalarySettings.expected_salary_day`, authenticated GET/PUT settings endpoints, day 1–31 validation, and month-end-clamped next-date calculation already exist. This follow-up adds authenticated DELETE/clear support and regression tests. The preference remains informational and never triggers collection or a split. |
 | FR-09 | Create/manage Wallets | Implemented foundation | Wallet model, endpoints, services and tests exist. Verify all categories, target validation, save-and-create-rule flow and deletion safeguards. |
 | FR-10 | Wallet detail and activity | Partial | Wallet balances/activity are ledger-backed. Verify target progress, total allocated, return movements and pending/unavailable amounts. |
 | FR-11 | Wallet-to-salary movement | Blocked | PRD marks this Should have and provider-dependent. HePaid documentation supplied so far does not establish a supported rail for this internal movement. Do not expose as available until supported. |
@@ -395,7 +395,7 @@ This map identifies the primary backend source areas and existing test modules a
 | FR-05 | `endpoints/verification.py`, `models/verification.py` | `test_verification.py` | Complete state-transition matrix, retries and re-verification |
 | FR-06 | `services/eligibility.py`, financial-operation dependencies | `test_eligibility.py` | Endpoint-by-endpoint bypass and adversarial authorization matrix |
 | FR-07 | `endpoints/salary_accounts.py`, `services/salary_accounts.py`, `services/salary_provisioning.py`, HePaid provider | `test_salary_accounts.py`, `test_salary_provisioning.py`, `test_hepaid_salary_provider.py`, `test_salary_account_worker.py` | Real HePaid sandbox collection and balance-held settlement evidence |
-| FR-08 | No expected-salary-date backend field/route evidenced | No dedicated test evidenced | Implement expected salary day and month-end clamping; must not trigger a split |
+| FR-08 | `models/salary_account.py`, `endpoints/salary_accounts.py`, `services/salary_accounts.py` | `test_salary_accounts.py` | GET/PUT/DELETE settings, day validation, month-end/leap-year clamping, user isolation and no-financial-side-effect semantics are covered; provider-confirmed salary-date accuracy remains external/product dependent |
 | FR-09 | `endpoints/wallets.py`, `models/destinations.py`, `services/destinations.py` | `test_wallets.py` | Full category and destination validation matrix |
 | FR-10 | `endpoints/wallets.py`, `services/financial_visibility.py`, ledger balance service | `test_financial_visibility.py`, `test_wallets.py` | Complete pending/returned/unavailable balance acceptance |
 | FR-11 | No supported internal wallet-to-salary rail evidenced | No test evidenced | Blocked pending provider-supported movement contract |
@@ -505,3 +505,10 @@ The product owner selected Dojah because the Ninja sandbox KYC could not be test
 - FR-04/FR-05 remain partial until both sandbox journeys, negative/status cases, signed webhook delivery and KYC eligibility tests pass. Production support in code is not live approval.
 
 See `docs/PHASE_2_DOJAH_KYC_SETUP.md` for setup, test matrix and production gates.
+
+
+### FR-08 expected salary preference — clear operation follow-up
+
+The expected salary day and month-end calculation were already present in the salary settings model, service and authenticated GET/PUT API. This follow-up closes the missing clear operation with authenticated `DELETE /api/v1/salary-account/settings`. Clearing deletes only the user's `salary_settings` preference row; it does not mutate salary accounts, incoming payment events, ledger journals, split rules or split executions. The route is user-scoped and requires an active account and verified email, consistent with the existing salary-settings access policy.
+
+Automated regression coverage includes clearing and subsequent retrieval, cross-user isolation, unauthenticated rejection, and the existing day 1–31, current-day, next-month, February and leap-year date calculations. No database migration is required because `salary_settings.expected_salary_day` and its 1–31 database constraint were introduced by the existing salary-account migration.
