@@ -41,6 +41,7 @@ from app.services.salary_accounts import (
     salary_account_response_data,
     salary_settings_response_data,
     update_salary_settings,
+    clear_salary_settings,
 )
 from app.services.financial_visibility import (
     get_salary_account_financial_summary,

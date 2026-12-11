@@ -340,6 +340,7 @@ def test_salary_account_endpoints_require_authentication(client):
         "/api/v1/salary-account/settings",
         json={"expected_salary_day": 25},
     )
+    clear_response = client.delete("/api/v1/salary-account/settings")
     summary_response = client.get(
         "/api/v1/salary-account/financial-summary",
     )
@@ -350,6 +351,7 @@ def test_salary_account_endpoints_require_authentication(client):
     assert account_response.status_code == 401
     assert settings_response.status_code == 401
     assert update_response.status_code == 401
+    assert clear_response.status_code == 401
     assert summary_response.status_code == 401
     assert receipts_response.status_code == 401
 
