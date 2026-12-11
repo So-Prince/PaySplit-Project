@@ -188,3 +188,48 @@ Phase 11 is not complete until:
 - Product, engineering, security, finance/operations, provider and legal/compliance approvers have recorded their sign-offs.
 
 Until then, PaySplit remains a development/sandbox system. No production money movement is authorised by this readiness document.
+
+
+---
+
+## 9. Regulatory source review addendum — 11 December 2026
+
+This addendum records primary-source issues identified during Phase 11 execution planning. It is a research aid for qualified Nigerian counsel, not an interpretation or legal opinion.
+
+### CBN licensing and customer-funds perimeter
+
+The CBN's published 9 December 2020 circular on New Licence Categorisations for the Nigerian Payments System states that only Mobile Money Operators are permitted to hold customer funds; the listed PSSP and switching/processing categories do not themselves carry that permission. The circular and Appendix 1 should be reviewed against all subsequent instruments and the actual PaySplit operating model.
+
+This is directly material because PaySplit's proposed customer-facing wallets, ledger balances, balance-held settlement and beneficiary transfers may raise questions about who legally holds or controls customer funds. Counsel must determine whether PaySplit can operate the proposed model through an appropriately authorised partner, whether PaySplit's own activities require authorisation, and how customer funds must be legally held and safeguarded. Do not assume that HePaid's authorisation or contract alone resolves PaySplit's own regulatory perimeter.
+
+Primary source: https://www.cbn.gov.ng/out/2020/ccd/categorization%20of%20psps.pdf
+
+CBN's current Payments System Supervision page and Payment Service Providers register should also be checked during counsel review:
+- https://www.cbn.gov.ng/PaymentsSystem/
+- https://www.cbn.gov.ng/PaymentsSystem/PSPs.html
+
+### AML/CFT applicability
+
+The NFIU publishes the Money Laundering (Prevention and Prohibition) Act 2022, Proceeds of Crime (Recovery and Management) Act 2022, Terrorism (Prevention and Prohibition) Act 2022 and related laws/regulations. Counsel and the regulated partner must map the obligations to each legal entity and role in the funds flow, including customer due diligence, monitoring, suspicious transaction escalation/reporting, recordkeeping and sanctions.
+
+Primary source: https://www.nfiu.gov.ng/LawsAndRegulations
+
+### Data protection and cross-border processing
+
+The Nigeria Data Protection Act 2023 includes requirements concerning cross-border transfers and registration of data controllers/processors of major importance. NDPC's NDP Act General Application and Implementation Directive (GAID) 2025 provides further implementation measures, including compliance audits, registration, DPO and reporting obligations where applicable. NDPC has also issued a guidance notice on registration of data controllers/processors of major importance.
+
+PaySplit must document its own role and assess each provider and infrastructure vendor's role, data location, onward transfers, transfer mechanism, lawful basis, retention and deletion. Do not assume that using an international cloud or identity provider is automatically prohibited or automatically compliant; obtain a documented assessment under the Act and current NDPC guidance.
+
+Primary sources:
+- https://ndpc.gov.ng/wp-content/uploads/2024/03/Nigeria_Data_Protection_Act_2023.pdf
+- https://ndpc.gov.ng/wp-content/uploads/2025/03/NDP-ACT-GAID-2025-MARCH-20TH.pdf
+- https://ndpc.gov.ng/wp-content/uploads/2026/01/NDP-ACT-GAID-2025-MARCH-20-1.pdf
+
+### Execution artefacts
+
+The following documents operationalise the Phase 11 checklist:
+- `docs/PHASE_11_READINESS_EXECUTION_PROGRAMME.md`
+- `docs/PHASE_11_EVIDENCE_REGISTER.csv`
+- `docs/PHASE_11_OPERATIONAL_CONTROL_TEMPLATES.md`
+
+All evidence rows remain OPEN until actual evidence is received and independently approved. This addendum does not change the production decision: **NOT APPROVED FOR PRODUCTION**.
