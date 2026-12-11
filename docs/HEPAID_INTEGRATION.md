@@ -9,8 +9,11 @@ Implementation: `main` (HePaid provider integration)
 - Exact test/live API-host and secret-key pairing; arbitrary HTTPS hosts cannot
   receive HePaid credentials.
 - Incoming-credit verification binds the provider-confirmed payment to the
-  virtual-account reference from the signed webhook, exact integer amounts,
-  NGN currency, VirtualAccount source and timezone-aware paidAt.
+  signed webhook's virtual-account reference by retrieving that account and
+  matching its HePaid ID to the transaction's documented `virtualAccountId`.
+  It also checks exact integer amounts, NGN currency, VirtualAccount source
+  and timezone-aware `paidAt`. The webhook alone is never treated as proof
+  that a payment settled.
 - Secret-key prefix and test/live base-URL checks; write requests require an
   `Idempotency-Key`.
 - Raw-body HMAC-SHA256 webhook verification using the full `whsec_` secret
