@@ -24,7 +24,11 @@ The backend is designed around financial correctness: provider events are authen
 | Payment gateway | HePaid | Salary-account and beneficiary payout integration |
 | CI | GitHub Actions | Automated tests and dependency checks |
 
-## Identity verification\n\nPaySplit uses Dojah EasyOnboard for Nigerian BVN/NIN verification with selfie/liveness. Development uses `https://sandbox.dojah.io`; production uses `https://api.dojah.io` with separate credentials. PaySplit approves KYC only after a valid signed `kyc_widget` webhook confirms the selected government-data and selfie/liveness checks. Browser redirects are not authoritative. See `docs/PHASE_2_DOJAH_KYC_SETUP.md`.\n\n## Architecture at a glance
+## Identity verification
+
+PaySplit uses Dojah EasyOnboard for Nigerian BVN/NIN verification with selfie/liveness. Development uses `https://sandbox.dojah.io`; production uses `https://api.dojah.io` with separate credentials. PaySplit approves KYC only after a valid signed `kyc_widget` webhook confirms the selected government-data and selfie/liveness checks. Browser redirects are not authoritative. See `docs/PHASE_2_DOJAH_KYC_SETUP.md`.
+
+## Architecture at a glance
 
 PaySplit uses a **modular monolith**: one FastAPI application and PostgreSQL database, with business capabilities separated into modules. The API layer validates and authorizes requests; services implement domain workflows; SQLAlchemy models persist state; Alembic manages schema changes. Provider integrations are isolated behind provider/service modules. Durable outbox records and bounded workers handle asynchronous provider verification, payout dispatch and email delivery.
 
