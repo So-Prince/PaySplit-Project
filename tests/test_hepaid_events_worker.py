@@ -13,7 +13,7 @@ def _verified_credit(**overrides):
         "currency": "NGN",
         "source": "VirtualAccount",
         "paidAt": "2026-12-10T08:00:00+00:00",
-        "virtualAccount": {"reference": "salary_account_001"},
+        "virtualAccountId": "hepaid-virtual-account-id-001",
     }
     payload.update(overrides)
     return payload
@@ -23,21 +23,21 @@ def _validate(payload):
     return _validated_credit_paid_at(
         payload,
         payment_reference="salary_payment_001",
-        account_reference="salary_account_001",
+        expected_virtual_account_id="hepaid-virtual-account-id-001",
         expected_amount=125000,
         event_amount_paid=125000,
         currency_code="NGN",
     )
 
 
-def test_verified_credit_requires_matching_virtual_account_reference():
+def test_verified_credit_requires_matching_provider_virtual_account_id():
     assert _validate(_verified_credit()) == datetime(
         2026, 12, 10, 8, 0, tzinfo=timezone.utc
     )
     assert _validate(_verified_credit(
-        virtualAccount={"reference": "another_customer_account"}
+        virtualAccountId="another-provider-account-id"
     )) is None
-    assert _validate(_verified_credit(virtualAccount=None)) is None
+    assert _validate(_verified_credit(virtualAccountId=None)) is None
 
 
 @pytest.mark.parametrize("amount", [125000.0, "125000", True])
