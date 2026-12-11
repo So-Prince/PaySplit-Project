@@ -43,13 +43,21 @@ def test_prod_alias_rejects_simulation_provider():
         )
 
 
-def test_production_allows_disabled_provider():
+def test_production_allows_disabled_salary_provider_with_valid_dojah_live_config():
     settings = build_settings(
         app_env="production",
         salary_account_provider="disabled",
+        dojah_env="production",
+        dojah_base_url="https://api.dojah.io",
+        dojah_app_id="test-live-app-id",
+        dojah_secret_key="test-live-secret",
+        dojah_webhook_secret="test-live-webhook-secret",
+        dojah_bvn_widget_id="test-live-bvn-widget",
+        dojah_nin_widget_id="test-live-nin-widget",
     )
 
     assert settings.salary_account_provider == "disabled"
+    assert settings.dojah_env == "production"
 
 
 def test_simulation_rejects_invalid_outcome():
@@ -131,10 +139,10 @@ def test_demo_environment_rejects_hepaid_credentials():
         )
 
 
-def test_demo_environment_rejects_ninja_credentials():
+def test_demo_environment_rejects_dojah_credentials():
     with pytest.raises(ValidationError):
         build_settings(
             app_env="demo",
             salary_account_provider="disabled",
-            ninja_api_key="sk_sandbox_demo_only",
+            dojah_secret_key="dojah_sandbox_demo_only",
         )
