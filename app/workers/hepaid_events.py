@@ -35,7 +35,7 @@ def _validated_credit_paid_at(
     verified: dict[str, Any],
     *,
     payment_reference: str,
-    account_reference: str,
+    expected_virtual_account_id: str,
     expected_amount: int,
     event_amount_paid: int,
     currency_code: str,
@@ -46,19 +46,16 @@ def _validated_credit_paid_at(
     the same payment and virtual account, exact integer amounts, NGN currency,
     VirtualAccount source, and a timezone-aware settlement timestamp.
     """
-    virtual_account = verified.get("virtualAccount")
-    verified_account_reference = (
-        virtual_account.get("reference")
-        if isinstance(virtual_account, dict)
-        else None
-    )
+    verified_virtual_account_id = verified.get("virtualAccountId")
     amount = verified.get("amount")
     amount_paid = verified.get("amountPaid")
     verified_currency = str(verified.get("currency") or "").upper()
     paid_at = verified.get("paidAt")
     if (
         verified.get("reference") != payment_reference
-        or verified_account_reference != account_reference
+        or not isinstance(expected_virtual_account_id, str)
+        or not expected_virtual_account_id
+        or verified_virtual_account_id != expected_virtual_account_id
         or type(amount) is not int
         or amount != expected_amount
         or type(amount_paid) is not int
@@ -134,6 +131,10 @@ def process_hepaid_collection_outbox_item(
             reference=payment_reference,
             idempotency_key=f"hepaid-verify:{event_id}:{uuid4().hex}",
         )
+        # The documented TransactionDto exposes virtualAccountId, not a
+        # nested virtualAccount.reference. Resolve the signed webhook's
+        # reference and bind the verified transaction to HePaid's account ID.
+        verified_account = provider.get_virtual_account(reference=account_reference)
     except HePaidError as exc:
         db.rollback()
         # Verification is a status read with a fresh idempotency key. It is
@@ -189,10 +190,28 @@ def process_hepaid_collection_outbox_item(
 
     amount_paid = verified.get("amountPaid")
     verified_currency = str(verified.get("currency") or "").upper()
+    if (
+        verified_account.reference != account_reference
+        or verified_account.currency_code != currency_code
+        or not verified_account.provider_id
+    ):
+        event = db.scalar(
+            select(SalaryProvisioningEvent).where(
+                SalaryProvisioningEvent.provider_name == "hepaid",
+                SalaryProvisioningEvent.event_reference == event_id,
+            ).with_for_update()
+        )
+        event.processing_status = SalaryProvisioningEventStatus.FAILED
+        event.processing_error = "HePaid virtual-account lookup did not return a matching provider account ID."
+        event.processed_at = utc_now()
+        complete_outbox_event(db, event_id=outbox_event_id)
+        db.commit()
+        return "needs_review"
+
     settled_at = _validated_credit_paid_at(
         verified,
         payment_reference=payment_reference,
-        account_reference=account_reference,
+        expected_virtual_account_id=verified_account.provider_id,
         expected_amount=expected_amount,
         event_amount_paid=event_amount_paid,
         currency_code=currency_code,
