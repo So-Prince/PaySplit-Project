@@ -61,7 +61,7 @@ Required before production:
 Required before production:
 
 - Approved Dojah KYB and live Hosted KYC flow configuration.
-- Separate live NIN and BVN flow IDs and their respective signing secrets.
+- Separate published live NIN and BVN widget IDs, plus the live `kyc_widget` webhook subscription secret. Do not assume a separate webhook secret per widget; use the secret issued for the relevant Dojah webhook subscription and keep Sandbox and Live credentials separate.
 - Written confirmation of selfie/liveness configuration and result semantics.
 - Data-processing agreement, subprocessors, data residency/transfer details and retention/deletion policy.
 - Approved customer notices/consent and handling of manual-review, mismatch and re-verification cases.
