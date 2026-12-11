@@ -64,7 +64,7 @@ content and contact details are not copied into analytics.
 
 HePaid is PaySplit's sole payment gateway. Paystack is not an active provider
 or fallback; historical Paystack financial and audit records must remain
-available. Ninja may remain the KYC provider and is independent of the payment
+available. Dojah EasyOnboard is the selected KYC provider and is independent of the payment
 gateway decision.
 
 The HePaid provider client, virtual-account provisioning/reconciliation,
@@ -79,7 +79,7 @@ Do not enable live collection or payout flags until the HePaid production
 contract, balance-held settlement model, funding reconciliation and approvals
 are confirmed. Keep the live and settlement flags disabled in the meantime.
 
-The Ninja verify-mode adapter is present for Nigerian BVN/NIN matching.
-Liveness provider integration and complete regional verification workflows
-remain outstanding; a successful identity-match verdict alone must not
-unlock financial functionality when liveness is required.
+Dojah EasyOnboard is the selected hosted KYC integration for Nigerian BVN/NIN
+verification with selfie/liveness. KYC completion is emitted only after a
+signed Dojah webhook confirms the selected government-data and selfie/liveness
+steps succeeded. Sandbox mocks are not production verification evidence.
