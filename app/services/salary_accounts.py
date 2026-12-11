@@ -127,7 +127,7 @@ def salary_settings_response_data(
             "Your expected salary date is an estimate. "
             "It does not confirm salary receipt or trigger a split."
             if expected_day is not None
-            else "Set your expected salary day to see your next expected salary date."
+            else "Set your expected salary day to see your next expected salary date. An expected salary date is informational and does not confirm salary receipt."
         ),
     }
 
