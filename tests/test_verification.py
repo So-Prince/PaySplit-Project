@@ -205,7 +205,20 @@ def test_verification_status_is_user_scoped(client):
     )
 
     assert response.status_code == 200
-    assert response.json()["verification"]["provider_reference"] == reference
+    verification = response.json()["verification"]
+    assert verification["provider_name"] == "dojah"
+    assert verification["identity_type"] == "bvn"
+    # Provider references are internal correlation data, not part of the user API.
+    assert "provider_reference" not in verification
+
+    other_user_id, _, _ = create_verification("nin")
+    other_token = create_access_token(other_user_id)
+    other_response = client.get(
+        "/api/v1/verification/me",
+        headers={"Authorization": f"Bearer {other_token}"},
+    )
+    assert other_response.status_code == 200
+    assert other_response.json()["verification"]["id"] != verification["id"]
 
 
 def test_invalid_dojah_webhook_signature_is_rejected(client):
