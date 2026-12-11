@@ -10,7 +10,7 @@ from app.core.config import settings
 # Importing the service registers SQLAlchemy lifecycle listeners. Product
 # events are written in the same database transaction as the source change.
 from app.services import product_analytics as _product_analytics  # noqa: F401
-from app.services.email_worker import run_auth_email_worker
+from app.workers.emails import run_email_worker_once, validate_email_worker_configuration
 
 
 # Configure application logging.
@@ -24,10 +24,33 @@ logging.basicConfig(
     ),
 )
 
+logger = logging.getLogger("paysplit.application")
+
+
+async def run_auth_email_worker() -> None:
+    """Run the existing transactional email worker inside the API service."""
+    try:
+        validate_email_worker_configuration(settings)
+    except RuntimeError as exc:
+        # Do not claim outbox events until SMTP is configured. The events remain
+        # pending and will be picked up after SMTP settings are added and the
+        # service restarts.
+        logger.warning("Authentication email delivery is not configured: %s", exc)
+        return
+
+    while True:
+        try:
+            result = await asyncio.to_thread(run_email_worker_once)
+            if result["claimed"]:
+                logger.info("Authentication email worker cycle: %s", result)
+        except Exception:
+            logger.exception("Authentication email worker cycle failed")
+        await asyncio.sleep(5)
+
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
-    """Run the transactional auth-email consumer within the API process."""
+    """Start and stop the email outbox consumer with the API process."""
     email_worker_task = asyncio.create_task(run_auth_email_worker())
     try:
         yield
