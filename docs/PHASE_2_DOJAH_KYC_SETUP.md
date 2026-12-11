@@ -1,10 +1,10 @@
 # Phase 2 — Dojah BVN/NIN KYC setup
 
-**Provider:** Dojah EasyOnboard. **Code status:** implemented on migration branch; sandbox provider acceptance outstanding. **Production:** not approved.
+**Provider:** Dojah EasyOnboard. **Current scope:** BVN only. **Code status:** BVN hosted-session and signed-webhook integration implemented; real sandbox acceptance remains outstanding. **NIN:** disabled until a separate NIN widget is correctly configured and published. **Production:** not approved.
 
 ## Dashboard prerequisites
 1. Create an app in Dojah Developers → Configuration; retrieve sandbox App ID and secret key.
-2. Publish separate BVN and NIN EasyOnboard widgets. Each must require the corresponding government-data check and selfie/liveness.
+2. Publish the BVN EasyOnboard widget with the BVN government-data check and selfie/liveness. The current PaySplit API exposes BVN only. Do not expose NIN until its separate widget is correctly configured, published and added to the staging environment.
 3. Subscribe the app to `kyc_widget`, callback `https://<api-host>/api/v1/webhooks/dojah`.
 4. Retrieve the webhook subscription signing secret. It is not the API secret key.
 
@@ -22,13 +22,14 @@ DOJAH_APP_ID=
 DOJAH_SECRET_KEY=
 DOJAH_WEBHOOK_SECRET=
 DOJAH_BVN_WIDGET_ID=
+# NIN is intentionally not enabled in the current API release.
 DOJAH_NIN_WIDGET_ID=
 KYC_LIVENESS_REQUIRED=true
 ```
 Dojah REST authentication is `Authorization: <secret>` and `AppId: <app-id>`; no Bearer prefix. Never expose secrets in frontend code or commit them.
 
 ## PaySplit flow
-Authenticated, active, email-verified Nigerian users with completed profiles call `POST /api/v1/verification/hosted-link?identity_type=bvn` or `nin`. PaySplit initiates `POST /api/v1/kyc/verification/initiate` and returns `https://identity.dojah.io/verify/{ucode}`. Dojah posts a `kyc_widget` event to `POST /api/v1/webhooks/dojah`. PaySplit verifies `x-dojah-signature` as HMAC-SHA256 of the exact raw body using the subscription secret. Browser callbacks and redirects are not authoritative.
+Authenticated, active, email-verified Nigerian users with completed profiles call `POST /api/v1/verification/hosted-link?identity_type=bvn`. The API schema rejects `nin` until the NIN widget is ready. PaySplit initiates `POST /api/v1/kyc/verification/initiate` and returns `https://identity.dojah.io/verify/{ucode}`. Dojah posts a `kyc_widget` event to `POST /api/v1/webhooks/dojah`. PaySplit verifies `x-dojah-signature` as HMAC-SHA256 of the exact raw body using the subscription secret. Browser callbacks and redirects are not authoritative.
 
 Approval requires Completed, top-level success, matching reference/customer correlation and identity type, successful selected ID step and selfie/liveness step, and successful status for every other configured step. If the webhook includes a widget ID, it must match the configured widget. A Completed status alone is not approval.
 
@@ -37,7 +38,8 @@ Approval requires Completed, top-level success, matching reference/customer corr
 Existing records created by the retired Ninja integration are preserved for audit and historical traceability. PaySplit does not rewrite those records as Dojah verifications. Current verification status and financial eligibility use Dojah records only; an old Ninja approval cannot unlock restricted financial actions, and an old Ninja pending session cannot block a new Dojah session. No destructive data migration is required.
 
 ## Acceptance matrix
-- BVN and NIN sandbox happy paths.
+- BVN sandbox happy path.
+- NIN initiation is rejected by the API while the NIN widget is unavailable.
 - Mismatch/failure, Pending, Failed, Abandoned and upstream-unavailable outcomes.
 - Invalid HMAC, unknown reference, wrong widget/type/correlation.
 - Duplicate and out-of-order webhook deliveries.

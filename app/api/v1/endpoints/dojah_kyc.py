@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
@@ -20,7 +21,6 @@ from app.providers.dojah_identity import (
 )
 from app.schemas.verification import (
     HostedVerificationLinkResponse,
-    NigerianIdentityType,
     VerificationRecordResponse,
 )
 from app.services.rate_limiting import consume_rate_limit, rate_limit
@@ -50,7 +50,7 @@ def _latest_dojah_verification(db: Session, user_id: int) -> VerificationRecord 
     status_code=status.HTTP_201_CREATED,
 )
 def create_dojah_link(
-    identity_type: NigerianIdentityType,
+    identity_type: Literal["bvn"],
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     _ip_limit: None = Depends(
@@ -105,11 +105,10 @@ def create_dojah_link(
         if settings.dojah_secret_key
         else ""
     )
-    widget_id = (
-        settings.dojah_bvn_widget_id
-        if identity_type == NigerianIdentityType.BVN
-        else settings.dojah_nin_widget_id
-    )
+    # Only the published BVN EasyOnboard widget is currently enabled.
+    # NIN remains intentionally unavailable until its Dojah flow is corrected
+    # and separately published/configured.
+    widget_id = settings.dojah_bvn_widget_id
     if not all((app_id, secret_key, widget_id)):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -158,7 +157,7 @@ def create_dojah_link(
     record = VerificationRecord(
         user_id=user.id,
         country_code="NG",
-        identity_type=IdentityType(identity_type.value),
+        identity_type=IdentityType(identity_type),
         status=VerificationStatus.IN_PROGRESS,
         provider_name="dojah",
         provider_status="session_requested",
@@ -180,7 +179,7 @@ def create_dojah_link(
     try:
         session = provider.initiate_verification(
             widget_id=widget_id,
-            identity_type=identity_type.value,
+            identity_type=identity_type,
             first_name=user.first_name or "",
             last_name=user.last_name or "",
             customer_reference=customer_reference,
@@ -209,5 +208,5 @@ def create_dojah_link(
         verification_url=session["url"],
         expires_at=None,
         sandbox=session["sandbox"],
-        message="Continue BVN/NIN verification and selfie/liveness on Dojah.",
+        message="Continue BVN verification and selfie/liveness on Dojah.",
     )
