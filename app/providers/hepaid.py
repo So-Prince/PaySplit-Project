@@ -65,18 +65,22 @@ class HePaidClient:
         timeout_seconds: float = 15.0,
         transport: httpx.BaseTransport | None = None,
     ):
-        if not secret_key or not secret_key.strip():
+        secret_key = secret_key.strip() if isinstance(secret_key, str) else ""
+        normalized_base_url = base_url.rstrip("/")
+        test_api_url = "https://hepaid-be-dev-14573850302.europe-west1.run.app/v1"
+        live_api_url = "https://api.hepaid.com/v1"
+        if not secret_key:
             raise ValueError("HePaid secret key is required.")
-        if not (secret_key.startswith("hp_test_sk_") or secret_key.startswith("hp_live_sk_")):
+        if secret_key.startswith("hp_test_sk_"):
+            if normalized_base_url != test_api_url:
+                raise ValueError("HePaid test credentials can only use the documented test API URL.")
+        elif secret_key.startswith("hp_live_sk_"):
+            if normalized_base_url != live_api_url:
+                raise ValueError("HePaid live credentials can only use the documented production API URL.")
+        else:
             raise ValueError("HePaid server-side secret key must use the documented secret-key prefix.")
-        if not base_url.startswith("https://"):
-            raise ValueError("HePaid API URL must use HTTPS.")
-        if "hepaid-be-dev-" in base_url and not secret_key.startswith("hp_test_sk_"):
-            raise ValueError("The HePaid test API requires a test secret key.")
-        if "api.hepaid.com" in base_url and not secret_key.startswith("hp_live_sk_"):
-            raise ValueError("The HePaid production API requires a live secret key.")
         self._client = httpx.Client(
-            base_url=base_url.rstrip("/"),
+            base_url=normalized_base_url,
             timeout=httpx.Timeout(timeout_seconds),
             headers={
                 "Authorization": f"Bearer {secret_key}",
