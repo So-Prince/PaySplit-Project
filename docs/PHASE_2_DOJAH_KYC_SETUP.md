@@ -30,7 +30,7 @@ Dojah REST authentication is `Authorization: <secret>` and `AppId: <app-id>`; no
 ## PaySplit flow
 Authenticated, active, email-verified Nigerian users with completed profiles call `POST /api/v1/verification/hosted-link?identity_type=bvn` or `nin`. PaySplit initiates `POST /api/v1/kyc/verification/initiate` and returns `https://identity.dojah.io/verify/{ucode}`. Dojah posts a `kyc_widget` event to `POST /api/v1/webhooks/dojah`. PaySplit verifies `x-dojah-signature` as HMAC-SHA256 of the exact raw body using the subscription secret. Browser callbacks and redirects are not authoritative.
 
-Approval requires Completed, top-level success, matching reference/customer correlation/widget/identity type, successful selected government-data step and successful selfie/liveness step. A Completed status alone is not approval.
+Approval requires Completed, top-level success, matching reference/customer correlation and identity type, successful selected ID step and selfie/liveness step, and successful status for every other configured step. If the webhook includes a widget ID, it must match the configured widget. A Completed status alone is not approval.
 
 ## Legacy verification records
 
@@ -41,7 +41,7 @@ Existing records created by the retired Ninja integration are preserved for audi
 - Mismatch/failure, Pending, Failed, Abandoned and upstream-unavailable outcomes.
 - Invalid HMAC, unknown reference, wrong widget/type/correlation.
 - Duplicate and out-of-order webhook deliveries.
-- Completed event with failed/missing government-data or selfie/liveness never approves.
+- Completed event with failed/missing ID, selfie/liveness, any configured step, or a failed AML result never approves.
 - Financial eligibility remains blocked until approved KYC.
 - Confirm sandbox-tagged sessions and webhook deliveries in Dojah dashboard.
 
