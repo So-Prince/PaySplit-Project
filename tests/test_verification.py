@@ -367,6 +367,27 @@ def test_dojah_completed_with_top_level_failure_does_not_approve(client):
     assert record.liveness_status != LivenessStatus.APPROVED
 
 
+def test_dojah_out_of_order_ongoing_event_cannot_regress_pending_status(client):
+    _, reference, customer = create_verification()
+
+    pending = signed_webhook(
+        client,
+        make_event(reference, customer, state="Pending"),
+    )
+    late_ongoing = signed_webhook(
+        client,
+        make_event(reference, customer, state="Ongoing"),
+    )
+
+    assert pending.status_code == 200
+    assert late_ongoing.status_code == 200
+    assert late_ongoing.json()["stale"] is True
+
+    record = get_record_by_reference(reference)
+    assert record.status == VerificationStatus.PENDING_REVIEW
+    assert record.liveness_status == LivenessStatus.PENDING_REVIEW
+
+
 def test_dojah_duplicate_webhook_is_idempotent(client):
     _, reference, customer = create_verification()
     event = make_event(reference, customer, state="Failed")
