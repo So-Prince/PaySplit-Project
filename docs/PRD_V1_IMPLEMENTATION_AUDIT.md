@@ -285,7 +285,7 @@ No numeric target is approved by the PRD. Suggested operational definitions must
 ## Explicit safety boundaries
 
 - HePaid is the sole payment gateway; Paystack is not an active fallback. Preserve historical Paystack financial/audit records.
-- Ninja may remain the KYC provider; replacing the payment gateway does not remove KYC.
+- Dojah EasyOnboard is the selected KYC provider; replacing the payment gateway does not remove KYC.
 - Never use a provider wallet as a substitute for PaySplit's internal double-entry ledger.
 - Do not treat an expected salary date as evidence of payment.
 - Do not post salary based only on an unverified webhook.
@@ -391,7 +391,7 @@ This map identifies the primary backend source areas and existing test modules a
 | FR-01 | `endpoints/auth.py`, `models/auth.py`, `services/email_outbox.py` | `test_auth.py`, `test_email_worker.py` | Email provider delivery, resend throttling and end-to-end email acceptance |
 | FR-02 | `endpoints/onboarding.py`, `services/eligibility.py` | `test_onboarding.py`, `test_eligibility.py` | Resumable client journey is frontend acceptance and excluded here |
 | FR-03 | `endpoints/users.py`, `services/phone.py`, `models/user.py` | `test_profile.py` | Supported-country matrix and full regional phone acceptance |
-| FR-04 | `endpoints/verification.py`, `models/verification.py`, Ninja provider adapter | `test_verification.py` | Liveness provider integration and jurisdiction coverage |
+| FR-04 | `endpoints/verification.py`, `models/verification.py`, Dojah EasyOnboard provider adapter | `test_verification.py` | Liveness provider integration and jurisdiction coverage |
 | FR-05 | `endpoints/verification.py`, `models/verification.py` | `test_verification.py` | Complete state-transition matrix, retries and re-verification |
 | FR-06 | `services/eligibility.py`, financial-operation dependencies | `test_eligibility.py` | Endpoint-by-endpoint bypass and adversarial authorization matrix |
 | FR-07 | `endpoints/salary_accounts.py`, `services/salary_accounts.py`, `services/salary_provisioning.py`, HePaid provider | `test_salary_accounts.py`, `test_salary_provisioning.py`, `test_hepaid_salary_provider.py`, `test_salary_account_worker.py` | Real HePaid sandbox collection and balance-held settlement evidence |
