@@ -229,6 +229,10 @@ A local or hosted demonstration must use isolated test data and clearly identify
 | `docs/PHASE_3_6_PROVIDER_ACCEPTANCE_RUNBOOK.md` | HePaid collection and payout acceptance matrices |
 | `docs/PHASE_9_PRODUCTION_SECURITY_RUNBOOK.md` | Security controls, operational prerequisites and remaining gaps |
 | `docs/PHASE_11_REGULATORY_PRODUCTION_READINESS.md` | Regulatory, partner, operational and production release gates |
+| `docs/PHASE_11_EXECUTION_PLAN.md` | Owned workstreams, RACI, evidence register, hard gates and release decision model |
+| `docs/PHASE_11_COUNSEL_AND_PARTNER_REVIEW_BRIEF.md` | Product/funds-flow briefing and questions for qualified Nigerian counsel and regulated partners |
+| `docs/PHASE_11_OPERATIONAL_CONTROL_PACK.md` | Draft daily close, exception handling, incident response, secrets, backup and release procedures |
+| `docs/PHASE_11_PROVIDER_ACCEPTANCE_EVIDENCE_TEMPLATE.md` | Structured evidence capture for HePaid collection/payout and Ninja KYC acceptance |
 
 The runbooks describe required work and evidence; they are not proof that provider-backed acceptance, legal review, regulatory compliance or production readiness has been achieved.
 
