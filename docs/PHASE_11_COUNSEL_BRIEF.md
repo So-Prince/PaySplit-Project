@@ -18,7 +18,7 @@
 | Intended customer | Individuals receiving periodic salary/income |
 | Intended currency | NGN |
 | Proposed regulated partner(s) | HePaid payment gateway; underlying bank/custody/settlement entity must be confirmed |
-| Identity/KYC provider | Ninja (provider onboarding and live approval pending) |
+| Identity/KYC provider | Dojah (provider onboarding and live approval pending) |
 | Technology hosting | Render application hosting and Neon PostgreSQL; demo only at present |
 | Current environment | Restricted demonstration; no live provider money movement |
 
@@ -91,7 +91,7 @@ The term "salary" is a product description, not proof of the source of a payment
 5. What record retention and staff training requirements apply?
 
 ### E. Data protection and identity verification
-1. What are the controller/processor/joint-controller roles for PaySplit, HePaid, Ninja, Render, Neon and other vendors?
+1. What are the controller/processor/joint-controller roles for PaySplit, HePaid, Dojah, Render, Neon and other vendors?
 2. What lawful basis applies to each category and purpose, including NIN/BVN verification, selfie/liveness, fraud monitoring and financial profiling?
 3. Is a DPIA required or advisable? Are any biometric/sensitive-data requirements engaged?
 4. What cross-border transfer mechanism and safeguards are required for data processed outside Nigeria?
@@ -111,7 +111,7 @@ The term "salary" is a product description, not proof of the source of a payment
 - Current Phase 11 readiness checklist and execution programme.
 - Current architecture, sequence diagrams and funds-flow diagrams.
 - HePaid API/product documentation, proposed contract, fee schedule, settlement statements and written product confirmations (when obtained).
-- Ninja KYC/KYB contract, DPA, flow configuration and privacy documents (when obtained).
+- Dojah KYC/KYB contract, DPA, flow configuration and privacy documents (when obtained).
 - Customer terms, fee schedule, privacy notice and consent flows (drafts to be prepared).
 - Ledger/accounting design, payout lifecycle, reconciliation SOP and sample synthetic statements.
 - Data inventory, vendor list, data locations and cross-border transfer map.
