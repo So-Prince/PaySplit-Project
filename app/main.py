@@ -5,6 +5,10 @@ from fastapi import FastAPI
 from app.api.v1.router import api_router
 from app.core.config import settings
 
+# Importing the service registers SQLAlchemy lifecycle listeners. Product
+# events are written in the same database transaction as the source change.
+from app.services import product_analytics as _product_analytics  # noqa: F401
+
 
 # Configure application logging.
 logging.basicConfig(
@@ -34,6 +38,27 @@ def create_application() -> FastAPI:
         version="1.0.0",
         debug=settings.debug,
     )
+
+    @application.middleware("http")
+    async def add_security_headers(request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault(
+            "Permissions-Policy",
+            "camera=(), microphone=(), geolocation=()",
+        )
+        response.headers.setdefault(
+            "Cross-Origin-Resource-Policy",
+            "same-origin",
+        )
+        if settings.app_env.lower() in {"production", "prod", "demo"}:
+            response.headers.setdefault(
+                "Strict-Transport-Security",
+                "max-age=31536000; includeSubDomains",
+            )
+        return response
 
     application.include_router(
         api_router,

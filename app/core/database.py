@@ -6,14 +6,17 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.config import settings
 
 
-# Create the PostgreSQL database engine.
-engine = create_engine(
-    settings.database_url,
-    echo=False,
-    pool_pre_ping=True,
-    pool_size=5,
-    max_overflow=10,
-)
+# PostgreSQL uses a bounded connection pool. SQLite (used by the
+# isolated test suite) does not accept pool_size/max_overflow with its
+# default pool implementation.
+_engine_options = {
+    "echo": False,
+    "pool_pre_ping": True,
+}
+if not settings.database_url.startswith("sqlite"):
+    _engine_options.update({"pool_size": 5, "max_overflow": 10})
+
+engine = create_engine(settings.database_url, **_engine_options)
 
 
 # Create a reusable database session factory.
