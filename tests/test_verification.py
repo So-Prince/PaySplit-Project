@@ -17,7 +17,7 @@ from app.models.verification import (
     VerificationRecord,
     VerificationStatus,
 )
-from app.providers.dojah_identity import DojahIdentityProvider
+from app.providers.dojah_identity import DojahIdentityProvider, DojahProviderError
 from tests.conftest import TestingSessionLocal
 
 
@@ -163,6 +163,26 @@ def test_dojah_bvn_sandbox_request_uses_raw_authorization():
     assert seen["payload"]["type"] == "bvn_with_selfie"
     assert seen["payload"]["metadata"]["customer_id"] == "paysplit-1-2"
     assert result["sandbox"] is True
+
+
+def test_dojah_provider_rejects_non_object_json_response():
+    def handler(request):
+        return httpx.Response(200, json=["unexpected", "list"])
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        provider = DojahIdentityProvider(
+            app_id="test-app",
+            secret_key="test-secret",
+            client=client,
+        )
+        with pytest.raises(DojahProviderError):
+            provider.initiate_verification(
+                widget_id=BVN_WIDGET,
+                identity_type="bvn",
+                first_name="Ada",
+                last_name="Okafor",
+                customer_reference="paysplit-1-2",
+            )
 
 
 def test_dojah_nin_production_host_is_distinct():
@@ -326,6 +346,32 @@ def test_dojah_completed_with_missing_selfie_does_not_approve(client):
     )
     assert onboarding.status_code == 200
     assert onboarding.json()["financial_access"]["restricted_operations_allowed"] is False
+
+
+def test_dojah_webhook_accepts_payload_without_optional_widget_id(client):
+    _, reference, customer = create_verification()
+    event = make_event(reference, customer)
+    event.pop("widget_id")
+
+    response = signed_webhook(client, event)
+
+    assert response.status_code == 200
+    record = get_record_by_reference(reference)
+    assert record.status == VerificationStatus.APPROVED
+    assert record.liveness_status == LivenessStatus.APPROVED
+
+
+def test_dojah_completed_with_failed_configured_step_does_not_approve(client):
+    _, reference, customer = create_verification()
+    event = make_event(reference, customer)
+    event["data"]["address"] = {"status": False}
+
+    response = signed_webhook(client, event)
+
+    assert response.status_code == 200
+    record = get_record_by_reference(reference)
+    assert record.status != VerificationStatus.APPROVED
+    assert record.liveness_status != LivenessStatus.APPROVED
 
 
 def test_dojah_completed_with_failed_selfie_does_not_approve(client):
