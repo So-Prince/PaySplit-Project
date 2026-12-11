@@ -94,15 +94,19 @@ def get_latest_verification(
     user_id: int,
 ) -> VerificationRecord | None:
     """
-    Retrieve the most recent KYC verification record for a user.
+    Retrieve the most recent Dojah KYC record for a user.
 
-    The record with the latest creation timestamp is authoritative.
+    Historical records from retired providers remain stored for audit purposes,
+    but cannot satisfy current Dojah eligibility.
     The ID provides a deterministic tie-breaker.
     """
 
     statement = (
         select(VerificationRecord)
-        .where(VerificationRecord.user_id == user_id)
+        .where(
+            VerificationRecord.user_id == user_id,
+            VerificationRecord.provider_name == "dojah",
+        )
         .order_by(
             desc(VerificationRecord.created_at),
             desc(VerificationRecord.id),
