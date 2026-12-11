@@ -33,22 +33,46 @@ Implementation: `main` (HePaid provider integration)
 - Payout dispatch remains fail-closed behind the independent provider,
   settlement, funding and live-dispatch gates.
 
+## HePaid wallet balance is not organisation payout balance
+
+The supplied HePaid documentation includes `GET /v1/wallets/{reference}`.
+It returns a `WalletDto` for a **customer's wallet**: a customer balance with
+HePaid, funded through that wallet's funding account and spent by transfers
+out. Its `balance.available` and `balance.inTransit` fields describe that
+specific customer wallet.
+
+This endpoint is not documented as the HePaid organisation's settlement or
+merchant balance. It must not be used by PaySplit's payout preflight to infer
+how much the organisation can spend on beneficiary transfers. PaySplit's
+internal Wallet destinations are also not interchangeable with HePaid
+customer-owned wallets.
+
+The supplied virtual-account documentation says incoming virtual-account
+payments credit "your balance", while the transfer documentation says
+transfers debit the organisation's available balance plus fees. It also
+documents that virtual accounts and transfers are unavailable to organisations
+on direct-split settlement. These statements do not, by themselves, define a
+read API for the organisation balance or prove the settlement configuration
+of PaySplit's HePaid product.
+
 ## Remaining provider acceptance blockers
 
-- **No documented HePaid Get balances endpoint has been supplied.** The adapter
-  deliberately returns `hepaid_balance_contract_pending`; it does not guess an
-  endpoint, treat an unknown balance as zero, or claim funds are available.
+- **No organisation-level balance inquiry contract has been supplied.** The
+  customer-wallet endpoint above is not a substitute. The adapter deliberately
+  returns `hepaid_balance_contract_pending`; it does not guess an endpoint,
+  treat an unknown balance as zero, or claim funds are available.
 - The read-only command `python -m app.workers.payout_preflight` checks
-  authenticated bank-directory access. Until a documented balance contract is
-  integrated, it reports `status=incomplete` and exits with code 2 for HePaid.
-  A successful bank-directory check is connectivity evidence only, not payout
-  readiness.
+  authenticated bank-directory access. Until an organisation-level balance
+  contract is integrated, it reports `status=incomplete` and exits with code 2
+  for HePaid. A successful bank-directory check is connectivity evidence only,
+  not payout readiness.
 - Provider-backed sandbox virtual-account creation, pending-account lookup,
   incoming-credit verification/webhook delivery and bank-transfer lifecycle
-  have not yet been executed against PaySplit's actual HePaid test account.
+   have not yet been executed against PaySplit's actual HePaid test account.
 - HePaid must confirm in writing that the organisation uses balance-held
   settlement, that incoming virtual-account credits become available for
-  transfers, and the precise balance/statement/reconciliation contract.
+  transfers, and the precise organisation balance/statement/reconciliation
+  contract.
 - Salary identification policy, provider fee/refund/reversal semantics,
   operational support and production availability require documented approval.
 - Historical Paystack records remain audit-only; no Paystack provider route is
