@@ -109,12 +109,12 @@ def _build_notification_message(event: OutboxEvent, config=settings) -> EmailMes
         subject = "PaySplit disbursement receipt"
         body = (
             f"Your transfer of {amount} to {beneficiary} at {bank} "
-            f"(account ending {last4}) was confirmed successful.\\n\\n"
-            f"PaySplit reference: {reference or 'Available in your transaction history'}\\n"
-            f"Provider reference: {provider_reference or 'Not supplied'}\\n"
-            f"Provider fee: {fee}\\n"
-            f"Confirmed at: {confirmed_at or 'See transaction history'}\\n"
-            "Source: PaySplit Salary Account\\n"
+            f"(account ending {last4}) was confirmed successful.\n\n"
+            f"PaySplit reference: {reference or 'Available in your transaction history'}\n"
+            f"Provider reference: {provider_reference or 'Not supplied'}\n"
+            f"Provider fee: {fee}\n"
+            f"Confirmed at: {confirmed_at or 'See transaction history'}\n"
+            "Source: PaySplit Salary Account\n"
             "This receipt reflects the confirmed transaction record."
         )
     elif template == "beneficiary_payout_failed":
