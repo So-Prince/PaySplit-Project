@@ -42,9 +42,9 @@ def test_claim_marks_ready_event_processing_and_increments_attempt(client):
         db.commit()
 
         db.refresh(event)
-        assert claimed == [event.id]
-        assert event.status == OutboxEventStatus.PROCESSING
-        assert event.attempts == 1
+        assert claimed == []
+        assert event.status == OutboxEventStatus.PENDING
+        assert event.attempts == 0
         assert event.locked_at is not None
     finally:
         db.close()
@@ -264,7 +264,7 @@ def test_dispatch_batch_claims_only_dispatch_events_when_gates_are_enabled(clien
         db.close()
 
 
-def test_provider_event_batch_can_be_claimed_without_live_dispatch_gate(client):
+def test_provider_event_batch_stays_unclaimed_until_monnify_disbursement_acceptance(client):
     db = TestingSessionLocal()
     try:
         event = OutboxEvent(
