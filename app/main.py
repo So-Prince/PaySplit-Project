@@ -27,31 +27,31 @@ logging.basicConfig(
 logger = logging.getLogger("paysplit.application")
 
 
-async def run_auth_email_worker() -> None:
-    """Run the existing transactional email worker inside the API service."""
+async def run_transactional_email_worker() -> None:
+    """Run the authentication and transactional notification email worker."""
     try:
         validate_email_worker_configuration(settings)
     except RuntimeError as exc:
         # Do not claim outbox events until SMTP is configured. The events remain
         # pending and will be picked up after SMTP settings are added and the
         # service restarts.
-        logger.warning("Authentication email delivery is not configured: %s", exc)
+        logger.warning("Transactional email delivery is not configured: %s", exc)
         return
 
     while True:
         try:
             result = await asyncio.to_thread(run_email_worker_once)
             if result["claimed"]:
-                logger.info("Authentication email worker cycle: %s", result)
+                logger.info("Transactional email worker cycle: %s", result)
         except Exception:
-            logger.exception("Authentication email worker cycle failed")
+            logger.exception("Transactional email worker cycle failed")
         await asyncio.sleep(5)
 
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
     """Start and stop the email outbox consumer with the API process."""
-    email_worker_task = asyncio.create_task(run_auth_email_worker())
+    email_worker_task = asyncio.create_task(run_transactional_email_worker())
     try:
         yield
     finally:
