@@ -4,6 +4,7 @@ from app.api.v1.endpoints import (
     auth,
     admin,
     admin_customers,
+    admin_account,
     beneficiaries,
     health,
     hepaid_webhooks,
@@ -26,6 +27,7 @@ api_router.include_router(health.router)
 api_router.include_router(auth.router)
 api_router.include_router(admin.router)
 api_router.include_router(admin_customers.router)
+api_router.include_router(admin_account.router)
 api_router.include_router(users.router)
 api_router.include_router(verification.router)
 api_router.include_router(dojah_kyc.router)
