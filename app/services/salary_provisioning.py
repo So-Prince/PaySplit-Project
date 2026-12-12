@@ -10,6 +10,7 @@ from app.core.config import settings
 from app.models.salary_account import SalaryAccount, SalaryAccountStatus
 from app.services.salary_account_encryption import (
     SalaryAccountEncryptionError,
+    decrypt_salary_account_number,
     encrypt_salary_account_number,
 )
 from app.models.salary_provisioning import (
@@ -564,9 +565,15 @@ def reconcile_monnify_salary_provisioning_request(
         .with_for_update()
     )
     if existing_account is not None:
+        try:
+            existing_number = decrypt_salary_account_number(
+                existing_account.account_number_encrypted
+            )
+        except SalaryAccountEncryptionError as exc:
+            raise ValueError("Existing Monnify salary account cannot be verified.") from exc
         if (
             existing_account.user_id != user_id
-            or existing_account.account_number_last4 != result.account_number[-4:]
+            or existing_number != result.account_number
             or existing_account.bank_name != result.bank_name
             or existing_account.account_name != result.account_name
             or existing_account.currency_code != result.currency_code
