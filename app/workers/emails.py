@@ -154,12 +154,15 @@ def _build_notification_message(event: OutboxEvent, config=settings) -> EmailMes
         allocated = _money_text(data, "allocated_minor")
         disbursed = _money_text(data, "successful_disbursements_minor")
         split_count = data.get("split_count")
+        payment_count = data.get("salary_payment_count")
         if isinstance(split_count, bool) or not isinstance(split_count, int) or split_count < 0:
             raise ValueError("Monthly summary split count is invalid.")
+        if isinstance(payment_count, bool) or not isinstance(payment_count, int) or payment_count < 0:
+            raise ValueError("Monthly summary salary payment count is invalid.")
         subject = f"Your PaySplit summary for {period}"
         body = (
             f"Here is your PaySplit summary for {period}.\n\n"
-            f"Salary received: {salary}\n"
+            f"Salary received: {salary} across {payment_count} payment(s)\n"
             f"Successfully allocated: {allocated}\n"
             f"Successful beneficiary transfers: {disbursed}\n"
             f"Split executions: {split_count}\n\n"
