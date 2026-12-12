@@ -264,4 +264,4 @@ def test_notification_preferences_are_user_scoped_and_authenticated(client, capl
     assert other.status_code == 200
     assert other.json()["monthly_split_summary_email_enabled"] is True
     assert client.get("/api/v1/notifications/preferences").status_code == 401
-    assert client.put("/api/v1/notifications/preferences", json={}).status_code == 422
+    assert client.put("/api/v1/notifications/preferences", headers=headers_a, json={}).status_code == 422
