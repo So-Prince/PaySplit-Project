@@ -498,8 +498,10 @@ def reconcile_monnify_salary_provisioning_request(
     db.commit()  # release row locks before the provider read
 
     owns_provider = provider is None
-    active_provider = provider or get_salary_account_provider()
+    active_provider = provider
     try:
+        if active_provider is None:
+            active_provider = get_salary_account_provider()
         if getattr(active_provider, "provider_name", None) != "monnify":
             raise ValueError("Monnify reconciliation requires the Monnify provider.")
         result = active_provider.reconcile_reserved_account(reference, currency_code)
@@ -512,7 +514,7 @@ def reconcile_monnify_salary_provisioning_request(
             raise
         return current
     finally:
-        if owns_provider:
+        if owns_provider and active_provider is not None:
             close = getattr(active_provider, "close", None)
             if close:
                 close()
