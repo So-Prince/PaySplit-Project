@@ -228,8 +228,8 @@ async def receive_dojah_webhook(
             if isinstance(step, dict) and "status" in step
         )
         aml_result = event.get("aml")
-        aml_check_succeeded = not (
-            isinstance(aml_result, dict) and aml_result.get("status") is False
+        aml_status = (
+            aml_result.get("status") if isinstance(aml_result, dict) else None
         )
 
         if (
@@ -237,7 +237,7 @@ async def receive_dojah_webhook(
             and identity_check_succeeded
             and selfie_check_succeeded
             and configured_steps_succeeded
-            and aml_check_succeeded
+            and aml_status is True
         ):
             record.status = VerificationStatus.APPROVED
             record.liveness_status = LivenessStatus.APPROVED
@@ -246,6 +246,17 @@ async def receive_dojah_webhook(
             record.status = VerificationStatus.REJECTED
             record.liveness_status = LivenessStatus.REJECTED
             record.failure_reason_code = "liveness_failed"
+        elif aml_status is False:
+            # A negative AML result is a compliance-review outcome, not an
+            # automatic KYC rejection and never an approval.
+            record.status = VerificationStatus.PENDING_REVIEW
+            record.liveness_status = LivenessStatus.PENDING_REVIEW
+            record.failure_reason_code = "aml_screening_review_required"
+        elif aml_status is not True:
+            # Fail closed: absence or malformed AML evidence cannot approve KYC.
+            record.status = VerificationStatus.PENDING_REVIEW
+            record.liveness_status = LivenessStatus.PENDING_REVIEW
+            record.failure_reason_code = "aml_screening_result_missing"
         else:
             record.status = VerificationStatus.PENDING_REVIEW
             record.liveness_status = LivenessStatus.PENDING_REVIEW
