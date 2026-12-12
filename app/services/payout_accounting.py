@@ -401,6 +401,8 @@ def settle_successful_payout(
             "beneficiary_name": payout.beneficiary_name_snapshot,
             "bank_name": payout.bank_name_snapshot,
             "account_number_last4": payout.account_number_last4_snapshot,
+            "provider_fee_minor": payout.provider_fee_minor,
+            "provider_reference": payout.provider_transfer_code,
             "status": payout.status.value,
             "confirmed_at": payout.confirmed_at.isoformat() if payout.confirmed_at else None,
         },
