@@ -29,6 +29,7 @@ class NotificationPreferencesResponse(BaseModel):
     monthly_split_summary_email_enabled: bool = True
     mandatory_email_types: list[str] = Field(default_factory=lambda: [
         "email_verification",
+        "password_reset",
         "verification_result",
         "beneficiary_payout_failed",
         "beneficiary_payout_reversed",
