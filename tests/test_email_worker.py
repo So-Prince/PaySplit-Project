@@ -33,7 +33,7 @@ def test_build_verification_email_uses_encrypted_token(monkeypatch):
     message = emails._build_message(event, config)
     assert message["To"] == "person@example.test"
     assert "one-time-token" in message.get_content()
-    assert message["Subject"] == "Verify your PaySplit email address"
+    assert message["Subject"] == "Welcome to PaySplit — verify your email address"
 
 
 def test_build_email_rejects_invalid_payload():
@@ -85,3 +85,94 @@ def test_email_worker_requires_authenticated_smtp():
                 smtp_use_starttls=True,
             )
         )
+
+
+
+def test_build_successful_disbursement_receipt_masks_destination_account():
+    event = SimpleNamespace(
+        id=22,
+        event_type="notification.email_requested",
+        payload={
+            "recipient": "person@example.test",
+            "template": "beneficiary_payout_successful",
+            "data": {
+                "currency_code": "NGN",
+                "amount_minor": 1250000,
+                "beneficiary_name": "Family recipient",
+                "bank_name": "Test Bank",
+                "account_number_last4": "4321",
+                "transaction_reference": "payout-reference-22",
+            },
+        },
+    )
+    config = SimpleNamespace(smtp_from_email="noreply@example.test")
+    message = emails._build_message(event, config)
+    body = message.get_content()
+    assert message["Subject"] == "PaySplit disbursement receipt"
+    assert "NGN 12,500.00" in body
+    assert "account ending 4321" in body
+    assert "payout-reference-22" in body
+    assert "encrypted" not in body
+
+
+def test_build_failed_transfer_email_does_not_expose_provider_error():
+    event = SimpleNamespace(
+        id=23,
+        event_type="notification.email_requested",
+        payload={
+            "recipient": "person@example.test",
+            "template": "beneficiary_payout_failed",
+            "data": {
+                "currency_code": "NGN",
+                "amount_minor": 500000,
+                "transaction_reference": "failed-ref",
+            },
+        },
+    )
+    config = SimpleNamespace(smtp_from_email="noreply@example.test")
+    message = emails._build_message(event, config)
+    body = message.get_content()
+    assert "restored to your PaySplit Salary Account" in body
+    assert "provider response" not in body
+    assert "failed-ref" in body
+
+
+def test_build_monthly_summary_email_uses_authoritative_aggregates():
+    event = SimpleNamespace(
+        id=24,
+        event_type="notification.email_requested",
+        payload={
+            "recipient": "person@example.test",
+            "template": "monthly_split_summary",
+            "data": {
+                "period_label": "November 2026",
+                "currency_code": "NGN",
+                "salary_received_minor": 30000000,
+                "allocated_minor": 12500000,
+                "successful_disbursements_minor": 5000000,
+                "split_count": 2,
+            },
+        },
+    )
+    config = SimpleNamespace(smtp_from_email="noreply@example.test")
+    message = emails._build_message(event, config)
+    body = message.get_content()
+    assert "November 2026" in message["Subject"]
+    assert "NGN 300,000.00" in body
+    assert "NGN 125,000.00" in body
+    assert "NGN 50,000.00" in body
+    assert "Split executions: 2" in body
+
+
+def test_notification_email_rejects_unsupported_template():
+    event = SimpleNamespace(
+        id=25,
+        event_type="notification.email_requested",
+        payload={
+            "recipient": "person@example.test",
+            "template": "unknown_template",
+            "data": {},
+        },
+    )
+    with pytest.raises(ValueError, match="Unsupported transactional email"):
+        emails._build_message(event, SimpleNamespace(smtp_from_email="noreply@example.test"))
