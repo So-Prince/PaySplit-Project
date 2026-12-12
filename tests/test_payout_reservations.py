@@ -56,7 +56,7 @@ def _prepared_payout(db, *, amount_minor=500_000, verified=True):
         bank_code="001",
         payout_provider="monnify",
         provider_recipient_code="RCP_test_recipient",
-        provider_recipient_status="provisioned" if verified else "not_created",
+        provider_recipient_status="not_required" if verified else "not_created",
         account_verified_at=datetime.now(timezone.utc) if verified else None,
         account_number_encrypted="encrypted-placeholder",
         account_number_last4="9876",
