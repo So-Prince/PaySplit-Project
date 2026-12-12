@@ -8,7 +8,9 @@ from app.models.journal import (
     LedgerEntryDirection,
 )
 from app.models.ledger import LedgerAccount, LedgerAccountType
-from app.models.payout import PayoutTransferStatus
+from app.models.payout import PayoutTransferStatus, OutboxEvent
+from app.models.notification import Notification
+from app.services.email_outbox import NOTIFICATION_EMAIL_EVENT
 from app.models.split_execution import (
     SplitAllocation,
     SplitAllocationStatus,
@@ -51,6 +53,16 @@ def test_successful_payout_posts_settlement_once(client):
 
         assert payout.status == PayoutTransferStatus.SUCCESSFUL
         assert payout.journal_transaction_id is not None
+        successful_notice = db.scalar(select(Notification).where(
+            Notification.user_id == user_id,
+            Notification.notification_type == "beneficiary_payout_successful",
+        ))
+        assert successful_notice is not None
+        assert successful_notice.data["account_number_last4"] == "6789"
+        assert db.scalar(select(OutboxEvent).where(
+            OutboxEvent.event_type == NOTIFICATION_EMAIL_EVENT,
+            OutboxEvent.deduplication_key == f"notification-email:beneficiary_payout_successful:{payout_id}",
+        )) is not None
         settlement = db.get(JournalTransaction, payout.journal_transaction_id)
         assert settlement.status == JournalTransactionStatus.POSTED
         entries = db.scalars(
@@ -94,6 +106,15 @@ def test_definitive_failure_reverses_reservation_and_restores_salary(client):
         db.commit()
 
         assert payout.status == PayoutTransferStatus.FAILED
+        failed_notice = db.scalar(select(Notification).where(
+            Notification.user_id == user_id,
+            Notification.notification_type == "beneficiary_payout_failed",
+        ))
+        assert failed_notice is not None
+        assert db.scalar(select(OutboxEvent).where(
+            OutboxEvent.event_type == NOTIFICATION_EMAIL_EVENT,
+            OutboxEvent.deduplication_key == f"notification-email:beneficiary_payout_failed:{payout_id}",
+        )) is not None
         execution = db.get(SplitExecution, payout.split_execution_id)
         assert execution.status == SplitExecutionStatus.FAILED
         assert execution.allocated_minor == 0
@@ -135,6 +156,11 @@ def test_provider_reversal_restores_salary_after_successful_settlement(client):
 
         assert payout.status == PayoutTransferStatus.REVERSED
         assert payout.provider_reversal_reference == "REV_test_001"
+        reversed_notice = db.scalar(select(Notification).where(
+            Notification.user_id == user_id,
+            Notification.notification_type == "beneficiary_payout_reversed",
+        ))
+        assert reversed_notice is not None
         repeated = reverse_successful_payout(
             db,
             payout_transfer_id=payout_id,
