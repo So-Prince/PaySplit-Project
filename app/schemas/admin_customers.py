@@ -35,6 +35,7 @@ class AdminCustomerPage(BaseModel):
 class AdminCustomerDetail(BaseModel):
     customer: dict
     verification: dict
+    salary_transactions: list[dict]
     salary_accounts: list[dict]
     wallets: list[dict]
     beneficiaries: list[dict]
