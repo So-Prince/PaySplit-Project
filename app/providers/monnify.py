@@ -58,18 +58,18 @@ class MonnifyClient:
         self._token, self._expires_at = token, time.monotonic() + lifetime
         return token
 
-    def _request(self, method: str, path: str, *, json_body: dict | None = None) -> dict[str, Any]:
+    def _request(self, method: str, path: str, *, json_body: dict | None = None, params: dict | None = None) -> dict[str, Any]:
         token = self._authenticate()
         try:
             response = self._http.request(
-                method, f"{self._base_url}{path}", json=json_body,
+                method, f"{self._base_url}{path}", json=json_body, params=params,
                 headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
             )
             if response.status_code == 401:
                 self._token = None
                 token = self._authenticate()
                 response = self._http.request(
-                    method, f"{self._base_url}{path}", json=json_body,
+                    method, f"{self._base_url}{path}", json=json_body, params=params,
                     headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
                 )
             response.raise_for_status()
@@ -88,6 +88,44 @@ class MonnifyClient:
         if not isinstance(body, dict):
             raise MonnifyError("Monnify returned an invalid response body.", code="invalid_response")
         return body
+
+    def validate_bank_account(self, *, account_number: str, bank_code: str) -> dict:
+        if len(account_number) != 10 or not account_number.isdigit():
+            raise ValueError("A 10-digit Nigerian bank account number is required.")
+        if not bank_code or len(bank_code) > 20:
+            raise ValueError("A valid Monnify bank code is required.")
+        return self._request(
+            "GET",
+            "/api/v2/disbursements/account/validate",
+            params={"accountNumber": account_number, "bankCode": bank_code},
+        )
+
+    def list_banks(self) -> list[dict[str, Any]]:
+        token = self._authenticate()
+        try:
+            response = self._http.get(
+                f"{self._base_url}/api/v1/banks",
+                headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+            )
+            if response.status_code == 401:
+                self._token = None
+                token = self._authenticate()
+                response = self._http.get(
+                    f"{self._base_url}/api/v1/banks",
+                    headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+                )
+            response.raise_for_status()
+            payload = response.json()
+        except httpx.TimeoutException as exc:
+            raise MonnifyError("Monnify bank directory timed out.", code="outcome_unknown", retryable=True) from exc
+        except httpx.HTTPStatusError as exc:
+            raise MonnifyError("Monnify bank directory request failed.", code=f"http_{exc.response.status_code}", retryable=exc.response.status_code >= 500) from exc
+        except (httpx.HTTPError, ValueError) as exc:
+            raise MonnifyError("Monnify bank directory request failed.", code="provider_unavailable", retryable=True) from exc
+        body = payload.get("responseBody") if isinstance(payload, dict) else None
+        if not isinstance(payload, dict) or payload.get("requestSuccessful") is not True or not isinstance(body, list):
+            raise MonnifyError("Monnify returned an invalid bank directory.", code="invalid_response")
+        return [item for item in body if isinstance(item, dict)]
 
     def reserve_account(self, *, account_reference: str, account_name: str,
                         customer_email: str, customer_name: str, contract_code: str,
