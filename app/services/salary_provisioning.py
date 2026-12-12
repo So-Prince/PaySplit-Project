@@ -564,8 +564,15 @@ def reconcile_monnify_salary_provisioning_request(
         .with_for_update()
     )
     if existing_account is not None:
-        if existing_account.user_id != user_id:
-            raise ValueError("Monnify reserved account is linked to another user.")
+        if (
+            existing_account.user_id != user_id
+            or existing_account.account_number_last4 != result.account_number[-4:]
+            or existing_account.bank_name != result.bank_name
+            or existing_account.account_name != result.account_name
+            or existing_account.currency_code != result.currency_code
+            or existing_account.status != SalaryAccountStatus.ACTIVE
+        ):
+            raise ValueError("Existing Monnify salary account conflicts with verified provider details.")
     else:
         db.add(SalaryAccount(
             user_id=user_id,
