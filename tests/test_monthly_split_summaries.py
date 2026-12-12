@@ -45,7 +45,8 @@ def test_monthly_summary_uses_posted_salary_and_split_records_once(client):
         assert notification.data["split_count"] == 1
         email_event = db.scalar(select(OutboxEvent).where(
             OutboxEvent.event_type == NOTIFICATION_EMAIL_EVENT,
-            OutboxEvent.deduplication_key.like("notification-email:monthly_split_summary:%"),
+            OutboxEvent.aggregate_id == f"user:{transaction.user_id}",
+            OutboxEvent.payload["template"].as_string() == "monthly_split_summary",
         ))
         assert email_event is not None
         assert email_event.payload["template"] == "monthly_split_summary"
