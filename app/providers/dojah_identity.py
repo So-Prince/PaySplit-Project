@@ -63,10 +63,12 @@ class DojahIdentityProvider:
 
     def _request(self, method: str, path: str, **kwargs) -> dict:
         request = self.client.request if self.client else httpx.request
+        request_headers = {"Authorization": self.secret_key, "AppId": self.app_id}
+        request_headers.update(kwargs.pop("headers", {}))
         try:
             response = request(
-                method, f"{self.base_url}{path}",
-                headers={"Authorization": self.secret_key, "AppId": self.app_id},
+                method, f"${self.base_url}{path}",
+                headers=request_headers,
                 timeout=self.timeout_seconds, **kwargs,
             )
             response.raise_for_status()
