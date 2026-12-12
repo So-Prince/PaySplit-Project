@@ -112,7 +112,10 @@ def test_failed_provider_result_requires_failure_details():
         )
 
 
-def test_provider_factory_returns_simulation_provider():
+def test_provider_factory_returns_simulation_provider(monkeypatch):
+    from app.providers.salary_accounts import factory
+
+    monkeypatch.setattr(factory.settings, "salary_account_provider", "simulation")
     provider = get_salary_account_provider()
 
     assert isinstance(

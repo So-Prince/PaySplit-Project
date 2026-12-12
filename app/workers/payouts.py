@@ -19,12 +19,12 @@ logger = logging.getLogger("paysplit.workers.payouts")
 
 def validate_worker_configuration(config=settings) -> None:
     """Fail closed unless the selected provider's server credentials are configured."""
-    if config.payout_provider != "hepaid":
+    if config.payout_provider != "monnify":
         raise RuntimeError(
-            "Payout worker requires PAYOUT_PROVIDER=hepaid. No outbox events were claimed."
+            "Payout worker requires PAYOUT_PROVIDER=monnify. No outbox events were claimed."
         )
-    if config.hepaid_secret_key is None or config.hepaid_webhook_secret is None:
-        raise RuntimeError("HEPAID_SECRET_KEY and HEPAID_WEBHOOK_SECRET are required; no payout events were claimed.")
+    if config.monnify_api_key is None or config.monnify_secret_key is None:
+        raise RuntimeError("MONNIFY_API_KEY and MONNIFY_SECRET_KEY are required; no payout events were claimed.")
 
 
 def run_payout_worker_once(

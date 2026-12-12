@@ -1,281 +1,171 @@
-import httpx
 import pytest
 
 from app.services.payout_providers import (
-    PaystackProvider,
+    MonnifyPayoutProvider,
     PayoutProviderError,
+    get_payout_provider,
 )
 
 
-def test_paystack_resolves_account_using_bank_code_and_account_number():
-    def handler(request):
-        assert request.url.path == "/bank/resolve"
-        assert request.url.params["account_number"] == "0123456789"
-        assert request.url.params["bank_code"] == "058"
-        return httpx.Response(
-            200,
-            json={
-                "status": True,
-                "data": {
-                    "account_name": "Ada Example",
-                    "account_number": "0123456789",
-                },
-            },
-        )
+def test_payout_dispatch_fails_closed_until_monnify_adapter_is_accepted():
+    with pytest.raises(PayoutProviderError) as exc:
+        get_payout_provider()
+    assert exc.value.code == "provider_not_configured"
+    assert exc.value.retryable is False
+    assert "No payout provider is enabled" in str(exc.value)
 
-    provider = PaystackProvider(
-        secret_key="sk_test_example",
-        base_url="https://api.paystack.co",
-        transport=httpx.MockTransport(handler),
-    )
+
+
+def test_monnify_name_enquiry_returns_verified_account_details():
+    class FakeClient:
+        def validate_bank_account(self, *, account_number, bank_code):
+            assert account_number == "0123456789"
+            assert bank_code == "058"
+            return {
+                "accountNumber": account_number,
+                "accountName": "Ada Example",
+                "bankCode": bank_code,
+                "bankName": "GTBank",
+            }
+
+        def close(self):
+            pass
+
+    provider = MonnifyPayoutProvider(client=FakeClient())
     result = provider.resolve_account(
         account_number="0123456789",
         bank_code="058",
     )
-    provider.close()
-
     assert result.account_name == "Ada Example"
     assert result.account_number == "0123456789"
     assert result.bank_code == "058"
 
 
-def test_paystack_transfer_uses_minor_units_and_stable_reference():
-    def handler(request):
-        assert request.url.path == "/transfer"
-        payload = __import__("json").loads(request.content)
-        assert payload["amount"] == 125000
-        assert payload["recipient"] == "RCP_test"
-        assert payload["reference"] == "paysplit_test_reference_001"
-        return httpx.Response(
-            200,
-            json={
-                "status": True,
-                "data": {
-                    "reference": payload["reference"],
-                    "transfer_code": "TRF_test",
-                    "status": "pending",
-                },
-            },
-        )
+def test_monnify_name_enquiry_rejects_mismatched_response():
+    class FakeClient:
+        def validate_bank_account(self, **kwargs):
+            return {
+                "accountNumber": "9999999999",
+                "accountName": "Unexpected Account",
+                "bankCode": "058",
+            }
 
-    provider = PaystackProvider(
-        secret_key="sk_test_example",
-        base_url="https://api.paystack.co",
-        transport=httpx.MockTransport(handler),
-    )
-    result = provider.initiate_transfer(
-        amount_minor=125000,
-        recipient_code="RCP_test",
-        reference="paysplit_test_reference_001",
-        reason="PaySplit beneficiary payout",
-        currency_code="NGN",
-    )
-    provider.close()
+        def close(self):
+            pass
 
-    assert result.status == "pending"
-    assert result.amount_minor == 125000
-    assert result.provider_code == "TRF_test"
-
-
-def test_paystack_timeout_is_reported_as_unknown_not_retryable():
-    def handler(request):
-        raise httpx.ReadTimeout("provider timed out")
-
-    provider = PaystackProvider(
-        secret_key="sk_test_example",
-        base_url="https://api.paystack.co",
-        transport=httpx.MockTransport(handler),
-    )
+    provider = MonnifyPayoutProvider(client=FakeClient())
     with pytest.raises(PayoutProviderError) as exc:
-        provider.initiate_transfer(
-            amount_minor=10000,
-            recipient_code="RCP_test",
-            reference="paysplit_test_reference_002",
-            reason="PaySplit beneficiary payout",
-            currency_code="NGN",
-        )
-    provider.close()
-
-    assert exc.value.code == "provider_outcome_unknown"
-    assert exc.value.retryable is False
-
-
-def test_paystack_rejects_non_ngn_and_zero_amount():
-    provider = PaystackProvider(
-        secret_key="sk_test_example",
-        base_url="https://api.paystack.co",
-        transport=httpx.MockTransport(lambda request: httpx.Response(200, json={"status": True, "data": {}})),
-    )
-    with pytest.raises(PayoutProviderError):
-        provider.initiate_transfer(
-            amount_minor=10000,
-            recipient_code="RCP_test",
-            reference="paysplit_test_reference_003",
-            reason="PaySplit beneficiary payout",
-            currency_code="USD",
-        )
-    with pytest.raises(PayoutProviderError):
-        provider.initiate_transfer(
-            amount_minor=0,
-            recipient_code="RCP_test",
-            reference="paysplit_test_reference_004",
-            reason="PaySplit beneficiary payout",
-            currency_code="NGN",
-        )
-    provider.close()
-
-
-def test_paystack_transfer_rejects_invalid_reference_before_network_call():
-    def handler(request):
-        raise AssertionError("Invalid reference must be rejected before HTTP.")
-
-    provider = PaystackProvider(
-        secret_key="sk_test_example",
-        base_url="https://api.paystack.co",
-        transport=httpx.MockTransport(handler),
-    )
-    with pytest.raises(PayoutProviderError) as exc:
-        provider.initiate_transfer(
-            amount_minor=10000,
-            recipient_code="RCP_test",
-            reference="Invalid Reference",
-            reason="PaySplit beneficiary payout",
-            currency_code="NGN",
-        )
-    provider.close()
-    assert exc.value.code == "invalid_reference"
-
-
-def test_paystack_reads_ngn_balance_in_minor_units():
-    def handler(request):
-        assert request.url.path == "/balance"
-        return httpx.Response(
-            200,
-            json={
-                "status": True,
-                "data": [
-                    {"currency": "USD", "balance": 900000},
-                    {"currency": "NGN", "balance": 450000},
-                ],
-            },
-        )
-
-    provider = PaystackProvider(
-        secret_key="sk_test_example",
-        base_url="https://api.paystack.co",
-        transport=httpx.MockTransport(handler),
-    )
-    balance = provider.get_balance_minor(currency_code="NGN")
-    provider.close()
-    assert balance == 450000
-
-
-def test_paystack_transfer_server_error_is_unknown_and_not_retryable():
-    provider = PaystackProvider(
-        secret_key="sk_test_example",
-        base_url="https://api.paystack.co",
-        transport=httpx.MockTransport(
-            lambda request: httpx.Response(
-                500,
-                json={"status": False, "message": "Internal server error"},
-            )
-        ),
-    )
-    with pytest.raises(PayoutProviderError) as exc:
-        provider.initiate_transfer(
-            amount_minor=10000,
-            recipient_code="RCP_test",
-            reference="paysplit_test_reference_005",
-            reason="PaySplit beneficiary payout",
-            currency_code="NGN",
-        )
-    provider.close()
-    assert exc.value.code == "provider_outcome_unknown"
-    assert exc.value.retryable is False
-
-
-def test_paystack_creates_nuban_recipient_and_returns_recipient_code():
-    def handler(request):
-        assert request.method == "POST"
-        assert request.url.path == "/transferrecipient"
-        payload = __import__("json").loads(request.content)
-        assert payload == {
-            "type": "nuban",
-            "name": "Ada Example",
-            "account_number": "0123456789",
-            "bank_code": "058",
-            "currency": "NGN",
-        }
-        return httpx.Response(
-            200,
-            json={
-                "status": True,
-                "data": {
-                    "recipient_code": "RCP_test_123",
-                    "name": "Ada Example",
-                },
-            },
-        )
-
-    provider = PaystackProvider(
-        secret_key="sk_test_example",
-        base_url="https://api.paystack.co",
-        transport=httpx.MockTransport(handler),
-    )
-    recipient = provider.create_recipient(
-        name="Ada Example",
-        account_number="0123456789",
-        bank_code="058",
-        currency_code="NGN",
-    )
-    provider.close()
-
-    assert recipient.recipient_code == "RCP_test_123"
-    assert recipient.account_number_last4 == "6789"
-    assert recipient.bank_code == "058"
-
-
-def test_paystack_recipient_creation_server_error_is_unknown():
-    provider = PaystackProvider(
-        secret_key="sk_test_example",
-        base_url="https://api.paystack.co",
-        transport=httpx.MockTransport(
-            lambda request: httpx.Response(
-                500,
-                json={"status": False, "message": "Internal server error"},
-            )
-        ),
-    )
-    with pytest.raises(PayoutProviderError) as exc:
-        provider.create_recipient(
-            name="Ada Example",
+        provider.resolve_account(
             account_number="0123456789",
             bank_code="058",
-            currency_code="NGN",
         )
-    provider.close()
-    assert exc.value.code == "provider_outcome_unknown"
-    assert exc.value.retryable is False
+    assert exc.value.code == "account_verification_failed"
 
 
-def test_paystack_recipient_success_response_without_code_is_unknown():
-    provider = PaystackProvider(
-        secret_key="sk_test_example",
-        base_url="https://api.paystack.co",
-        transport=httpx.MockTransport(
-            lambda request: httpx.Response(
-                200,
-                json={"status": True, "data": {"name": "Ada Example"}},
-            )
-        ),
-    )
+def test_monnify_disbursement_adapter_stays_disabled():
+    provider = MonnifyPayoutProvider(client=type("FakeClient", (), {"close": lambda self: None})())
     with pytest.raises(PayoutProviderError) as exc:
-        provider.create_recipient(
-            name="Ada Example",
-            account_number="0123456789",
-            bank_code="058",
+        provider.initiate_transfer(
+            amount_minor=10000,
+            reference="paysplit_transfer_reference_01",
+            recipient_code="not-used",
+            reason="PaySplit",
             currency_code="NGN",
         )
-    provider.close()
-    assert exc.value.code == "provider_outcome_unknown"
-    assert exc.value.retryable is False
+    assert exc.value.code == "payout_dispatch_disabled"
+
+
+
+def test_monnify_transfer_status_is_read_only_and_maps_otp_state():
+    class FakeClient:
+        def get_single_transfer_summary(self, *, reference):
+            return {
+                "reference": reference,
+                "transactionReference": "MFDS-TEST-123",
+                "status": "PENDING_AUTHORIZATION",
+                "amount": "125.00",
+                "fee": "10.75",
+                "currency": "NGN",
+            }
+
+        def close(self):
+            pass
+
+    provider = MonnifyPayoutProvider(client=FakeClient())
+    result = provider.verify_transfer(reference="paysplit-transfer-123")
+    assert result.reference == "paysplit-transfer-123"
+    assert result.provider_code == "MFDS-TEST-123"
+    assert result.status == "otp"
+    assert result.amount_minor == 12500
+    assert result.fee_minor == 1075
+
+
+def test_monnify_transfer_status_rejects_reference_mismatch():
+    class FakeClient:
+        def get_single_transfer_summary(self, *, reference):
+            return {
+                "reference": "different-reference",
+                "status": "SUCCESS",
+                "amount": "125.00",
+                "fee": "0.00",
+                "currency": "NGN",
+            }
+
+        def close(self):
+            pass
+
+    provider = MonnifyPayoutProvider(client=FakeClient())
+    with pytest.raises(PayoutProviderError) as exc:
+        provider.verify_transfer(reference="paysplit-transfer-123")
+    assert exc.value.code == "invalid_transfer_response"
+
+
+def test_monnify_wallet_balance_requires_explicit_source_account(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.payout_providers.settings.monnify_disbursement_account_number",
+        None,
+    )
+    provider = MonnifyPayoutProvider(client=type("FakeClient", (), {"close": lambda self: None})())
+    with pytest.raises(PayoutProviderError) as exc:
+        provider.get_balance_minor(currency_code="NGN")
+    assert exc.value.code == "payout_balance_unavailable"
+
+
+def test_monnify_wallet_balance_converts_naira_to_kobo(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.payout_providers.settings.monnify_disbursement_account_number",
+        "1234567890",
+    )
+
+    class FakeClient:
+        def get_disbursement_wallet_balance(self, *, account_number):
+            assert account_number == "1234567890"
+            return {"availableBalance": "1234.56"}
+
+        def close(self):
+            pass
+
+    provider = MonnifyPayoutProvider(client=FakeClient())
+    assert provider.get_balance_minor(currency_code="NGN") == 123456
+
+
+
+def test_monnify_reversal_does_not_reuse_original_transfer_reference():
+    class FakeClient:
+        def get_single_transfer_summary(self, *, reference):
+            return {
+                "reference": reference,
+                "transactionReference": "MFDS-ORIGINAL-TRANSFER",
+                "status": "REVERSED",
+                "amount": "125.00",
+                "fee": "0.00",
+                "currency": "NGN",
+            }
+
+        def close(self):
+            pass
+
+    provider = MonnifyPayoutProvider(client=FakeClient())
+    result = provider.verify_transfer(reference="paysplit-transfer-123")
+    assert result.status == "reversed"
+    assert result.provider_code is None

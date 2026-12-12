@@ -158,9 +158,7 @@ def verify_saved_beneficiary_account(
     beneficiary.account_validation_status = "verified"
     beneficiary.payout_provider = provider_name
     beneficiary.provider_recipient_code = None
-    beneficiary.provider_recipient_status = (
-        "not_required" if provider_name == "hepaid" else "not_created"
-    )
+    beneficiary.provider_recipient_status = "not_required"
     beneficiary.provider_recipient_attempted_at = None
     beneficiary.account_verified_at = utc_now()
     beneficiary.updated_at = utc_now()
@@ -180,7 +178,7 @@ def provision_beneficiary_recipient(
     ),
     db: Session = Depends(get_db),
 ):
-    """Create and persist a Paystack recipient without initiating a transfer."""
+    """Monnify does not require a separate recipient object for bank transfers."""
     beneficiary = db.scalar(
         select(Beneficiary)
         .where(
@@ -191,132 +189,25 @@ def provision_beneficiary_recipient(
         .with_for_update()
     )
     if beneficiary is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Beneficiary not found.",
-        )
-
+        raise HTTPException(status_code=404, detail="Beneficiary not found.")
     if (
         beneficiary.account_validation_status != "verified"
         or beneficiary.account_verified_at is None
-        or beneficiary.payout_provider not in {"paystack", "hepaid"}
+        or beneficiary.payout_provider != "monnify"
         or not beneficiary.bank_code
         or not beneficiary.account_name
     ):
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Verify the beneficiary bank account before provisioning a payout recipient.",
+            status_code=409,
+            detail="A verified Monnify-supported beneficiary account is required.",
         )
-
-    if beneficiary.payout_provider == "hepaid":
-        beneficiary.provider_recipient_status = "not_required"
-        beneficiary.provider_recipient_code = None
-        db.commit()
-        db.refresh(beneficiary)
-        return beneficiary_response_data(beneficiary)
-
-    if beneficiary.provider_recipient_code:
-        return beneficiary_response_data(beneficiary)
-
-    if beneficiary.provider_recipient_status in {"creating", "unknown"}:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                "The previous recipient-creation outcome is unresolved. "
-                "Do not retry automatically; reconcile the Paystack recipient first."
-            ),
-        )
-
-    # Persist the in-flight state before making the external request. A
-    # process crash or timeout must not make the next request blindly create
-    # another provider recipient.
-    account_number_encrypted = beneficiary.account_number_encrypted
-    account_number_last4 = beneficiary.account_number_last4
-    bank_code = beneficiary.bank_code
-    account_name = beneficiary.account_name
-    account_verified_at = beneficiary.account_verified_at
-
-    beneficiary.provider_recipient_status = "creating"
-    beneficiary.provider_recipient_attempted_at = utc_now()
-    beneficiary.updated_at = utc_now()
-    db.commit()
-
-    account_number = decrypt_value(account_number_encrypted)
-    try:
-        provider = get_payout_provider()
-        try:
-            recipient = provider.create_recipient(
-                name=account_name,
-                account_number=account_number,
-                bank_code=bank_code,
-                currency_code="NGN",
-            )
-        finally:
-            close = getattr(provider, "close", None)
-            if close:
-                close()
-    except PayoutProviderError as exc:
-        beneficiary = db.scalar(
-            select(Beneficiary)
-            .where(
-                Beneficiary.id == beneficiary_id,
-                Beneficiary.user_id == current_user.id,
-            )
-            .with_for_update()
-        )
-        if beneficiary is not None and beneficiary.provider_recipient_status == "creating":
-            beneficiary.provider_recipient_status = (
-                "unknown" if exc.code == "provider_outcome_unknown" else "failed"
-            )
-            beneficiary.updated_at = utc_now()
-            db.commit()
-        raise _provider_http_error(exc)
-
-    beneficiary = db.scalar(
-        select(Beneficiary)
-        .where(
-            Beneficiary.id == beneficiary_id,
-            Beneficiary.user_id == current_user.id,
-        )
-        .with_for_update()
-    )
-    if beneficiary is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Beneficiary not found.",
-        )
-
-    # Never attach a recipient created for stale bank details to a changed
-    # beneficiary. The provider-side record may need manual cleanup.
-    if (
-        beneficiary.archived_at is not None
-        or beneficiary.provider_recipient_status != "creating"
-        or beneficiary.account_validation_status != "verified"
-        or beneficiary.account_verified_at != account_verified_at
-        or beneficiary.account_number_encrypted != account_number_encrypted
-        or beneficiary.account_number_last4 != account_number_last4
-        or beneficiary.bank_code != bank_code
-        or beneficiary.account_name != account_name
-        or recipient.bank_code != bank_code
-        or recipient.account_number_last4 != account_number_last4
-    ):
-        beneficiary.provider_recipient_status = "unknown"
-        beneficiary.updated_at = utc_now()
-        db.commit()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                "Beneficiary details changed during recipient provisioning. "
-                "The provider recipient requires reconciliation before another attempt."
-            ),
-        )
-
-    beneficiary.provider_recipient_code = recipient.recipient_code
-    beneficiary.provider_recipient_status = "provisioned"
+    beneficiary.provider_recipient_code = None
+    beneficiary.provider_recipient_status = "not_required"
     beneficiary.updated_at = utc_now()
     db.commit()
     db.refresh(beneficiary)
     return beneficiary_response_data(beneficiary)
+
 
 @router.post(
     "",
@@ -381,11 +272,7 @@ def create_beneficiary(
         narration=request.narration,
         account_validation_status=account_validation_status,
         payout_provider=payout_provider,
-        provider_recipient_status=(
-            "not_required" if payout_provider == "hepaid"
-            else "not_created" if payout_provider == "paystack"
-            else "not_created"
-        ),
+        provider_recipient_status="not_required" if payout_provider == "monnify" else "not_created",
         account_verified_at=utc_now() if verified_account_name else None,
     )
 

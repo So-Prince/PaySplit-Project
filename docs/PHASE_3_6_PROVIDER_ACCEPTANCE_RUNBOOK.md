@@ -1,3 +1,5 @@
+> **Superseded historical document (December 2026):** This runbook records the former HePaid/Paystack integration acceptance work. Those provider integrations have been removed from active PaySplit code. Do not use the provider-specific commands, credentials, endpoints or acceptance criteria below for current deployments. Monnify is the selected provider; current DVA provisioning is Sandbox-only, incoming webhook events are queued for server-side verification, and payout dispatch remains disabled pending acceptance.
+
 # PaySplit v1.2 — Phase 3 and Phase 6 Provider Acceptance Runbook
 
 **Scope:** Backend acceptance for salary collection and beneficiary payouts. This runbook follows the approved PaySplit v1.2 PRD and does not authorize live money movement.

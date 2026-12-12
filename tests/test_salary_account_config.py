@@ -13,6 +13,18 @@ def build_settings(**overrides):
         "salary_account_simulation_outcome": "pending",
         "salary_account_currency_code": "NGN",
         "payment_webhook_provider": "disabled",
+        "monnify_api_key": None,
+        "monnify_secret_key": None,
+        "monnify_contract_code": None,
+        "dojah_app_id": None,
+        "dojah_secret_key": None,
+        "dojah_webhook_secret": None,
+        "dojah_bvn_widget_id": None,
+        "dojah_nin_widget_id": None,
+        "smtp_host": None,
+        "smtp_username": None,
+        "smtp_password": None,
+        "smtp_from_email": None,
     }
 
     values.update(overrides)
@@ -103,8 +115,6 @@ def test_demo_environment_allows_only_non_live_provider_configuration():
         payout_provider="disabled",
         payout_live_enabled=False,
         payout_funding_confirmed=False,
-        hepaid_live_api_available=False,
-        hepaid_balance_held_settlement_confirmed=False,
     )
 
     assert settings.app_env == "demo"
@@ -121,21 +131,12 @@ def test_demo_environment_rejects_debug_mode():
         )
 
 
-def test_demo_environment_rejects_hepaid_payout_provider():
+def test_demo_environment_rejects_unsupported_payout_provider():
     with pytest.raises(ValidationError):
         build_settings(
             app_env="demo",
             salary_account_provider="disabled",
-            payout_provider="hepaid",
-        )
-
-
-def test_demo_environment_rejects_hepaid_credentials():
-    with pytest.raises(ValidationError):
-        build_settings(
-            app_env="demo",
-            salary_account_provider="disabled",
-            hepaid_secret_key="hp_test_sk_demo_only",
+            payout_provider="legacy_provider",
         )
 
 
@@ -145,4 +146,17 @@ def test_demo_environment_rejects_dojah_credentials():
             app_env="demo",
             salary_account_provider="disabled",
             dojah_secret_key="dojah_sandbox_demo_only",
+        )
+
+
+def test_production_rejects_monnify_sandbox_credentials_and_provider():
+    with pytest.raises(ValidationError, match="Monnify Sandbox"):
+        build_settings(
+            app_env="production",
+            salary_account_provider="monnify",
+            monnify_env="sandbox",
+            monnify_base_url="https://sandbox.monnify.com",
+            monnify_api_key="sandbox-api-key",
+            monnify_secret_key="sandbox-secret-key",
+            monnify_contract_code="sandbox-contract",
         )

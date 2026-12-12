@@ -34,12 +34,6 @@ services:
         value: "false"
       - key: PAYOUT_FUNDING_CONFIRMED
         value: "false"
-      - key: HEPAID_LIVE_API_AVAILABLE
-        value: "false"
-      - key: HEPAID_BALANCE_HELD_SETTLEMENT_CONFIRMED
-        value: "false"
-      - key: HEPAID_BASE_URL
-        value: https://hepaid-be-dev-14573850302.europe-west1.run.app/v1
       - key: DOJAH_ENV
         value: sandbox
       - key: DOJAH_BASE_URL

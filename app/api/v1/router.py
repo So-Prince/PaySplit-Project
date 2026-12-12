@@ -7,12 +7,12 @@ from app.api.v1.endpoints import (
     admin_account,
     beneficiaries,
     health,
-    hepaid_webhooks,
     dojah_kyc,
     dojah_webhooks,
     notifications,
     onboarding,
     payment_webhooks,
+    payout_webhooks,
     salary_accounts,
     split_executions,
     split_rules,
@@ -41,5 +41,5 @@ api_router.include_router(split_executions.router)
 api_router.include_router(transactions.router)
 api_router.include_router(salary_accounts.router)
 api_router.include_router(payment_webhooks.router)
-api_router.include_router(hepaid_webhooks.router)
+api_router.include_router(payout_webhooks.router)
 api_router.include_router(notifications.router)

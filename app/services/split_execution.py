@@ -599,17 +599,17 @@ def execute_split_for_salary_receipt(
             if not payout_dispatch_enabled(settings):
                 skip_reason = "payout_dispatch_disabled"
             elif (
-                beneficiary.payout_provider != "hepaid"
+                beneficiary.payout_provider != "monnify"
                 or beneficiary.account_validation_status != "verified"
                 or beneficiary.account_verified_at is None
                 or beneficiary.provider_recipient_status != "not_required"
                 or beneficiary.provider_recipient_code is not None
             ):
-                # Existing Paystack beneficiaries must be re-verified with
-                # HePaid before they can receive new payout reservations.
-                skip_reason = "beneficiary_requires_hepaid_reverification"
+                # Only beneficiaries verified under the selected Monnify provider
+                # may receive new payout reservations.
+                skip_reason = "beneficiary_requires_monnify_reverification"
             elif receipt.currency_code != "NGN":
-                # The supplied HePaid collection and payout contracts support NGN today.
+                # The current Monnify integration is restricted to NGN.
                 skip_reason = "currency_mismatch"
             elif requested_minor <= 0:
                 skip_reason = "rounded_allocation_is_zero"

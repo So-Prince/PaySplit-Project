@@ -18,7 +18,7 @@ from app.services.payout_reconciliation import (
 )
 
 
-PROVIDER_EVENT_TYPE = "payout.provider_event_received"
+PROVIDER_EVENT_TYPE = "monnify.payout.provider_event_received"
 
 
 class PayoutProviderEventWorkerError(Exception):
@@ -107,13 +107,31 @@ def process_provider_event_outbox_item(
             db,
             event_id=outbox_event_id,
             error=f"Provider verification unavailable: {exc.code}",
-            # Verification is a read-only GET, so bounded retries cannot
-            # create a duplicate money movement.
-            retryable=True,
+            # Retry transient provider/network errors only. Deterministic
+            # invalid responses are held for operator review.
+            retryable=exc.retryable,
             max_attempts=max_attempts,
         )
         db.commit()
         return "retry_scheduled"
+
+    webhook_transaction_reference = (
+        (outbox.payload or {}).get("provider_transaction_reference")
+        if isinstance(outbox.payload, dict) else None
+    )
+    if (
+        webhook_transaction_reference
+        and provider_event.event_type != "REVERSED_DISBURSEMENT"
+        and verified.provider_code
+        and webhook_transaction_reference != verified.provider_code
+    ):
+        provider_event.processing_status = "needs_review"
+        provider_event.processing_error = (
+            "Webhook and Monnify status-query transaction references do not match."
+        )
+        complete_outbox_event(db, event_id=outbox.id)
+        db.commit()
+        return "needs_review"
 
     try:
         apply_verified_transfer(
