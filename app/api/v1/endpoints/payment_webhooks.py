@@ -107,7 +107,10 @@ async def receive_payment_webhook(
         return {
             "accepted": True,
             "duplicate_event": True,
-            "verification_queued": existing.status != OutboxEventStatus.FAILED,
+            "verification_queued": existing.status in {
+                OutboxEventStatus.PENDING,
+                OutboxEventStatus.PROCESSING,
+            },
         }
 
     # Do not persist raw payloads, customer details, account numbers or
