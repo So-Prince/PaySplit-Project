@@ -16,7 +16,7 @@ from app.services.payout_outbox import (
     complete_outbox_event,
     retry_outbox_event,
 )
-from app.services.email_outbox import AUTH_EMAIL_EVENT
+from app.services.email_outbox import AUTH_EMAIL_EVENT, NOTIFICATION_EMAIL_EVENT
 
 logger = logging.getLogger("paysplit.workers.emails")
 
@@ -62,7 +62,118 @@ def validate_email_worker_configuration(config=settings) -> None:
         raise RuntimeError("Staging and production email delivery require SMTP STARTTLS.")
 
 
+def _money_text(data: dict, field: str = "amount_minor") -> str:
+    amount = data.get(field)
+    currency = data.get("currency_code")
+    if isinstance(amount, bool) or not isinstance(amount, int) or amount < 0:
+        raise ValueError("Transactional email amount is invalid.")
+    if not isinstance(currency, str) or len(currency) != 3 or not currency.isalpha():
+        raise ValueError("Transactional email currency is invalid.")
+    return f"{currency.upper()} {amount / 100:,.2f}"
+
+
+def _build_notification_message(event: OutboxEvent, config=settings) -> EmailMessage:
+    payload = event.payload or {}
+    recipient = payload.get("recipient")
+    template = payload.get("template")
+    data = payload.get("data")
+    if not isinstance(recipient, str) or "@" not in recipient:
+        raise ValueError("Notification email recipient is invalid.")
+    if not isinstance(data, dict):
+        raise ValueError("Notification email data is invalid.")
+
+    if template == "salary_received":
+        amount = _money_text(data)
+        subject = "PaySplit salary received"
+        body = (
+            f"We have confirmed a salary payment of {amount} into your "
+            "PaySplit Salary Account. Your split activity is available in the app."
+        )
+    elif template == "beneficiary_payout_successful":
+        amount = _money_text(data)
+        beneficiary = str(data.get("beneficiary_name") or "your beneficiary")[:150]
+        bank = str(data.get("bank_name") or "the selected bank")[:150]
+        last4 = str(data.get("account_number_last4") or "")
+        if not (len(last4) == 4 and last4.isdigit()):
+            raise ValueError("Disbursement receipt destination mask is invalid.")
+        reference = str(data.get("transaction_reference") or "")[:64]
+        subject = "PaySplit disbursement receipt"
+        body = (
+            f"Your transfer of {amount} to {beneficiary} at {bank} "
+            f"(account ending {last4}) was confirmed successful.\n\n"
+            f"PaySplit reference: {reference or 'Available in your transaction history'}\n"
+            "This receipt reflects the confirmed transaction record."
+        )
+    elif template == "beneficiary_payout_failed":
+        amount = _money_text(data)
+        reference = str(data.get("transaction_reference") or "")[:64]
+        subject = "PaySplit transfer could not be completed"
+        body = (
+            f"A beneficiary transfer of {amount} could not be completed. "
+            "The reserved amount has been restored to your PaySplit Salary Account.\n\n"
+            f"PaySplit reference: {reference or 'Available in your transaction history'}\n"
+            "You can review the transaction and its next steps in the PaySplit app."
+        )
+    elif template == "beneficiary_payout_reversed":
+        amount = _money_text(data)
+        subject = "PaySplit transfer reversal notice"
+        body = (
+            f"A previously successful beneficiary transfer of {amount} was reversed. "
+            "The corresponding salary allocation has been restored. "
+            "Please review the transaction history in your PaySplit app."
+        )
+    elif template == "verification_result":
+        result = data.get("status")
+        messages = {
+            "approved": ("Identity verification approved", "Your identity verification was approved. Your account can proceed to the next eligible setup step."),
+            "rejected": ("Identity verification unsuccessful", "Your identity verification was not approved. Please review the required next steps in the PaySplit app."),
+            "action_required": ("Action required for identity verification", "Your identity verification needs further action. Please open PaySplit to review the next steps."),
+            "reverification_required": ("Identity reverification required", "PaySplit requires you to complete identity reverification. Please open the app to continue."),
+        }
+        if result not in messages:
+            raise ValueError("Verification result email status is unsupported.")
+        subject, body = messages[result]
+    elif template == "monthly_split_summary":
+        period = str(data.get("period_label") or "")
+        if not period or len(period) > 30:
+            raise ValueError("Monthly summary period is invalid.")
+        salary = _money_text(data, "salary_received_minor")
+        allocated = _money_text(data, "allocated_minor")
+        remaining = _money_text(data, "remaining_minor")
+        disbursed = _money_text(data, "successful_disbursements_minor")
+        split_count = data.get("split_count")
+        if isinstance(split_count, bool) or not isinstance(split_count, int) or split_count < 0:
+            raise ValueError("Monthly summary split count is invalid.")
+        subject = f"Your PaySplit summary for {period}"
+        body = (
+            f"Here is your PaySplit summary for {period}.\n\n"
+            f"Salary received: {salary}\n"
+            f"Successfully allocated: {allocated}\n"
+            f"Successful beneficiary transfers: {disbursed}\n"
+            f"Salary remaining after recorded splits: {remaining}\n"
+            f"Split executions: {split_count}\n\n"
+            "This summary is based on PaySplit's posted financial records."
+        )
+    else:
+        raise ValueError("Unsupported transactional email template.")
+
+    message = EmailMessage()
+    message["Subject"] = subject
+    message["From"] = config.smtp_from_email
+    message["To"] = recipient
+    message["Message-ID"] = f"<paysplit-notification-{event.id}@{config.smtp_from_email.split('@')[-1]}>"
+    message.set_content(body)
+    return message
+
+
 def _build_message(event: OutboxEvent, config=settings) -> EmailMessage:
+    event_type = getattr(event, "event_type", AUTH_EMAIL_EVENT)
+    if event_type == NOTIFICATION_EMAIL_EVENT:
+        return _build_notification_message(event, config)
+
+    if event_type != AUTH_EMAIL_EVENT:
+        raise ValueError("Unsupported email outbox event type.")
+
     payload = event.payload
     recipient = payload.get("recipient")
     purpose = payload.get("purpose")
@@ -72,11 +183,11 @@ def _build_message(event: OutboxEvent, config=settings) -> EmailMessage:
 
     token = decrypt_auth_email_token(encrypted_token)
     if purpose == "email_verification":
-        subject = "Verify your PaySplit email address"
+        subject = "Welcome to PaySplit — verify your email address"
         instruction = (
-            "Use the one-time token below to verify your email address. "
-            "Open your PaySplit API documentation, find POST "
-            "/api/v1/auth/verify-email, and submit this JSON body."
+            "Welcome to PaySplit. Use the one-time token below to verify your "
+            "email address. Open your PaySplit app and submit it to the email "
+            "verification endpoint."
         )
     else:
         subject = "Reset your PaySplit password"
@@ -92,9 +203,9 @@ def _build_message(event: OutboxEvent, config=settings) -> EmailMessage:
     message["To"] = recipient
     message["Message-ID"] = f"<paysplit-auth-{event.id}@{config.smtp_from_email.split('@')[-1]}>"
     message.set_content(
-        f"{instruction}\n\n"
-        f"Token: {token}\n\n"
-        'For email verification, use {"token": "YOUR_TOKEN"} as the request body.\n'
+        f"{instruction}\\n\\n"
+        f"Token: {token}\\n\\n"
+        'For email verification, use {"token": "YOUR_TOKEN"} as the request body.\\n'
         "If you did not request this, you can ignore this email."
     )
     return message
@@ -123,7 +234,7 @@ def run_email_worker_once(*, config=settings, session_factory=SessionLocal, limi
     claim_db = session_factory()
     try:
         event_ids = claim_outbox_events(
-            claim_db, limit=limit, event_types=(AUTH_EMAIL_EVENT,)
+            claim_db, limit=limit, event_types=(AUTH_EMAIL_EVENT, NOTIFICATION_EMAIL_EVENT)
         )
         claim_db.commit()
     except Exception:
@@ -193,7 +304,7 @@ def run_email_worker_once(*, config=settings, session_factory=SessionLocal, limi
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Deliver PaySplit transactional auth emails.")
+    parser = argparse.ArgumentParser(description="Deliver PaySplit authentication and transactional notification emails.")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--poll-interval", type=int, default=5)
     parser.add_argument("--batch-size", type=int, default=20)
