@@ -145,9 +145,8 @@ def create_salary_provisioning_request(
     """
     Create an idempotent salary-account provisioning request.
 
-    HePaid returns virtual-account details synchronously when its status is
-    Active; those details are encrypted and activated atomically. Other
-    provider success responses remain pending until reconciled.
+    Monnify reserved-account details are read back from the provider before
+    they are encrypted and activated.
     """
 
     enforce_eligibility(
@@ -210,16 +209,16 @@ def create_salary_provisioning_request(
     # PaySplit is confirmed to operate under Paystack's Financial Services
     # category. Paystack requires BVN + a bank account linked to that BVN
     # before DVA assignment. These values are request-scoped only.
-    if provider_name == "hepaid":
+    if provider_name == "monnify":
         if consent_to_dva_identity_validation is not True:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Explicit consent is required for HePaid BVN/NIN validation.",
+                detail="Explicit consent is required for Monnify BVN/NIN validation.",
             )
         if identity_type not in {"BVN", "NIN"} or not isinstance(identity_number, str) or len(identity_number) != 11 or not identity_number.isdigit():
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="HePaid virtual-account provisioning requires an 11-digit BVN or NIN.",
+                detail="Monnify DVA provisioning requires an 11-digit BVN or NIN.",
             )
 
     if provider_name == "paystack":
@@ -365,7 +364,7 @@ def create_salary_provisioning_request(
         provisioning_request.status = SalaryProvisioningStatus.PENDING
         provisioning_request.failure_code = None
         provisioning_request.failure_message = None
-        provisioning_request.requires_reconciliation = provider_name == "hepaid"
+        provisioning_request.requires_reconciliation = provider_name == "monnify"
 
     elif result.status == ProviderProvisioningStatus.SUCCEEDED:
         if provider_name == "hepaid":
@@ -381,7 +380,7 @@ def create_salary_provisioning_request(
             else:
                 db.add(SalaryAccount(
                     user_id=user.id,
-                    provider_name="hepaid",
+                    provider_name="monnify",
                     provider_account_reference=result.provider_account_reference,
                     bank_name=result.bank_name,
                     account_name=result.account_name,
@@ -440,195 +439,3 @@ def create_salary_provisioning_request(
     return provisioning_request
 
 
-def reconcile_hepaid_salary_provisioning_request(
-    db: Session,
-    *,
-    request_id: int,
-) -> SalaryProvisioningRequest:
-    """Reconcile one unresolved HePaid virtual-account request by reference.
-
-    This is a read-only provider lookup. It never repeats account creation.
-    """
-    request_record = db.scalar(
-        select(SalaryProvisioningRequest)
-        .where(SalaryProvisioningRequest.id == request_id)
-        .with_for_update()
-    )
-    if request_record is None:
-        raise ValueError("Salary provisioning request was not found.")
-    if request_record.provider_name != "hepaid":
-        raise ValueError("Only HePaid provisioning requests can use this reconciler.")
-    if request_record.status != SalaryProvisioningStatus.PENDING:
-        return request_record
-    if not request_record.requires_reconciliation:
-        return request_record
-    reference = request_record.provider_request_reference
-    if not isinstance(reference, str) or not reference:
-        raise ValueError("HePaid provisioning reference is missing.")
-
-    provider = get_salary_account_provider()
-    try:
-        account = provider.get_virtual_account(reference)
-    except Exception:
-        db.rollback()
-        raise
-    finally:
-        close = getattr(provider, "close", None)
-        if callable(close):
-            close()
-
-    if account.reference != reference or account.currency_code != "NGN":
-        raise ValueError("HePaid virtual-account lookup returned mismatched identity or currency.")
-
-    if account.status == "Pending":
-        return request_record
-
-    if account.status in {"Failed", "Deallocated"}:
-        request_record.status = SalaryProvisioningStatus.FAILED
-        request_record.failure_code = "hepaid_virtual_account_failed"
-        request_record.failure_message = (
-            "HePaid reported that the virtual account is no longer available."
-        )
-        request_record.requires_reconciliation = False
-        request_record.completed_at = utc_now()
-        db.commit()
-        db.refresh(request_record)
-        return request_record
-
-    if account.status != "Active" or not account.accounts:
-        raise ValueError("HePaid marked the virtual account active without account details.")
-
-    bank_account = account.accounts[0]
-    account_number = bank_account.get("accountNumber", "")
-    bank_name = bank_account.get("bankName", "")
-    account_name = bank_account.get("accountName", "")
-    if (
-        len(account_number) != 10 or not account_number.isdigit()
-        or not bank_name.strip() or not account_name.strip()
-    ):
-        raise ValueError("HePaid returned incomplete active virtual-account details.")
-
-    existing_account = db.scalar(
-        select(SalaryAccount).where(
-            SalaryAccount.provider_name == "hepaid",
-            SalaryAccount.provider_account_reference == reference,
-        )
-    )
-    if existing_account is not None:
-        if existing_account.user_id != request_record.user_id:
-            raise ValueError("HePaid virtual account is already associated with another user.")
-        if existing_account.status != SalaryAccountStatus.ACTIVE:
-            raise ValueError("Existing HePaid salary account is not active.")
-        request_record.status = SalaryProvisioningStatus.SUCCEEDED
-        request_record.requires_reconciliation = False
-        request_record.completed_at = request_record.completed_at or utc_now()
-        db.commit()
-        db.refresh(request_record)
-        return request_record
-
-    encrypted_number = encrypt_salary_account_number(account_number)
-    db.add(SalaryAccount(
-        user_id=request_record.user_id,
-        provider_name="hepaid",
-        provider_account_reference=reference,
-        bank_name=bank_name,
-        account_name=account_name,
-        account_number_encrypted=encrypted_number,
-        account_number_last4=account_number[-4:],
-        currency_code=account.currency_code,
-        status=SalaryAccountStatus.ACTIVE,
-        provisioned_at=utc_now(),
-    ))
-    request_record.status = SalaryProvisioningStatus.SUCCEEDED
-    request_record.failure_code = None
-    request_record.failure_message = None
-    request_record.requires_reconciliation = False
-    request_record.completed_at = utc_now()
-    db.commit()
-    db.refresh(request_record)
-    return request_record
-
-
-def record_salary_provisioning_event(
-    db: Session,
-    *,
-    provider_name: str,
-    event_reference: str,
-    event_type: str,
-    provisioning_request_id: int | None = None,
-    is_simulated: bool = False,
-) -> tuple[SalaryProvisioningEvent, bool]:
-    """
-    Persist provider-event metadata idempotently.
-
-    Simulated events are marked ignored. Genuine events remain
-    received until authenticated event processing is implemented.
-
-    This function never activates a SalaryAccount.
-    """
-
-    existing_event = db.scalar(
-        select(SalaryProvisioningEvent).where(
-            SalaryProvisioningEvent.provider_name == provider_name,
-            SalaryProvisioningEvent.event_reference == event_reference,
-        )
-    )
-
-    if existing_event is not None:
-        return existing_event, False
-
-    if provisioning_request_id is not None:
-        request_record = db.get(
-            SalaryProvisioningRequest,
-            provisioning_request_id,
-        )
-
-        if request_record is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Provisioning request not found.",
-            )
-
-        if request_record.provider_name != provider_name:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Provider does not match the provisioning request.",
-            )
-
-    now = utc_now()
-
-    event = SalaryProvisioningEvent(
-        provisioning_request_id=provisioning_request_id,
-        provider_name=provider_name,
-        event_reference=event_reference,
-        event_type=event_type,
-        processing_status=(
-            SalaryProvisioningEventStatus.IGNORED
-            if is_simulated
-            else SalaryProvisioningEventStatus.RECEIVED
-        ),
-        is_simulated=is_simulated,
-        processed_at=now if is_simulated else None,
-    )
-
-    db.add(event)
-
-    try:
-        db.commit()
-        db.refresh(event)
-        return event, True
-
-    except IntegrityError:
-        db.rollback()
-
-        existing_event = db.scalar(
-            select(SalaryProvisioningEvent).where(
-                SalaryProvisioningEvent.provider_name == provider_name,
-                SalaryProvisioningEvent.event_reference == event_reference,
-            )
-        )
-
-        if existing_event is not None:
-            return existing_event, False
-
-        raise
