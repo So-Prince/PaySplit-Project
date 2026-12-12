@@ -197,6 +197,7 @@ def test_provider_event_batch_claims_and_processes_events(client):
         )
         config = SimpleNamespace(
             payout_provider="monnify",
+            monnify_api_key=object(),
             monnify_secret_key=object(),
         )
 
@@ -236,6 +237,7 @@ def test_provider_event_batch_fails_malformed_message_without_retry_loop(client)
         provider = _VerifiedProvider()
         config = SimpleNamespace(
             payout_provider="monnify",
+            monnify_api_key=object(),
             monnify_secret_key=object(),
         )
 
