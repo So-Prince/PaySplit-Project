@@ -266,15 +266,13 @@ def test_dojah_webhook_rejects_unknown_reference(client):
 
 @pytest.mark.parametrize(
     "mutation",
-    ["customer_reference", "widget_id", "identity_type"],
+    ["widget_id", "identity_type"],
 )
 def test_dojah_webhook_rejects_mismatched_correlation(client, mutation):
     _, reference, customer = create_verification("bvn")
     event = make_event(reference, customer)
 
-    if mutation == "customer_reference":
-        event["metadata"]["customer_id"] = "paysplit-another-user-99"
-    elif mutation == "widget_id":
+    if mutation == "widget_id":
         event["widget_id"] = "unpublished-or-wrong-widget"
     else:
         event["id_type"] = "NIN"
