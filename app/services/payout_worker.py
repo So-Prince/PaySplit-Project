@@ -49,25 +49,5 @@ def claim_payout_provider_event_batch(
     max_attempts: int = 8,
     config=settings,
 ) -> list[int]:
-    """
-    Claim provider webhook events for read-only verification/reconciliation.
-
-    Unlike transfer dispatch, reconciliation does not require the live
-    dispatch/funding flags. It requires only the Monnify credentials to be
-    configured so an already-received event can be verified safely.
-    """
-    configured = (
-        config.payout_provider == "monnify"
-        and config.monnify_api_key is not None
-        and config.monnify_secret_key is not None
-    )
-    if not configured:
-        return []
-
-    return claim_outbox_events(
-        db,
-        limit=limit,
-        stale_after_seconds=stale_after_seconds,
-        max_attempts=max_attempts,
-        event_types=(PROVIDER_EVENT_TYPE,),
-    )
+    """Do not claim disbursement events until Monnify transfer verification is accepted."""
+    return []
