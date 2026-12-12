@@ -82,8 +82,8 @@ class PaystackDvaValidationRequest(BaseModel):
     bank_code: str = Field(min_length=3, max_length=6, pattern=r"^\d{3,6}$")
 
 
-class HePaidVirtualAccountIdentityRequest(BaseModel):
-    """Consent and request-scoped BVN/NIN input for HePaid virtual-account provisioning."""
+class MonnifyDvaIdentityRequest(BaseModel):
+    """Consent and request-scoped BVN/NIN input for Monnify Sandbox DVA provisioning."""
 
     model_config = ConfigDict(extra="forbid")
 
