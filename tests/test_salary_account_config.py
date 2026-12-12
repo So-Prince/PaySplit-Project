@@ -147,3 +147,16 @@ def test_demo_environment_rejects_dojah_credentials():
             salary_account_provider="disabled",
             dojah_secret_key="dojah_sandbox_demo_only",
         )
+
+
+def test_production_rejects_monnify_sandbox_credentials_and_provider():
+    with pytest.raises(ValidationError, match="Monnify Sandbox"):
+        build_settings(
+            app_env="production",
+            salary_account_provider="monnify",
+            monnify_env="sandbox",
+            monnify_base_url="https://sandbox.monnify.com",
+            monnify_api_key="sandbox-api-key",
+            monnify_secret_key="sandbox-secret-key",
+            monnify_contract_code="sandbox-contract",
+        )
