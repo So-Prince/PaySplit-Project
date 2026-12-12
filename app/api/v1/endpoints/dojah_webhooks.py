@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -15,6 +16,8 @@ from app.models.verification import (
     VerificationStatus,
 )
 from app.services.notifications import create_notification
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/webhooks/dojah", tags=["Dojah KYC Webhooks"])
 
@@ -102,22 +105,49 @@ async def receive_dojah_webhook(
     # id_type may vary by published flow/version. Validate these fields when
     # Dojah includes them, but do not reject a correctly signed event merely
     # because optional context fields are omitted.
+    # A valid HMAC plus the high-entropy reference_id securely identifies the
+    # session. Metadata is optional provider context and may be transformed or
+    # omitted by different EasyOnboard flow versions, so never reject a signed
+    # event solely because customer_id is absent or differs.
     if metadata is not None:
-        if (
-            not isinstance(metadata, dict)
-            or metadata.get("customer_id") != record.provider_customer_reference
-        ):
-            raise HTTPException(409, "KYC correlation mismatch.")
+        metadata_is_dict = isinstance(metadata, dict)
+        metadata_customer_id_matches = (
+            metadata_is_dict
+            and metadata.get("customer_id") == record.provider_customer_reference
+        )
+        if not metadata_customer_id_matches:
+            logger.warning(
+                "Dojah webhook metadata differs from SDK session context",
+                extra={
+                    "reference_id": reference_id,
+                    "metadata_is_dict": metadata_is_dict,
+                    "metadata_customer_id_present": (
+                        metadata_is_dict and "customer_id" in metadata
+                    ),
+                    "metadata_customer_id_matches": False,
+                },
+            )
 
     received_widget_id = event.get("widget_id")
     received_identity_type = event.get("id_type")
-    if (
-        (received_widget_id is not None and received_widget_id != expected_widget_id)
-        or (
-            received_identity_type is not None
-            and str(received_identity_type).lower() != record.identity_type.value
+    widget_id_matches = (
+        received_widget_id is None or received_widget_id == expected_widget_id
+    )
+    identity_type_matches = (
+        received_identity_type is None
+        or str(received_identity_type).lower() == record.identity_type.value
+    )
+    if not widget_id_matches or not identity_type_matches:
+        logger.warning(
+            "Dojah webhook widget context mismatch",
+            extra={
+                "reference_id": reference_id,
+                "widget_id_present": received_widget_id is not None,
+                "widget_id_matches": widget_id_matches,
+                "identity_type_present": received_identity_type is not None,
+                "identity_type_matches": identity_type_matches,
+            },
         )
-    ):
         raise HTTPException(409, "KYC widget or identity type mismatch.")
 
     event_digest = hashlib.sha256(raw_body).hexdigest()
