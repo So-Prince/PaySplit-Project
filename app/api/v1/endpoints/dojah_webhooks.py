@@ -97,16 +97,26 @@ async def receive_dojah_webhook(
         if record.identity_type.value == "bvn"
         else settings.dojah_nin_widget_id
     )
-    if (
-        not isinstance(metadata, dict)
-        or metadata.get("customer_id") != record.provider_customer_reference
-    ):
-        raise HTTPException(409, "KYC correlation mismatch.")
+    # The unguessable reference_id is the primary correlation key. Dojah's
+    # webhook documentation guarantees it, while metadata, widget_id and
+    # id_type may vary by published flow/version. Validate these fields when
+    # Dojah includes them, but do not reject a correctly signed event merely
+    # because optional context fields are omitted.
+    if metadata is not None:
+        if (
+            not isinstance(metadata, dict)
+            or metadata.get("customer_id") != record.provider_customer_reference
+        ):
+            raise HTTPException(409, "KYC correlation mismatch.")
 
     received_widget_id = event.get("widget_id")
+    received_identity_type = event.get("id_type")
     if (
         (received_widget_id is not None and received_widget_id != expected_widget_id)
-        or str(event.get("id_type") or "").lower() != record.identity_type.value
+        or (
+            received_identity_type is not None
+            and str(received_identity_type).lower() != record.identity_type.value
+        )
     ):
         raise HTTPException(409, "KYC widget or identity type mismatch.")
 
