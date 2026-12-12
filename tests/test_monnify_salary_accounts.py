@@ -149,6 +149,7 @@ def test_monnify_readback_failure_after_create_remains_uncertain(monkeypatch):
         identity_number="12345678901",
         consent_to_dva_identity_validation=True,
     )
-    with pytest.raises(RuntimeError, match="read-back failed"):
+    with pytest.raises(RuntimeError, match="read-back failed") as error:
         provider.request_salary_account(request)
+    assert error.value.provider_request_reference.startswith("ps_dva_123_")
     assert fake.create_called is True
