@@ -221,7 +221,7 @@ def _build_message(event: OutboxEvent, config=settings) -> EmailMessage:
     recipient = payload.get("recipient")
     purpose = payload.get("purpose")
     encrypted_token = payload.get("encrypted_token")
-    if not recipient or purpose not in {"email_verification", "password_reset"} or not encrypted_token:
+    if not recipient or purpose not in {"email_verification", "password_reset", "admin_password_reset"} or not encrypted_token:
         raise ValueError("Authentication email outbox payload is invalid.")
 
     token = decrypt_auth_email_token(encrypted_token)
