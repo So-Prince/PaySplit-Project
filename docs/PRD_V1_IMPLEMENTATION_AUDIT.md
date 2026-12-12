@@ -531,3 +531,12 @@ Remaining deployment/acceptance requirements:
 - An approved monthly scheduler must invoke `python -m app.workers.monthly_split_summaries` after month close. No new paid Render Cron service or deployment setting was created.
 - Push/SMS channels, bounce webhooks and customer-visible email delivery status are not implemented; only email and in-app notifications are currently supported.
 - CI must pass before this branch is considered ready for merge. Passing automated tests does not establish external email delivery acceptance.
+
+
+Verification evidence for branch `feat/transactional-notification-coverage`, commit `2db978b5cdb48a316057af39a61298feabc5313f`:
+- GitHub Actions backend suite: **515 passed, 10 skipped, 6 warnings**.
+- Python application and migration compilation passed.
+- Alembic has one upgrade head; PostgreSQL migrations applied successfully.
+- PostgreSQL concurrency regression tests passed.
+- Dependency vulnerability audit and CycloneDX SBOM generation passed.
+- SMTP sandbox delivery and monthly scheduler activation remain external operational acceptance items; neither is claimed complete.
