@@ -86,6 +86,14 @@ def refresh_my_dojah_verification(
             detail="There is no initiated Dojah verification to refresh.",
         )
 
+    if record.status in {
+        VerificationStatus.APPROVED,
+        VerificationStatus.REJECTED,
+        VerificationStatus.ACTION_REQUIRED,
+        VerificationStatus.REVERIFICATION_REQUIRED,
+    }:
+        return VerificationRecordResponse.model_validate(record)
+
     app_id = settings.dojah_app_id or ""
     secret_key = (
         settings.dojah_secret_key.get_secret_value()
