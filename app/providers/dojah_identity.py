@@ -67,7 +67,7 @@ class DojahIdentityProvider:
         request_headers.update(kwargs.pop("headers", {}))
         try:
             response = request(
-                method, f"${self.base_url}{path}",
+                method, f"{self.base_url}{path}",
                 headers=request_headers,
                 timeout=self.timeout_seconds, **kwargs,
             )
