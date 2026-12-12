@@ -115,6 +115,24 @@ def process_provider_event_outbox_item(
         db.commit()
         return "retry_scheduled"
 
+    webhook_transaction_reference = (
+        (outbox.payload or {}).get("provider_transaction_reference")
+        if isinstance(outbox.payload, dict) else None
+    )
+    if (
+        webhook_transaction_reference
+        and provider_event.event_type != "REVERSED_DISBURSEMENT"
+        and verified.provider_code
+        and webhook_transaction_reference != verified.provider_code
+    ):
+        provider_event.processing_status = "needs_review"
+        provider_event.processing_error = (
+            "Webhook and Monnify status-query transaction references do not match."
+        )
+        complete_outbox_event(db, event_id=outbox.id)
+        db.commit()
+        return "needs_review"
+
     try:
         apply_verified_transfer(
             db,
