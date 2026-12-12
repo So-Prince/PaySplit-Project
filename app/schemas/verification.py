@@ -45,3 +45,15 @@ class HostedVerificationLinkResponse(BaseModel):
     expires_at: datetime | None
     sandbox: bool
     message: str
+
+
+class DojahSDKSessionResponse(BaseModel):
+    verification: VerificationRecordResponse
+    app_id: str
+    public_key: str
+    widget_id: str
+    reference_id: str
+    email: str
+    metadata: dict[str, str]
+    sandbox: bool
+    message: str
