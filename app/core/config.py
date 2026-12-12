@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     monnify_api_key: SecretStr | None = None
     monnify_secret_key: SecretStr | None = None
     monnify_contract_code: str | None = None
+    monnify_disbursement_account_number: str | None = None
 
 
     # Dojah EasyOnboard KYC; sandbox and production credentials are separate.
@@ -117,6 +118,11 @@ class Settings(BaseSettings):
             raise ValueError("Monnify Sandbox credentials and contract code are required.")
         if payout_provider == "monnify" and not all(monnify_credentials):
             raise ValueError("Monnify Sandbox credentials and contract code are required for bank verification.")
+        if self.monnify_disbursement_account_number and (
+            len(self.monnify_disbursement_account_number) != 10
+            or not self.monnify_disbursement_account_number.isdigit()
+        ):
+            raise ValueError("MONNIFY_DISBURSEMENT_ACCOUNT_NUMBER must contain 10 digits.")
         if environment in {"production", "prod"} and (
             provider == "monnify"
             or payout_provider == "monnify"
