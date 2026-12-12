@@ -111,26 +111,19 @@ def reserve_beneficiary_payout(
         beneficiary.archived_at is not None
         or beneficiary.account_validation_status != "verified"
         or beneficiary.account_verified_at is None
-        or beneficiary.payout_provider not in {"paystack", "hepaid"}
+        or beneficiary.payout_provider != "monnify"
         or not beneficiary.bank_code
         or not beneficiary.account_name
     ):
         raise PayoutReservationError(
             "Beneficiary must have a verified bank account before reservation."
         )
-    if beneficiary.payout_provider == "paystack" and (
-        beneficiary.provider_recipient_status != "provisioned"
-        or not beneficiary.provider_recipient_code
-    ):
-        raise PayoutReservationError(
-            "Paystack beneficiaries must have a provisioned recipient before reservation."
-        )
-    if beneficiary.payout_provider == "hepaid" and (
+    if beneficiary.payout_provider == "monnify" and (
         beneficiary.provider_recipient_status != "not_required"
         or beneficiary.provider_recipient_code is not None
     ):
         raise PayoutReservationError(
-            "HePaid beneficiaries must not have a provider recipient record."
+            "Monnify beneficiaries must not have a provider recipient record."
         )
     if (
         salary_ledger.scope != LedgerAccountScope.USER
