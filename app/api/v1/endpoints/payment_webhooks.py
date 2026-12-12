@@ -46,6 +46,11 @@ def _signature_state(raw_body: bytes, signature: str | None) -> tuple[bool, bool
     return valid, valid
 
 
+def _valid_signature(raw_body: bytes, signature: str | None) -> bool:
+    """Backward-compatible boolean helper for focused signature tests."""
+    return _signature_state(raw_body, signature)[0]
+
+
 @router.post("/{provider_name}", status_code=status.HTTP_200_OK)
 async def receive_payment_webhook(
     provider_name: str,
