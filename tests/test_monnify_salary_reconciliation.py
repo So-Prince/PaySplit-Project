@@ -42,7 +42,11 @@ def _create_pending_request(db, user_id):
     return record
 
 
-def test_uncertain_monnify_dva_is_activated_after_read_only_reconciliation(client):
+def test_uncertain_monnify_dva_is_activated_after_read_only_reconciliation(client, monkeypatch):
+    monkeypatch.setattr(
+        "app.services.salary_provisioning.encrypt_salary_account_number",
+        lambda account_number: "encrypted-test-number",
+    )
     user_id, _ = _create_user(email="monnify-reconcile-success@example.com")
     db = TestingSessionLocal()
     try:
