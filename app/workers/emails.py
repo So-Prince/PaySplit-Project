@@ -221,7 +221,7 @@ def _build_message(event: OutboxEvent, config=settings) -> EmailMessage:
     recipient = payload.get("recipient")
     purpose = payload.get("purpose")
     encrypted_token = payload.get("encrypted_token")
-    if not recipient or purpose not in {"email_verification", "password_reset"} or not encrypted_token:
+    if not recipient or purpose not in {"email_verification", "password_reset", "admin_password_reset"} or not encrypted_token:
         raise ValueError("Authentication email outbox payload is invalid.")
 
     token = decrypt_auth_email_token(encrypted_token)
@@ -232,12 +232,20 @@ def _build_message(event: OutboxEvent, config=settings) -> EmailMessage:
             "email address. Open your PaySplit app and submit it to the email "
             "verification endpoint."
         )
-    else:
+    elif purpose == "password_reset":
         subject = "Reset your PaySplit password"
         instruction = (
             "Use the one-time token below to reset your password. "
             "Submit it to POST /api/v1/auth/reset-password using the "
             "password-reset request schema."
+        )
+    else:
+        subject = "PaySplit administrator password recovery"
+        instruction = (
+            "A password recovery was requested for your administrator account. "
+            "Use this one-time token with POST /api/v1/admin/password/reset "
+            "and your current authenticator-app MFA code. "
+            "If you did not request this, contact your security administrator."
         )
 
     message = EmailMessage()

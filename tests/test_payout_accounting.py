@@ -212,11 +212,11 @@ def test_successful_payout_cannot_be_failed(client):
         db.close()
 
 
-def test_hepaid_success_books_provider_fee_and_reversal_retains_it(client):
+def test_monnify_success_books_provider_fee_and_reversal_retains_it(client):
     db = TestingSessionLocal()
     try:
         execution, allocation, beneficiary, salary_ledger = _prepared_payout(db)
-        beneficiary.payout_provider = "hepaid"
+        beneficiary.payout_provider = "monnify"
         beneficiary.provider_recipient_status = "not_required"
         beneficiary.provider_recipient_code = None
         payout = reserve_beneficiary_payout(
@@ -227,7 +227,7 @@ def test_hepaid_success_books_provider_fee_and_reversal_retains_it(client):
 
         payout = settle_successful_payout(
             db, payout_transfer_id=payout.id,
-            provider_transfer_code="hepaid-transfer-id",
+            provider_transfer_code="monnify-transfer-id",
             provider_fee_minor=250,
         )
         db.commit()
@@ -247,7 +247,7 @@ def test_hepaid_success_books_provider_fee_and_reversal_retains_it(client):
 
         payout = reverse_successful_payout(
             db, payout_transfer_id=payout.id,
-            provider_reversal_reference="hepaid-transfer-id",
+            provider_reversal_reference="monnify-transfer-id",
         )
         db.commit()
         assert payout.status == PayoutTransferStatus.REVERSED

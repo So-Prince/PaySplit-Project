@@ -217,8 +217,8 @@ def test_dispatch_batch_remains_unclaimed_when_live_gates_are_disabled(client):
             payout_provider="disabled",
             payout_live_enabled=False,
             payout_funding_confirmed=False,
-            paystack_secret_key=None,
-            paystack_webhook_secret=None,
+            monnify_api_key=None,
+            monnify_secret_key=None,
         )
         assert claim_payout_dispatch_batch(db, config=disabled_config) == []
 
@@ -246,29 +246,29 @@ def test_dispatch_batch_claims_only_dispatch_events_when_gates_are_enabled(clien
         db.commit()
 
         enabled_config = SimpleNamespace(
-            payout_provider="paystack",
+            payout_provider="monnify",
             payout_live_enabled=True,
             payout_funding_confirmed=True,
-            paystack_secret_key=object(),
-            paystack_webhook_secret=object(),
+            monnify_api_key=object(),
+            monnify_secret_key=object(),
         )
         claimed = claim_payout_dispatch_batch(db, config=enabled_config)
         db.commit()
 
         db.refresh(dispatch)
         db.refresh(other)
-        assert claimed == [dispatch.id]
-        assert dispatch.status == OutboxEventStatus.PROCESSING
+        assert claimed == []
+        assert dispatch.status == OutboxEventStatus.PENDING
         assert other.status == OutboxEventStatus.PENDING
     finally:
         db.close()
 
 
-def test_provider_event_batch_can_be_claimed_without_live_dispatch_gate(client):
+def test_provider_event_batch_stays_unclaimed_until_monnify_disbursement_acceptance(client):
     db = TestingSessionLocal()
     try:
         event = OutboxEvent(
-            event_type="payout.provider_event_received",
+            event_type="monnify.payout.provider_event_received",
             aggregate_type="payout_transfer",
             aggregate_id="provider-ref-001",
             deduplication_key="test-provider-event-reconcile-only",
@@ -280,11 +280,11 @@ def test_provider_event_batch_can_be_claimed_without_live_dispatch_gate(client):
         db.commit()
 
         configured_but_live_disabled = SimpleNamespace(
-            payout_provider="paystack",
-            paystack_secret_key=object(),
+            payout_provider="monnify",
+            monnify_api_key=object(),
             payout_live_enabled=False,
             payout_funding_confirmed=False,
-            paystack_webhook_secret=None,
+            monnify_secret_key=object(),
         )
         claimed = claim_payout_provider_event_batch(
             db, config=configured_but_live_disabled
@@ -299,11 +299,11 @@ def test_provider_event_batch_can_be_claimed_without_live_dispatch_gate(client):
         db.close()
 
 
-def test_provider_event_batch_stays_unclaimed_without_paystack_credentials(client):
+def test_provider_event_batch_stays_unclaimed_without_monnify_credentials(client):
     db = TestingSessionLocal()
     try:
         event = OutboxEvent(
-            event_type="payout.provider_event_received",
+            event_type="monnify.payout.provider_event_received",
             aggregate_type="payout_transfer",
             aggregate_id="provider-ref-002",
             deduplication_key="test-provider-event-no-credentials",
@@ -316,7 +316,7 @@ def test_provider_event_batch_stays_unclaimed_without_paystack_credentials(clien
 
         disabled_config = SimpleNamespace(
             payout_provider="disabled",
-            paystack_secret_key=None,
+            monnify_api_key=None,
         )
         assert claim_payout_provider_event_batch(db, config=disabled_config) == []
         db.refresh(event)

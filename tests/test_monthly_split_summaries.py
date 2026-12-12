@@ -73,3 +73,9 @@ def test_month_window_validates_year_and_month():
 
     with pytest.raises(ValueError):
         _month_window(2026, 13)
+
+
+def test_in_process_scheduler_skips_non_postgresql_test_database():
+    from app.workers.monthly_split_summaries import run_previous_month_summary_once
+
+    assert run_previous_month_summary_once(session_factory=TestingSessionLocal) == {"skipped": 1}

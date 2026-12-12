@@ -256,3 +256,23 @@ def test_worker_suppresses_queued_optional_email_after_customer_opts_out(monkeyp
         assert event.payload == {"delivery": "suppressed_by_preference"}
     finally:
         db.close()
+
+
+
+def test_build_admin_password_recovery_email_uses_encrypted_single_use_token(monkeypatch):
+    monkeypatch.setattr(emails, "decrypt_auth_email_token", lambda value: "admin-one-time-token")
+    event = SimpleNamespace(
+        id=77,
+        payload={
+            "recipient": "admin@example.test",
+            "purpose": "admin_password_reset",
+            "encrypted_token": "ciphertext",
+        },
+    )
+    config = SimpleNamespace(smtp_from_email="noreply@example.test")
+    message = emails._build_message(event, config)
+    assert message["To"] == "admin@example.test"
+    assert message["Subject"] == "PaySplit administrator password recovery"
+    assert "admin-one-time-token" in message.get_content()
+    assert "authenticator-app MFA code" in message.get_content()
+    assert "/api/v1/admin/password/reset" in message.get_content()

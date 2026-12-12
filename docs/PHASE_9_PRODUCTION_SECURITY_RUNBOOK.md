@@ -51,7 +51,7 @@ Before rollout, test grants using actual application operations and negative tes
 
 ## 2. Secrets and key lifecycle
 
-Store production secrets in a managed secret store. Restrict retrieval to the service identity that needs each secret. Keep distinct keys for JWT signing, database access, HePaid API/webhook, salary-account encryption, admin MFA encryption, and rate-limit HMAC derivation.
+Store production secrets in a managed secret store. Restrict retrieval to the service identity that needs each secret. Keep distinct keys for JWT signing, database access, Monnify Sandbox API/secret and webhook, salary-account encryption, admin MFA encryption, and rate-limit HMAC derivation.
 
 Required operational controls:
 

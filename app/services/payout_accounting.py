@@ -297,8 +297,8 @@ def settle_successful_payout(
     payout = _load_payout(db, payout_transfer_id)
     if provider_fee_minor < 0:
         raise PayoutAccountingError("Provider fee cannot be negative.")
-    if payout.provider != "hepaid" and provider_fee_minor:
-        raise PayoutAccountingError("Only the HePaid adapter may report a provider fee in this integration.")
+    if payout.provider not in {"hepaid", "monnify"} and provider_fee_minor:
+        raise PayoutAccountingError("Only a supported provider adapter may report a verified provider fee.")
     if payout.status in {PayoutTransferStatus.FAILED, PayoutTransferStatus.REVERSED}:
         raise PayoutAccountingError("A failed or reversed payout cannot be settled.")
     if payout.journal_transaction_id is not None:
@@ -312,9 +312,7 @@ def settle_successful_payout(
 
     _, _, payable = _load_reservation(db, payout)
     clearing_code = (
-        f"hepaid-clearing:{payout.currency_code.lower()}"
-        if payout.provider == "hepaid"
-        else f"paystack-clearing:{payout.currency_code.lower()}"
+        f"{payout.provider}-clearing:{payout.currency_code.lower()}"
     )
     provider_clearing = _platform_account(
         db,

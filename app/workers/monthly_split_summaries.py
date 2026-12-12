@@ -3,7 +3,7 @@ import calendar
 import logging
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal
@@ -158,6 +158,42 @@ def _previous_month(now: datetime) -> tuple[int, int]:
     if now.month == 1:
         return now.year - 1, 12
     return now.year, now.month - 1
+
+
+
+def run_previous_month_summary_once(
+    *,
+    session_factory=SessionLocal,
+    now: datetime | None = None,
+) -> dict[str, int]:
+    """Generate the previous UTC month's summary under a PostgreSQL transaction lock.
+
+    The API process calls this periodically, avoiding a separately billed cron
+    service. A transaction-scoped advisory lock prevents multiple web instances
+    from running the monthly batch concurrently. The notification deduplication
+    key makes retries after restarts safe.
+    """
+    db = session_factory()
+    try:
+        if db.get_bind().dialect.name != "postgresql":
+            logger.info("Monthly summary scheduler skipped: PostgreSQL is required for its distributed lock.")
+            return {"skipped": 1}
+        lock_acquired = db.execute(
+            text("SELECT pg_try_advisory_xact_lock(:lock_key)"),
+            {"lock_key": 7429012401},
+        ).scalar()
+        if not lock_acquired:
+            db.rollback()
+            return {"skipped": 1}
+        year, month = _previous_month(now or datetime.now(timezone.utc))
+        result = generate_monthly_split_summaries(db, year=year, month=month)
+        db.commit()
+        return result
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
 
 
 def main() -> None:
