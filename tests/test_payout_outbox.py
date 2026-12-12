@@ -42,9 +42,9 @@ def test_claim_marks_ready_event_processing_and_increments_attempt(client):
         db.commit()
 
         db.refresh(event)
-        assert claimed == []
-        assert event.status == OutboxEventStatus.PENDING
-        assert event.attempts == 0
+        assert claimed == [event.id]
+        assert event.status == OutboxEventStatus.PROCESSING
+        assert event.attempts == 1
         assert event.locked_at is not None
     finally:
         db.close()
