@@ -232,12 +232,20 @@ def _build_message(event: OutboxEvent, config=settings) -> EmailMessage:
             "email address. Open your PaySplit app and submit it to the email "
             "verification endpoint."
         )
-    else:
+    elif purpose == "password_reset":
         subject = "Reset your PaySplit password"
         instruction = (
             "Use the one-time token below to reset your password. "
             "Submit it to POST /api/v1/auth/reset-password using the "
             "password-reset request schema."
+        )
+    else:
+        subject = "PaySplit administrator password recovery"
+        instruction = (
+            "A password recovery was requested for your administrator account. "
+            "Use this one-time token with POST /api/v1/admin/password/reset "
+            "and your current authenticator-app MFA code. "
+            "If you did not request this, contact your security administrator."
         )
 
     message = EmailMessage()
