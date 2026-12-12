@@ -76,3 +76,42 @@ def test_dojah_rejects_unsafe_provider_code_and_request_id():
     assert error.value.status_code == 403
     assert error.value.provider_code is None
     assert error.value.request_id is None
+
+
+
+def test_dojah_get_verification_uses_sandbox_and_reference_id():
+    seen = {}
+
+    def handler(request):
+        seen["method"] = request.method
+        seen["url"] = str(request.url)
+        seen["authorization"] = request.headers["Authorization"]
+        seen["app_id"] = request.headers["AppId"]
+        return httpx.Response(
+            200,
+            json={
+                "reference_id": "DJ-REF-123456",
+                "verification_status": "Completed",
+                "status": True,
+                "id_type": "BVN",
+                "data": {
+                    "government_data": {"status": True, "data": {"bvn": {}}},
+                    "selfie": {"status": True, "data": {}},
+                },
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        provider = DojahIdentityProvider(
+            app_id="test-app",
+            secret_key="test-secret",
+            client=client,
+        )
+        result = provider.get_verification(reference_id="DJ-REF-123456")
+
+    assert seen["method"] == "GET"
+    assert seen["url"].startswith("https://sandbox.dojah.io/api/v1/kyc/verification?")
+    assert "reference_id=DJ-REF-123456" in seen["url"]
+    assert seen["authorization"] == "test-secret"
+    assert seen["app_id"] == "test-app"
+    assert result["verification_status"] == "Completed"

@@ -35,7 +35,7 @@ def _safe_request_id(response: httpx.Response) -> str | None:
 
 
 class DojahProviderError(RuntimeError):
-    """Raised when Dojah cannot create a valid hosted verification session."""
+    """Raised when Dojah rejects a request or returns an invalid response."""
 
     def __init__(
         self,
@@ -80,6 +80,18 @@ class DojahIdentityProvider:
         self.client = client
         self.timeout_seconds = timeout_seconds
 
+    @property
+    def _request(self):
+        return self.client.request if self.client else httpx.request
+
+    def _headers(self) -> dict[str, str]:
+        # Dojah requires the raw secret in Authorization, not a Bearer token.
+        return {
+            "Authorization": self.secret_key,
+            "AppId": self.app_id,
+            "Content-Type": "application/json",
+        }
+
     def initiate_verification(
         self,
         *,
@@ -98,16 +110,11 @@ class DojahIdentityProvider:
         ):
             raise ValueError("Invalid Dojah KYC session configuration.")
 
-        request = self.client.request if self.client else httpx.request
         try:
-            response = request(
+            response = self._request(
                 "POST",
                 f"{self.base_url}/api/v1/kyc/verification/initiate",
-                headers={
-                    "Authorization": self.secret_key,
-                    "AppId": self.app_id,
-                    "Content-Type": "application/json",
-                },
+                headers=self._headers(),
                 json={
                     "widget_id": widget_id,
                     "type": f"{identity_kind}_with_selfie",
@@ -158,3 +165,37 @@ class DojahIdentityProvider:
             "url": f"https://identity.dojah.io/verify/{safe_ucode}",
             "sandbox": self.base_url == "https://sandbox.dojah.io",
         }
+
+    def get_verification(self, *, reference_id: str) -> dict:
+        """Fetch a Dojah EasyOnboard result; callers must discard raw identity data."""
+        if not reference_id or len(reference_id) > 255:
+            raise ValueError("Invalid Dojah verification reference.")
+
+        try:
+            response = self._request(
+                "GET",
+                f"{self.base_url}/api/v1/kyc/verification",
+                headers=self._headers(),
+                params={"reference_id": reference_id},
+                timeout=self.timeout_seconds,
+            )
+            response.raise_for_status()
+            body = response.json()
+        except httpx.HTTPStatusError as exc:
+            provider_response = exc.response
+            raise DojahProviderError(
+                "Dojah rejected the verification lookup request.",
+                status_code=provider_response.status_code,
+                provider_code=_safe_provider_code(provider_response),
+                request_id=_safe_request_id(provider_response),
+            ) from exc
+        except (httpx.HTTPError, ValueError) as exc:
+            raise DojahProviderError(
+                "Dojah verification lookup is temporarily unavailable."
+            ) from exc
+
+        if not isinstance(body, dict):
+            raise DojahProviderError("Dojah returned an invalid verification result.")
+        # EasyOnboard returns its result at the top level. Never return or log
+        # this payload directly from the API; it can contain identity data/URLs.
+        return body

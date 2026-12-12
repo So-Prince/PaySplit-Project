@@ -22,18 +22,28 @@ router = APIRouter(prefix="/webhooks/dojah", tags=["Dojah KYC Webhooks"])
 def verify_dojah_signature(
     raw_body: bytes,
     received_signature: str | None,
-    secret: str,
+    webhook_secret: str,
+    received_signature_v2: str | None = None,
+    api_secret: str = "",
 ) -> bool:
-    """Verify Dojah's bare-hex HMAC-SHA256 over the exact raw request body."""
-    if not received_signature or not secret:
-        return False
+    """Verify either documented Dojah signature format in constant time."""
+    if received_signature and webhook_secret:
+        expected = hmac.new(
+            webhook_secret.encode("utf-8"),
+            raw_body,
+            hashlib.sha256,
+        ).hexdigest()
+        if hmac.compare_digest(expected, received_signature):
+            return True
 
-    expected = hmac.new(
-        secret.encode("utf-8"),
-        raw_body,
-        hashlib.sha256,
-    ).hexdigest()
-    return hmac.compare_digest(expected, received_signature)
+    # Dojah's v2 signature is SHA256(api_secret), not HMAC and not the
+    # subscription webhook secret. Keep the two credentials distinct.
+    if received_signature_v2 and api_secret:
+        expected_v2 = hashlib.sha256(api_secret.encode("utf-8")).hexdigest()
+        if hmac.compare_digest(expected_v2, received_signature_v2):
+            return True
+
+    return False
 
 
 def _step_succeeded(data: dict, step_name: str) -> bool:
@@ -48,6 +58,10 @@ async def receive_dojah_webhook(
         default=None,
         alias="x-dojah-signature",
     ),
+    x_dojah_signature_v2: str | None = Header(
+        default=None,
+        alias="x-dojah-signature-v2",
+    ),
     db: Session = Depends(get_db),
 ):
     raw_body = await request.body()
@@ -56,10 +70,17 @@ async def receive_dojah_webhook(
         if settings.dojah_webhook_secret
         else ""
     )
+    api_secret = (
+        settings.dojah_secret_key.get_secret_value()
+        if settings.dojah_secret_key
+        else ""
+    )
     if not verify_dojah_signature(
         raw_body,
         x_dojah_signature,
         webhook_secret,
+        x_dojah_signature_v2,
+        api_secret,
     ):
         raise HTTPException(401, "Invalid Dojah webhook signature.")
 
@@ -166,16 +187,23 @@ async def receive_dojah_webhook(
 
     elif verification_state == "Completed":
         # Dojah's KYC widget payload uses one data key per configured flow
-        # step. The government-ID step is commonly "id"; retain aliases for
-        # widget configurations that name it "government_data", "bvn" or "nin".
-        identity_step_names = (
-            "id",
-            "government_data",
-            record.identity_type.value,
+        # step. BVN/NIN government-data lookup and liveness are separate checks.
+        # A generic document-upload "id" step must never substitute for the
+        # government-data result.
+        government_data = data.get("government_data")
+        government_data_payload = (
+            government_data.get("data")
+            if isinstance(government_data, dict)
+            else None
         )
-        identity_check_succeeded = any(
-            _step_succeeded(data, step_name)
-            for step_name in identity_step_names
+        identity_key = record.identity_type.value
+        identity_result_present = (
+            isinstance(government_data_payload, dict)
+            and identity_key in government_data_payload
+        )
+        identity_check_succeeded = (
+            _step_succeeded(data, "government_data")
+            and identity_result_present
         )
         selfie_check_succeeded = _step_succeeded(data, "selfie")
 

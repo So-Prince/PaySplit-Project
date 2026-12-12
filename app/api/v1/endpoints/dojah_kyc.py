@@ -47,6 +47,181 @@ def _latest_dojah_verification(db: Session, user_id: int) -> VerificationRecord 
 
 
 @router.post(
+    "/me/refresh",
+    response_model=VerificationRecordResponse,
+    status_code=status.HTTP_200_OK,
+)
+def refresh_my_dojah_verification(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Fetch the authenticated user's result from Dojah and sync safe status only."""
+    allowed, retry_after = consume_rate_limit(
+        db,
+        policy="dojah_kyc_refresh",
+        client_host=f"user:{current_user.id}",
+        limit=10,
+        window_seconds=3600,
+    )
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many verification status refresh requests.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    record = db.scalar(
+        select(VerificationRecord)
+        .where(
+            VerificationRecord.user_id == current_user.id,
+            VerificationRecord.provider_name == "dojah",
+        )
+        .order_by(VerificationRecord.created_at.desc(), VerificationRecord.id.desc())
+        .limit(1)
+        .with_for_update()
+    )
+    if record is None or not record.provider_reference:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="There is no initiated Dojah verification to refresh.",
+        )
+
+    if record.status in {
+        VerificationStatus.APPROVED,
+        VerificationStatus.REJECTED,
+        VerificationStatus.ACTION_REQUIRED,
+        VerificationStatus.REVERIFICATION_REQUIRED,
+    }:
+        return VerificationRecordResponse.model_validate(record)
+
+    app_id = settings.dojah_app_id or ""
+    secret_key = (
+        settings.dojah_secret_key.get_secret_value()
+        if settings.dojah_secret_key
+        else ""
+    )
+    if not app_id or not secret_key:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Dojah Sandbox is not configured.",
+        )
+
+    provider = DojahIdentityProvider(
+        app_id=app_id,
+        secret_key=secret_key,
+        base_url=settings.dojah_base_url,
+    )
+    try:
+        result = provider.get_verification(reference_id=record.provider_reference)
+    except DojahProviderError as exc:
+        logger.warning(
+            "Dojah result lookup failed: http_status=%s provider_code=%s request_id=%s",
+            exc.status_code,
+            exc.provider_code,
+            exc.request_id,
+        )
+        if exc.status_code == 404:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Dojah has not published a result for this verification yet.",
+            ) from exc
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Dojah Sandbox could not return the verification result.",
+        ) from exc
+
+    if result.get("reference_id") != record.provider_reference:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Dojah returned a result for a different verification reference.",
+        )
+
+    verification_state = result.get("verification_status")
+    if not isinstance(verification_state, str):
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Dojah returned an incomplete verification result.",
+        )
+
+    data = result.get("data")
+    if not isinstance(data, dict):
+        data = {}
+
+    # Normalize provider output into PaySplit's state machine. Never persist
+    # BVN/NIN values, names, image URLs, PDFs, or the raw provider payload.
+    record.provider_status = verification_state[:100]
+    record.decision_at = datetime.now(timezone.utc)
+
+    if verification_state == "Ongoing":
+        record.status = VerificationStatus.IN_PROGRESS
+        record.liveness_status = LivenessStatus.IN_PROGRESS
+    elif verification_state == "Pending":
+        record.status = VerificationStatus.PENDING_REVIEW
+        record.liveness_status = LivenessStatus.PENDING_REVIEW
+    elif verification_state == "Abandoned":
+        record.status = VerificationStatus.ACTION_REQUIRED
+        record.liveness_status = LivenessStatus.ACTION_REQUIRED
+        record.failure_reason_code = "verification_abandoned"
+    elif verification_state == "Failed":
+        record.status = VerificationStatus.REJECTED
+        record.liveness_status = LivenessStatus.REJECTED
+        record.failure_reason_code = "provider_verification_failed"
+    elif verification_state == "Completed":
+        government_step = data.get("government_data")
+        government_data = (
+            government_step.get("data")
+            if isinstance(government_step, dict)
+            else None
+        )
+        identity_key = record.identity_type.value
+        identity_passed = (
+            isinstance(government_step, dict)
+            and government_step.get("status") is True
+            and isinstance(government_data, dict)
+            and identity_key in government_data
+        )
+        selfie_step = data.get("selfie")
+        selfie_passed = (
+            isinstance(selfie_step, dict)
+            and selfie_step.get("status") is True
+        )
+        configured_steps_passed = all(
+            step.get("status") is True
+            for step in data.values()
+            if isinstance(step, dict) and "status" in step
+        )
+        aml = result.get("aml")
+        aml_passed = not (isinstance(aml, dict) and aml.get("status") is False)
+        if (
+            result.get("status") is True
+            and str(result.get("id_type") or "").lower() == identity_key
+            and identity_passed
+            and selfie_passed
+            and configured_steps_passed
+            and aml_passed
+        ):
+            record.status = VerificationStatus.APPROVED
+            record.liveness_status = LivenessStatus.APPROVED
+            record.failure_reason_code = None
+        elif isinstance(selfie_step, dict) and selfie_step.get("status") is False:
+            record.status = VerificationStatus.REJECTED
+            record.liveness_status = LivenessStatus.REJECTED
+            record.failure_reason_code = "liveness_failed"
+        else:
+            record.status = VerificationStatus.PENDING_REVIEW
+            record.liveness_status = LivenessStatus.PENDING_REVIEW
+            record.failure_reason_code = "incomplete_provider_evidence"
+    else:
+        record.status = VerificationStatus.PENDING_REVIEW
+        record.liveness_status = LivenessStatus.PENDING_REVIEW
+        record.failure_reason_code = "unmapped_provider_status"
+
+    db.commit()
+    db.refresh(record)
+    return VerificationRecordResponse.model_validate(record)
+
+
+@router.post(
     "/hosted-link",
     response_model=HostedVerificationLinkResponse,
     status_code=status.HTTP_201_CREATED,
