@@ -216,6 +216,7 @@ def admin_customer_summary(
         )
         .order_by(VerificationRecord.created_at.desc(), VerificationRecord.id.desc())
         .limit(1)
+        .correlate(User)
         .scalar_subquery()
     )
     verified = int(db.scalar(
