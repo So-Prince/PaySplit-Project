@@ -8,24 +8,8 @@ DISPATCH_EVENT_TYPE = "payout.dispatch_requested"
 
 
 def payout_dispatch_enabled(config=settings) -> bool:
-    """
-    Return True only when all existing live payout gates are explicitly met.
-
-    This is a worker safety check in addition to configuration validation.
-    It deliberately does not infer funding readiness from a reserved ledger
-    balance or from the existence of a Paystack API key.
-    """
-    provider_ready = (
-        config.payout_provider == "monnify"
-        and config.monnify_api_key is not None
-        and config.monnify_secret_key is not None
-    )
-    return bool(
-        provider_ready
-        and config.payout_live_enabled
-        and config.payout_funding_confirmed
-
-    )
+    """Payout dispatch stays disabled until the Monnify adapter is accepted."""
+    return False
 
 
 def claim_payout_dispatch_batch(
