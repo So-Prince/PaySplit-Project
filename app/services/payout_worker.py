@@ -53,7 +53,7 @@ def claim_payout_provider_event_batch(
     Claim provider webhook events for read-only verification/reconciliation.
 
     Unlike transfer dispatch, reconciliation does not require the live
-    dispatch/funding flags. It requires only the Paystack adapter to be
+    dispatch/funding flags. It requires only the Monnify credentials to be
     configured so an already-received event can be verified safely.
     """
     configured = (
