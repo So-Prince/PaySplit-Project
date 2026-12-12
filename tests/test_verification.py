@@ -361,6 +361,21 @@ def test_dojah_webhook_accepts_payload_without_optional_widget_id(client):
     assert record.liveness_status == LivenessStatus.APPROVED
 
 
+def test_dojah_webhook_accepts_documented_minimal_event_without_optional_context(client):
+    _, reference, _ = create_verification()
+    event = make_event(reference, "unused")
+    event.pop("metadata")
+    event.pop("widget_id")
+    event.pop("id_type")
+
+    response = signed_webhook(client, event)
+
+    assert response.status_code == 200
+    record = get_record_by_reference(reference)
+    assert record.status == VerificationStatus.APPROVED
+    assert record.liveness_status == LivenessStatus.APPROVED
+
+
 def test_dojah_completed_with_failed_configured_step_does_not_approve(client):
     _, reference, customer = create_verification()
     event = make_event(reference, customer)
