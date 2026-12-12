@@ -16,22 +16,15 @@ def payout_dispatch_enabled(config=settings) -> bool:
     balance or from the existence of a Paystack API key.
     """
     provider_ready = (
-        config.payout_provider == "paystack"
-        and config.paystack_secret_key is not None
-        and config.paystack_webhook_secret is not None
-    ) or (
-        config.payout_provider == "hepaid"
-        and config.hepaid_secret_key is not None
-        and config.hepaid_webhook_secret is not None
+        config.payout_provider == "monnify"
+        and config.monnify_api_key is not None
+        and config.monnify_secret_key is not None
     )
     return bool(
         provider_ready
         and config.payout_live_enabled
         and config.payout_funding_confirmed
-        and (
-            config.payout_provider != "hepaid"
-            or config.hepaid_balance_held_settlement_confirmed
-        )
+
     )
 
 
@@ -80,9 +73,9 @@ def claim_payout_provider_event_batch(
     configured so an already-received event can be verified safely.
     """
     configured = (
-        config.payout_provider == "hepaid" and config.hepaid_secret_key is not None
-    ) or (
-        config.payout_provider == "paystack" and config.paystack_secret_key is not None
+        config.payout_provider == "monnify"
+        and config.monnify_api_key is not None
+        and config.monnify_secret_key is not None
     )
     if not configured:
         return []
