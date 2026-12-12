@@ -79,22 +79,22 @@ def apply_verified_transfer(
     )
 
     if provider_status == "reversed":
-        if payout.provider != "hepaid":
+        if payout.provider not in {"hepaid", "monnify"}:
             raise PayoutReconciliationError(
                 "reversal evidence for this legacy provider requires the operator reconciliation workflow."
             )
         if not provider_transfer.provider_code:
             raise PayoutReconciliationError(
-                "HePaid reversal response has no authoritative transfer identifier."
+                "Provider reversal response has no authoritative transfer identifier."
             )
-        # HePaid documents that a reversal returns the transfer amount but
+        # The provider reversal response returns the transfer amount but
         # retains the fee. If the reversal event arrives before the success
         # event, first book the verified payout and its fee, then reverse only
         # the amount. This preserves the retained fee as an expense.
         try:
             from app.services.payout_accounting import reverse_successful_payout
             if payout.status == PayoutTransferStatus.SUCCESSFUL and payout.provider_fee_minor != provider_transfer.fee_minor:
-                raise PayoutReconciliationError("HePaid reversal fee does not match the settled payout fee.")
+                raise PayoutReconciliationError("Provider reversal fee does not match the settled payout fee.")
             if payout.status == PayoutTransferStatus.REVERSED:
                 return reverse_successful_payout(
                     db,
