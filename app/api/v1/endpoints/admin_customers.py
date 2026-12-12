@@ -31,6 +31,7 @@ from app.schemas.admin_customers import (
     AdminSalaryTransactionDetail,
     AdminSalaryTransactionItem,
     AdminSalaryTransactionPage,
+    AdminSplitExecutionPage,
 )
 from app.services.admin_audit import record_admin_audit
 from app.api.v1.endpoints.admin import (
