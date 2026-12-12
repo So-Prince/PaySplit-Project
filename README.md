@@ -191,6 +191,7 @@ Workers support bounded one-cycle execution with `--once` and controlled polling
 ```bash
 python -m app.workers.emails --once
 python -m app.workers.monnify_salary_reconciliation --limit 20
+python -m app.workers.monnify_collections --once --batch-size 20
 python -m app.workers.payouts --once
 ```
 
