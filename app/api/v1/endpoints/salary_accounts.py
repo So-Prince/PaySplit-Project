@@ -33,7 +33,7 @@ from app.schemas.salary_account import (
     SalarySettingsResponse,
     SalarySettingsUpdateRequest,
     PaystackDvaValidationRequest,
-    HePaidVirtualAccountIdentityRequest,
+    MonnifyDvaIdentityRequest,
 )
 from app.services.salary_accounts import (
     get_current_salary_account,
@@ -285,7 +285,7 @@ def update_salary_account_settings(
     status_code=status.HTTP_202_ACCEPTED,
 )
 def create_provisioning_request(
-    provisioning_details: PaystackDvaValidationRequest | HePaidVirtualAccountIdentityRequest | None = None,
+    provisioning_details: MonnifyDvaIdentityRequest = None,
     idempotency_key: str = Header(
         alias="Idempotency-Key",
         min_length=16,
@@ -300,8 +300,7 @@ def create_provisioning_request(
     KYC and mandatory liveness eligibility are enforced by the
     provisioning service.
 
-    An Active HePaid virtual account is encrypted and activated from the
-    authenticated provider response.
+    A Monnify Sandbox reserved account is verified and encrypted before activation.
     """
 
     request_record = create_salary_provisioning_request(
@@ -330,7 +329,7 @@ def create_provisioning_request(
         ),
         identity_type=(
             provisioning_details.identity_type
-            if isinstance(provisioning_details, HePaidVirtualAccountIdentityRequest)
+            if isinstance(provisioning_details, MonnifyDvaIdentityRequest)
             else None
         ),
         identity_number=(
