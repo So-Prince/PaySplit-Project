@@ -115,8 +115,6 @@ def test_demo_environment_allows_only_non_live_provider_configuration():
         payout_provider="disabled",
         payout_live_enabled=False,
         payout_funding_confirmed=False,
-        hepaid_live_api_available=False,
-        hepaid_balance_held_settlement_confirmed=False,
     )
 
     assert settings.app_env == "demo"
@@ -133,21 +131,12 @@ def test_demo_environment_rejects_debug_mode():
         )
 
 
-def test_demo_environment_rejects_hepaid_payout_provider():
+def test_demo_environment_rejects_unsupported_payout_provider():
     with pytest.raises(ValidationError):
         build_settings(
             app_env="demo",
             salary_account_provider="disabled",
-            payout_provider="hepaid",
-        )
-
-
-def test_demo_environment_rejects_hepaid_credentials():
-    with pytest.raises(ValidationError):
-        build_settings(
-            app_env="demo",
-            salary_account_provider="disabled",
-            hepaid_secret_key="hp_test_sk_demo_only",
+            payout_provider="legacy_provider",
         )
 
 
