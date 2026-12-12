@@ -199,3 +199,42 @@ def test_monnify_client_lists_banks_and_validates_bank_account():
     finally:
         client.close()
         http.close()
+
+
+
+def test_monnify_client_verifies_collection_by_transaction_reference():
+    def handler(request):
+        if request.url.path == "/api/v1/auth/login":
+            return httpx.Response(200, json={
+                "requestSuccessful": True,
+                "responseBody": {"accessToken": "sandbox-token", "expiresIn": 3600},
+            })
+        assert request.url.path == "/api/v2/merchant/transactions/query"
+        assert request.url.params["transactionReference"] == "MNFY|TEST|0001"
+        return httpx.Response(200, json={
+            "requestSuccessful": True,
+            "responseBody": {
+                "transactionReference": "MNFY|TEST|0001",
+                "paymentReference": "PAY|TEST|0001",
+                "paymentStatus": "PAID",
+                "amountPaid": "100.00",
+                "settlementAmount": "100.00",
+                "currencyCode": "NGN",
+                "paidOn": "2026-12-12T10:30:00.000+0000",
+            },
+        })
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    client = MonnifyClient(
+        api_key="sandbox-key",
+        secret_key="sandbox-secret",
+        base_url="https://sandbox.monnify.com",
+        http_client=http,
+    )
+    try:
+        result = client.verify_transaction(transaction_reference="MNFY|TEST|0001")
+        assert result["paymentStatus"] == "PAID"
+        assert result["settlementAmount"] == "100.00"
+    finally:
+        client.close()
+        http.close()
