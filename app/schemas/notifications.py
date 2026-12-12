@@ -45,4 +45,6 @@ class NotificationPreferencesUpdate(BaseModel):
     def require_at_least_one_preference(self):
         if not self.model_fields_set:
             raise ValueError("At least one notification preference must be supplied.")
+        if any(value is None for value in self.model_dump(exclude_unset=True).values()):
+            raise ValueError("Notification preference values must be true or false.")
         return self
