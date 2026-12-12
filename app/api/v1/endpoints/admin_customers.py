@@ -511,6 +511,81 @@ def get_admin_customer(
 
 
 @router.get(
+    "/customers/{user_id}/split-executions",
+    response_model=AdminSplitExecutionPage,
+)
+def list_admin_customer_split_executions(
+    user_id: int,
+    request: Request,
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=10000),
+    admin=Depends(require_admin_roles(*FINANCIAL_READ_ROLES)),
+    db: Session = Depends(get_db),
+):
+    if db.get(User, user_id) is None:
+        raise HTTPException(status_code=404, detail="Customer not found.")
+
+    statement = select(SplitExecution).where(SplitExecution.user_id == user_id)
+    total = int(db.scalar(
+        select(func.count()).select_from(statement.subquery())
+    ) or 0)
+    executions = db.scalars(
+        statement.order_by(
+            SplitExecution.created_at.desc(),
+            SplitExecution.id.desc(),
+        ).offset(offset).limit(limit)
+    ).all()
+
+    items = []
+    for execution in executions:
+        allocations = db.scalars(
+            select(SplitAllocation)
+            .where(SplitAllocation.split_execution_id == execution.id)
+            .order_by(SplitAllocation.priority_snapshot, SplitAllocation.id)
+        ).all()
+        items.append({
+            "id": execution.id,
+            "salary_account_id": execution.salary_account_id,
+            "salary_receipt_transaction_id": execution.salary_receipt_transaction_id,
+            "execution_type": _enum_value(execution.execution_type),
+            "status": _enum_value(execution.status),
+            "currency_code": execution.currency_code,
+            "original_salary_minor": execution.original_salary_minor,
+            "available_minor": execution.available_minor,
+            "allocated_minor": execution.allocated_minor,
+            "remaining_minor": execution.remaining_minor,
+            "initiated_at": execution.initiated_at.isoformat(),
+            "completed_at": execution.completed_at.isoformat() if execution.completed_at else None,
+            "allocations": [{
+                "rule_name": allocation.rule_name_snapshot,
+                "allocation_type": allocation.allocation_type_snapshot,
+                "allocation_value": str(allocation.allocation_value_snapshot),
+                "priority": allocation.priority_snapshot,
+                "destination_type": allocation.destination_type,
+                "destination_name": allocation.destination_name_snapshot,
+                "requested_minor": allocation.requested_minor,
+                "available_minor": allocation.available_minor,
+                "allocated_minor": allocation.allocated_minor,
+                "status": _enum_value(allocation.status),
+                "skip_reason": allocation.skip_reason,
+            } for allocation in allocations],
+        })
+
+    _audit_read(
+        db, admin=admin, request=request,
+        action="admin.customers.split_executions.read",
+        resource="customer_split_execution_history",
+        result_count=len(items), target_id=user_id,
+    )
+    return AdminSplitExecutionPage(
+        items=items,
+        limit=limit,
+        offset=offset,
+        total=total,
+    )
+
+
+@router.get(
     "/salary-transactions",
     response_model=AdminSalaryTransactionPage,
 )
