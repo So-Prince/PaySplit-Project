@@ -135,7 +135,7 @@ def test_provider_event_verification_error_is_safely_retried(client):
         outbox_id, event_id = _claimed_provider_event(db, payout)
         provider = _VerifiedProvider(
             error=PayoutProviderError(
-                "verification unavailable", code="provider_unavailable"
+                "verification unavailable", code="provider_unavailable", retryable=True
             )
         )
 
