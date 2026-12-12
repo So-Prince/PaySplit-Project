@@ -23,6 +23,7 @@ from app.providers.dojah_identity import (
 from app.schemas.verification import (
     HostedVerificationLinkResponse,
     VerificationRecordResponse,
+    BVNLookupResponse,
 )
 from app.services.rate_limiting import consume_rate_limit, rate_limit
 
@@ -44,6 +45,90 @@ def _latest_dojah_verification(db: Session, user_id: int) -> VerificationRecord 
         .limit(1)
     )
     return db.scalar(statement)
+
+
+from app.schemas.verification import BVNLookupResponse
+
+@router.post("/bvn/lookup", response_model=BVNLookupResponse)
+def lookup_bvn(
+    payload: dict,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    _ip_limit: None = Depends(rate_limit("dojah_bvn_lookup_ip", limit=10, window_seconds=3600)),
+):
+    """Perform a direct Sandbox BVN lookup; does not claim selfie/liveness completion."""
+    import re
+    from sqlalchemy import func
+
+    if not current_user.is_active or not current_user.is_email_verified:
+        raise HTTPException(status_code=403, detail="An active, email-verified account is required.")
+    if (current_user.profile_completed_at is None or current_user.country_code != "NG"
+            or not current_user.first_name or not current_user.last_name):
+        raise HTTPException(status_code=403, detail="Complete a Nigerian profile before BVN verification.")
+    bvn = payload.get("bvn") if isinstance(payload, dict) else None
+    if not isinstance(bvn, str) or not re.fullmatch(r"\\d{11}", bvn):
+        raise HTTPException(status_code=422, detail="BVN must contain exactly 11 digits.")
+    allowed, retry_after = consume_rate_limit(
+        db, policy="dojah_bvn_lookup_user", client_host=f"user:{current_user.id}",
+        limit=3, window_seconds=3600,
+    )
+    if not allowed:
+        raise HTTPException(status_code=429, detail="Too many BVN lookup attempts.",
+                            headers={"Retry-After": str(retry_after)})
+    app_id = settings.dojah_app_id or ""
+    secret = settings.dojah_secret_key.get_secret_value() if settings.dojah_secret_key else ""
+    if not app_id or not secret or settings.dojah_env != "sandbox":
+        raise HTTPException(status_code=503, detail="Dojah Sandbox BVN lookup is not configured.")
+    provider = DojahIdentityProvider(app_id=app_id, secret_key=secret,
+                                     base_url="https://sandbox.dojah.io")
+    try:
+        result = provider.verify_bvn(bvn=bvn)
+    except DojahProviderError as exc:
+        logger.warning("Dojah BVN lookup failed: http_status=%s provider_code=%s request_id=%s",
+                       exc.status_code, exc.provider_code, exc.request_id)
+        code = exc.status_code or 503
+        if code not in {400, 401, 403, 404, 429}:
+            code = 503
+        raise HTTPException(status_code=code, detail=str(exc)) from exc
+
+    normalize = lambda value: " ".join(value.casefold().split())
+    matches = []
+    if normalize(result["first_name"]) == normalize(current_user.first_name):
+        matches.append("first_name")
+    if normalize(result["last_name"]) == normalize(current_user.last_name):
+        matches.append("last_name")
+    identity_match = len(matches) == 2
+
+    record = _latest_dojah_verification(db, current_user.id)
+    if record is None or record.status in {
+        VerificationStatus.APPROVED, VerificationStatus.REJECTED,
+        VerificationStatus.ACTION_REQUIRED, VerificationStatus.REVERIFICATION_REQUIRED,
+    }:
+        record = VerificationRecord(
+            user_id=current_user.id, country_code="NG", identity_type=IdentityType.BVN,
+            provider_name="dojah",
+        )
+        db.add(record)
+    record.provider_status = "bvn_lookup_matched" if identity_match else "bvn_lookup_mismatch"
+    record.failure_reason_code = None if identity_match else "bvn_name_mismatch"
+    record.status = VerificationStatus.PENDING_REVIEW if identity_match else VerificationStatus.REJECTED
+    record.liveness_required = True
+    record.liveness_status = LivenessStatus.NOT_STARTED
+    record.submitted_at = datetime.now(timezone.utc)
+    record.decision_at = datetime.now(timezone.utc)
+    # The direct lookup does not provide a hosted-session reference or liveness proof.
+    record.provider_reference = None
+    record.identity_reference = None
+    db.commit()
+    db.refresh(record)
+    return {
+        "verification": VerificationRecordResponse.model_validate(record),
+        "identity_match": identity_match,
+        "matched_fields": matches,
+        "liveness_required": True,
+        "message": ("BVN registry names match the profile. Liveness is still required before KYC approval."
+                    if identity_match else "BVN registry names do not match the profile. KYC was not approved."),
+    }
 
 
 @router.post(
