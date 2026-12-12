@@ -115,6 +115,12 @@ class Settings(BaseSettings):
             raise ValueError("MONNIFY_API_KEY, MONNIFY_SECRET_KEY and MONNIFY_CONTRACT_CODE must be configured together.")
         if provider == "monnify" and not all(monnify_credentials):
             raise ValueError("Monnify Sandbox credentials and contract code are required.")
+        if environment in {"production", "prod"} and (
+            provider == "monnify"
+            or payout_provider == "monnify"
+            or any(monnify_credentials)
+        ):
+            raise ValueError("Monnify Sandbox cannot be enabled or configured in production.")
         if self.payout_live_enabled or self.payout_funding_confirmed:
             raise ValueError("Live payouts and payout funding must remain disabled during the Sandbox phase.")
         self.dojah_env = self.dojah_env.strip().lower()
