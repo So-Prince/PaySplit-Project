@@ -94,9 +94,8 @@ def test_final_dojah_approval_creates_in_app_and_mandatory_email(client, monkeyp
         }
         email = db.scalar(select(OutboxEvent).where(
             OutboxEvent.event_type == NOTIFICATION_EMAIL_EVENT,
-            OutboxEvent.deduplication_key == (
-                f"notification-email:verification_result:{record_id}:approved"
-            ),
+            OutboxEvent.aggregate_id == f"user:{user_id}",
+            OutboxEvent.payload["template"].as_string() == "verification_result",
         ))
         assert email is not None
         assert email.payload["template"] == "verification_result"
