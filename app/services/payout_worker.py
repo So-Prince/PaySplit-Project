@@ -49,5 +49,13 @@ def claim_payout_provider_event_batch(
     max_attempts: int = 8,
     config=settings,
 ) -> list[int]:
-    """Do not claim disbursement events until Monnify transfer verification is accepted."""
-    return []
+    """Claim only Monnify disbursement notifications for read-only verification."""
+    if config.payout_provider != "monnify":
+        return []
+    return claim_outbox_events(
+        db,
+        limit=limit,
+        stale_after_seconds=stale_after_seconds,
+        max_attempts=max_attempts,
+        event_types=("monnify.payout.provider_event_received",),
+    )
