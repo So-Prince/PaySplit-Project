@@ -230,3 +230,19 @@ def test_customer_summary_counts_latest_approved_dojah_verification(client):
     assert payload["customers_verified"] == 1
     assert payload["customers_unverified"] == 0
     assert payload["confirmed_salary_receipts_by_currency"] == {}
+
+
+def test_admin_split_execution_history_is_paginated_and_customer_scoped(client):
+    user_id = _customer()
+    token = _admin_token(client, role="operations")
+    response = client.get(
+        f"/api/v1/admin/customers/{user_id}/split-executions?limit=10&offset=0",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    missing = client.get(
+        "/api/v1/admin/customers/999999/split-executions",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 200
+    assert response.json() == {"items": [], "limit": 10, "offset": 0, "total": 0}
+    assert missing.status_code == 404
