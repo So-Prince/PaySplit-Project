@@ -46,6 +46,60 @@ def _provider_idempotency_key(
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+def record_salary_provisioning_event(
+    db: Session,
+    *,
+    provider_name: str,
+    event_reference: str,
+    event_type: str,
+    is_simulated: bool = False,
+) -> tuple[SalaryProvisioningEvent, bool]:
+    """Persist provider event metadata once; never persist raw payloads."""
+    if not provider_name or len(provider_name) > 100:
+        raise ValueError("A valid provider name is required.")
+    if not event_reference or len(event_reference) > 150:
+        raise ValueError("A valid provider event reference is required.")
+    if not event_type or len(event_type) > 100:
+        raise ValueError("A valid provider event type is required.")
+
+    existing = db.scalar(
+        select(SalaryProvisioningEvent).where(
+            SalaryProvisioningEvent.provider_name == provider_name,
+            SalaryProvisioningEvent.event_reference == event_reference,
+        )
+    )
+    if existing is not None:
+        return existing, False
+
+    event = SalaryProvisioningEvent(
+        provider_name=provider_name,
+        event_reference=event_reference,
+        event_type=event_type,
+        is_simulated=is_simulated,
+        processing_status=(
+            SalaryProvisioningEventStatus.IGNORED
+            if is_simulated
+            else SalaryProvisioningEventStatus.RECEIVED
+        ),
+    )
+    db.add(event)
+    try:
+        db.commit()
+        db.refresh(event)
+        return event, True
+    except IntegrityError:
+        db.rollback()
+        existing = db.scalar(
+            select(SalaryProvisioningEvent).where(
+                SalaryProvisioningEvent.provider_name == provider_name,
+                SalaryProvisioningEvent.event_reference == event_reference,
+            )
+        )
+        if existing is not None:
+            return existing, False
+        raise
+
+
 def get_provisioning_request(
     db: Session,
     user_id: int,
