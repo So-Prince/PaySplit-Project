@@ -3,6 +3,8 @@ from uuid import uuid4
 from sqlalchemy import select
 
 from app.models.notification import Notification
+from app.models.payout import OutboxEvent
+from app.services.email_outbox import NOTIFICATION_EMAIL_EVENT
 from app.models.user import User
 from app.services.notifications import create_notification
 from tests.conftest import TestingSessionLocal
@@ -170,3 +172,95 @@ def test_notification_creation_is_idempotent_for_same_user_and_key(client, caplo
         ).count() == 1
     finally:
         db.close()
+
+
+
+def test_optional_salary_email_preference_suppresses_only_email(client, caplog):
+    email = "notification-preference-off@example.com"
+    headers = create_verified_user(client, caplog, email)
+    updated = client.put(
+        "/api/v1/notifications/preferences",
+        headers=headers,
+        json={"salary_received_email_enabled": False},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["salary_received_email_enabled"] is False
+
+    db = TestingSessionLocal()
+    try:
+        user = db.scalar(select(User).where(User.email == email))
+        notification = create_notification(
+            db,
+            user_id=user.id,
+            notification_type="salary_received",
+            title="Salary received",
+            body="Your salary was credited.",
+            deduplication_key="preference-off-salary-event",
+            data={"currency_code": "NGN", "amount_minor": 100000},
+        )
+        db.commit()
+        assert notification.id is not None
+        assert db.query(Notification).filter_by(
+            user_id=user.id,
+            deduplication_key="preference-off-salary-event",
+        ).count() == 1
+        assert db.query(OutboxEvent).filter(
+            OutboxEvent.event_type == NOTIFICATION_EMAIL_EVENT,
+            OutboxEvent.deduplication_key == "notification-email:preference-off-salary-event",
+        ).count() == 0
+    finally:
+        db.close()
+
+
+def test_mandatory_service_email_ignores_optional_email_preferences(client, caplog):
+    email = "notification-mandatory-email@example.com"
+    headers = create_verified_user(client, caplog, email)
+    updated = client.put(
+        "/api/v1/notifications/preferences",
+        headers=headers,
+        json={
+            "salary_received_email_enabled": False,
+            "successful_disbursement_email_enabled": False,
+            "monthly_split_summary_email_enabled": False,
+        },
+    )
+    assert updated.status_code == 200
+
+    db = TestingSessionLocal()
+    try:
+        user = db.scalar(select(User).where(User.email == email))
+        create_notification(
+            db,
+            user_id=user.id,
+            notification_type="verification_result",
+            title="Identity verification approved",
+            body="Your identity verification was approved.",
+            deduplication_key="mandatory-verification-result",
+            data={"status": "approved"},
+        )
+        db.commit()
+        event = db.scalar(select(OutboxEvent).where(
+            OutboxEvent.deduplication_key == "notification-email:mandatory-verification-result"
+        ))
+        assert event is not None
+        assert event.event_type == NOTIFICATION_EMAIL_EVENT
+        assert event.payload["template"] == "verification_result"
+    finally:
+        db.close()
+
+
+def test_notification_preferences_are_user_scoped_and_authenticated(client, caplog):
+    headers_a = create_verified_user(client, caplog, "notification-pref-a@example.com")
+    headers_b = create_verified_user(client, caplog, "notification-pref-b@example.com")
+    response = client.put(
+        "/api/v1/notifications/preferences",
+        headers=headers_a,
+        json={"monthly_split_summary_email_enabled": False},
+    )
+    assert response.status_code == 200
+    assert response.json()["monthly_split_summary_email_enabled"] is False
+    other = client.get("/api/v1/notifications/preferences", headers=headers_b)
+    assert other.status_code == 200
+    assert other.json()["monthly_split_summary_email_enabled"] is True
+    assert client.get("/api/v1/notifications/preferences").status_code == 401
+    assert client.put("/api/v1/notifications/preferences", json={}).status_code == 422
