@@ -118,11 +118,15 @@ def create_dojah_sdk_session(
 
     record = _latest_dojah_verification(db, user.id)
     if record is not None and record.status == VerificationStatus.APPROVED:
-        if record.liveness_status == LivenessStatus.APPROVED:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="KYC is already approved.",
-            )
+        detail = (
+            "KYC is already approved."
+            if record.liveness_status == LivenessStatus.APPROVED
+            else "The approved KYC record requires manual reconciliation."
+        )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=detail,
+        )
 
     if record is not None and record.status in {
         VerificationStatus.IN_PROGRESS,
