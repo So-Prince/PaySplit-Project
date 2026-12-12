@@ -1,3 +1,5 @@
+import hashlib
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -60,7 +62,10 @@ def queue_notification_email(
     if user is None or not user.is_active or not user.is_email_verified or not user.email:
         return None
 
-    deduplication_key = f"notification-email:{notification_key}"
+    deduplication_digest = hashlib.sha256(
+        f"{user_id}:{notification_key}".encode("utf-8")
+    ).hexdigest()
+    deduplication_key = f"notification-email:{deduplication_digest}"
     existing = db.scalar(
         select(OutboxEvent).where(OutboxEvent.deduplication_key == deduplication_key)
     )
