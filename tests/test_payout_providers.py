@@ -147,3 +147,25 @@ def test_monnify_wallet_balance_converts_naira_to_kobo(monkeypatch):
 
     provider = MonnifyPayoutProvider(client=FakeClient())
     assert provider.get_balance_minor(currency_code="NGN") == 123456
+
+
+
+def test_monnify_reversal_does_not_reuse_original_transfer_reference():
+    class FakeClient:
+        def get_single_transfer_summary(self, *, reference):
+            return {
+                "reference": reference,
+                "transactionReference": "MFDS-ORIGINAL-TRANSFER",
+                "status": "REVERSED",
+                "amount": "125.00",
+                "fee": "0.00",
+                "currency": "NGN",
+            }
+
+        def close(self):
+            pass
+
+    provider = MonnifyPayoutProvider(client=FakeClient())
+    result = provider.verify_transfer(reference="paysplit-transfer-123")
+    assert result.status == "reversed"
+    assert result.provider_code is None
