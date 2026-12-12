@@ -190,6 +190,7 @@ Workers support bounded one-cycle execution with `--once` and controlled polling
 
 ```bash
 python -m app.workers.emails --once
+python -m app.workers.monnify_salary_reconciliation --limit 20
 python -m app.workers.payouts --once
 ```
 
@@ -199,7 +200,7 @@ Run a worker only after its dependencies and environment configuration have been
 
 - **Monnify is the selected provider.** HePaid and Paystack are not supported providers for new PaySplit operations. Historical provider records remain available for audit and accounting.
 - Monnify credentials must be Sandbox credentials and must use `https://sandbox.monnify.com`. Live API hosts and live credentials are rejected by application configuration.
-- DVA creation is a Sandbox-only capability in the current migration stage. Incoming collection and payout flows must remain disabled until their Monnify verification, reconciliation and ledger controls pass acceptance.
+- DVA creation and read-only reconciliation are Sandbox-only capabilities in the current migration stage. The reconciliation worker can resolve an uncertain DVA by its existing reference; it never creates a second account. Incoming collection webhooks are only queued for verification and do not post salary funds. Payout dispatch remains hard-disabled until the Monnify disbursement adapter and reconciliation controls pass acceptance.
 - Incoming credits must be verified against the provider before salary credit. A virtual-account credit alone does not independently prove employer/payroll origin; the salary-identification policy remains a product/compliance decision.
 - Payouts must be funded and reconciled. Unknown provider outcomes must be reconciled by their original reference, not blindly retried.
 - Dojah live KYC requires account approval, live App ID/secret, published BVN/NIN widgets, funded wallet and a separate live webhook secret.
