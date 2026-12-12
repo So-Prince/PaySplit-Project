@@ -19,7 +19,7 @@ from tests.test_payout_accounting import _reserve
 
 
 class _DispatchProvider:
-    name = "paystack"
+    name = "monnify"
 
     def __init__(self, *, transfer=None, error=None, unexpected=False):
         self.transfer = transfer
@@ -46,11 +46,11 @@ class _DispatchProvider:
 
 def _enabled_config():
     return SimpleNamespace(
-        payout_provider="paystack",
+        payout_provider="monnify",
         payout_live_enabled=True,
         payout_funding_confirmed=True,
-        paystack_secret_key=object(),
-        paystack_webhook_secret=object(),
+        monnify_secret_key=object(),
+        monnify_webhook_secret=object(),
     )
 
 
@@ -74,11 +74,11 @@ def test_dispatch_is_not_claimed_when_live_funding_gates_are_disabled(client):
             db,
             provider=provider,
             config=SimpleNamespace(
-                payout_provider="paystack",
+                payout_provider="monnify",
                 payout_live_enabled=False,
                 payout_funding_confirmed=False,
-                paystack_secret_key=object(),
-                paystack_webhook_secret=object(),
+                monnify_secret_key=object(),
+                monnify_webhook_secret=object(),
             ),
         )
 
