@@ -118,3 +118,37 @@ def test_monnify_provider_rejects_invalid_identity(identity_type, identity_numbe
     )
     with pytest.raises(ValueError):
         provider.request_salary_account(request)
+
+
+def test_monnify_readback_failure_after_create_remains_uncertain(monkeypatch):
+    monkeypatch.setattr(
+        "app.providers.salary_accounts.monnify.settings.monnify_contract_code",
+        "contract-test",
+    )
+
+    class CreatedButUnreadableClient:
+        def __init__(self):
+            self.create_called = False
+
+        def reserve_account(self, **kwargs):
+            self.create_called = True
+
+        def get_reserved_account(self, reference):
+            raise MonnifyError("Temporary read failure", code="http_503", retryable=True)
+
+    fake = CreatedButUnreadableClient()
+    provider = MonnifySalaryAccountProvider(client=fake)
+    request = SalaryAccountProvisioningRequest(
+        user_reference="123",
+        idempotency_key="monnify-readback-uncertain",
+        currency_code="NGN",
+        email="customer@example.test",
+        first_name="Prince",
+        last_name="Test",
+        identity_type="NIN",
+        identity_number="12345678901",
+        consent_to_dva_identity_validation=True,
+    )
+    with pytest.raises(RuntimeError, match="read-back failed"):
+        provider.request_salary_account(request)
+    assert fake.create_called is True
