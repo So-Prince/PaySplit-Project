@@ -44,8 +44,8 @@ def _create_collection_outbox(db, account_reference, *, signed=True):
             "account_reference": account_reference,
             "signature_verified": signed,
         },
-        status=OutboxEventStatus.PROCESSING,
-        attempts=1,
+        status=OutboxEventStatus.PENDING,
+        attempts=0,
     )
     db.add(event)
     db.commit()
