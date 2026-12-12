@@ -31,7 +31,11 @@ Dojah REST authentication is `Authorization: <secret>` and `AppId: <app-id>`; no
 ## PaySplit flow
 Authenticated, active, email-verified Nigerian users with completed profiles call `POST /api/v1/verification/hosted-link?identity_type=bvn`. The API schema rejects `nin` until the NIN widget is ready. If a previous initiation was rejected with HTTP 401/403 (or is the legacy `initiation_unknown` record with no provider reference), the user may explicitly retry that same record with `retry_existing=true`. This reuses its verification ID and customer reference; it does not create a second audit record. Do not use this option for timeouts or ambiguous provider responses where Dojah may have created a session. PaySplit initiates `POST /api/v1/kyc/verification/initiate` and returns `https://identity.dojah.io/verify/{ucode}`. Dojah posts a `kyc_widget` event to `POST /api/v1/webhooks/dojah`. PaySplit verifies `x-dojah-signature` as HMAC-SHA256 of the exact raw body using the subscription secret. Browser callbacks and redirects are not authoritative.
 
-Approval requires Completed, top-level success, matching reference/customer correlation and identity type, successful selected ID step and selfie/liveness step, and successful status for every other configured step. If the webhook includes a widget ID, it must match the configured widget. A Completed status alone is not approval.
+Approval requires Completed, top-level success, matching reference/customer correlation and identity type, a successful government_data step containing the expected bvn/nin result, a successful selfie/liveness step, and successful status for every other configured step. A generic document-upload id step cannot substitute for government_data. If the webhook includes a widget ID, it must match the configured widget. A Completed status alone is not approval.
+
+For Swagger-based reconciliation, an authenticated user can call POST /api/v1/verification/me/refresh after a provider reference has been created. PaySplit fetches GET /api/v1/kyc/verification?reference_id=... server-to-server, normalizes only the status fields, and discards the provider response containing identity details and temporary media URLs. Terminal PaySplit decisions are not overwritten by later refreshes.
+
+Dojah currently documents both webhook signatures: x-dojah-signature (HMAC-SHA256 of the raw body using the subscription webhook secret) and x-dojah-signature-v2 (SHA256 of the API secret). PaySplit accepts either signature and uses constant-time comparison.
 
 ## Legacy verification records
 
