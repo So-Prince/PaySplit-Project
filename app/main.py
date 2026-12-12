@@ -49,6 +49,21 @@ async def run_transactional_email_worker() -> None:
         await asyncio.sleep(5)
 
 
+
+async def run_monthly_summary_scheduler() -> None:
+    """Run the previous-month summary batch daily without a separate paid cron service."""
+    if settings.app_env.lower() not in {"staging", "production", "prod"}:
+        return
+    while True:
+        try:
+            result = await asyncio.to_thread(run_previous_month_summary_once)
+            if result.get("notifications_created"):
+                logger.info("Monthly summary scheduler completed: %s", result)
+        except Exception:
+            logger.exception("Monthly summary scheduler cycle failed")
+        await asyncio.sleep(24 * 60 * 60)
+
+
 @asynccontextmanager
 async def lifespan(application: FastAPI):
     """Start and stop the email outbox consumer with the API process."""
