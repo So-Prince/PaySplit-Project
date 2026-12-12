@@ -148,6 +148,7 @@ def test_build_monthly_summary_email_uses_authoritative_aggregates():
                 "period_label": "November 2026",
                 "currency_code": "NGN",
                 "salary_received_minor": 30000000,
+                "salary_payment_count": 1,
                 "allocated_minor": 12500000,
                 "successful_disbursements_minor": 5000000,
                 "split_count": 2,
