@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     dojah_env: str = "sandbox"
     dojah_base_url: str = "https://sandbox.dojah.io"
     dojah_app_id: str | None = None
+    dojah_public_key: str | None = None
     dojah_secret_key: SecretStr | None = None
     dojah_webhook_secret: SecretStr | None = None
     dojah_bvn_widget_id: str | None = None
