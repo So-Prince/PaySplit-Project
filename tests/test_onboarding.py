@@ -218,20 +218,9 @@ def test_onboarding_status_after_kyc_is_started(
     monkeypatch,
 ):
     monkeypatch.setattr(settings, "dojah_app_id", "test-dojah-app")
-    monkeypatch.setattr(settings, "dojah_secret_key", SecretStr("test-dojah-secret"))
-    monkeypatch.setattr(settings, "dojah_webhook_secret", SecretStr("test-dojah-webhook"))
+    monkeypatch.setattr(settings, "dojah_public_key", "test-dojah-public")
     monkeypatch.setattr(settings, "dojah_bvn_widget_id", "test-bvn-widget")
-    monkeypatch.setattr(settings, "dojah_nin_widget_id", "test-nin-widget")
-    monkeypatch.setattr(settings, "dojah_base_url", "https://sandbox.dojah.io")
-    monkeypatch.setattr(
-        DojahIdentityProvider,
-        "initiate_verification",
-        lambda self, **kwargs: {
-            "reference_id": "DJ-ONBOARD-123456",
-            "url": "https://identity.dojah.io/verify/DJTEST",
-            "sandbox": True,
-        },
-    )
+    monkeypatch.setattr(settings, "dojah_env", "sandbox")
 
     headers = _register_and_login(
         client,
@@ -242,11 +231,12 @@ def test_onboarding_status_after_kyc_is_started(
     _complete_profile(client, headers)
 
     start_response = client.post(
-        "/api/v1/verification/hosted-link?identity_type=bvn",
+        "/api/v1/verification/sdk-session?identity_type=bvn",
         headers=headers,
     )
 
-    assert start_response.status_code == 201
+    assert start_response.status_code == 200
+    assert start_response.json()["widget_id"] == "test-bvn-widget"
 
     response = client.get(
         "/api/v1/onboarding/status",
@@ -257,9 +247,8 @@ def test_onboarding_status_after_kyc_is_started(
 
     data = response.json()
 
-    assert data["identity_verification"]["started"] is True
-    assert data["identity_verification"]["identity_type"] == "bvn"
-    assert data["identity_verification"]["status"] == "in_progress"
+    assert data["identity_verification"]["started"] is False
+    assert data["identity_verification"]["status"] == "not_started"
 
     assert data["financial_access"]["restricted_operations_allowed"] is False
     assert data["financial_access"]["restriction_code"] == "kyc_approval_required"
@@ -272,22 +261,9 @@ def test_legacy_ninja_record_is_preserved_but_does_not_block_dojah_migration(
     monkeypatch,
 ):
     monkeypatch.setattr(settings, "dojah_app_id", "test-dojah-app")
-    monkeypatch.setattr(settings, "dojah_secret_key", SecretStr("test-dojah-secret"))
-    monkeypatch.setattr(
-        settings, "dojah_webhook_secret", SecretStr("test-dojah-webhook")
-    )
+    monkeypatch.setattr(settings, "dojah_public_key", "test-dojah-public")
     monkeypatch.setattr(settings, "dojah_bvn_widget_id", "test-bvn-widget")
-    monkeypatch.setattr(settings, "dojah_nin_widget_id", "test-nin-widget")
-    monkeypatch.setattr(settings, "dojah_base_url", "https://sandbox.dojah.io")
-    monkeypatch.setattr(
-        DojahIdentityProvider,
-        "initiate_verification",
-        lambda self, **kwargs: {
-            "reference_id": "DJ-LEGACY-MIGRATION-123",
-            "url": "https://identity.dojah.io/verify/DJTEST",
-            "sandbox": True,
-        },
-    )
+    monkeypatch.setattr(settings, "dojah_env", "sandbox")
 
     user_id, headers = _create_user(
         email="onboarding-legacy-ninja@example.com",
@@ -310,11 +286,11 @@ def test_legacy_ninja_record_is_preserved_but_does_not_block_dojah_migration(
     assert onboarding_before.json()["financial_access"]["restricted_operations_allowed"] is False
 
     start_response = client.post(
-        "/api/v1/verification/hosted-link?identity_type=bvn",
+        "/api/v1/verification/sdk-session?identity_type=bvn",
         headers=headers,
     )
-    assert start_response.status_code == 201
-    assert start_response.json()["verification"]["provider_name"] == "dojah"
+    assert start_response.status_code == 200
+    assert start_response.json()["widget_id"] == "test-bvn-widget"
 
     db = TestingSessionLocal()
     try:
@@ -329,7 +305,8 @@ def test_legacy_ninja_record_is_preserved_but_does_not_block_dojah_migration(
             .one()
         )
         assert legacy.status == VerificationStatus.PENDING_REVIEW
-        assert current.status == VerificationStatus.IN_PROGRESS
+        assert current.status == VerificationStatus.NOT_STARTED
+        assert current.provider_status == "sdk_session_issued"
     finally:
         db.close()
 
