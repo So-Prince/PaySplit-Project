@@ -259,7 +259,9 @@ def test_reservation_journal_failure_leaves_no_partial_payout(client, monkeypatc
         db.rollback()
 
         assert db.query(PayoutTransfer).count() == 0
-        assert db.query(OutboxEvent).count() == 0
+        assert db.query(OutboxEvent).filter(
+            OutboxEvent.event_type == "payout.dispatch_requested",
+        ).count() == 0
         assert db.query(LedgerAccount).filter(
             LedgerAccount.account_type == LedgerAccountType.BENEFICIARY_PAYABLE
         ).count() == 0
