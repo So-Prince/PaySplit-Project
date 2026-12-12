@@ -139,7 +139,6 @@ def _build_notification_message(event: OutboxEvent, config=settings) -> EmailMes
             raise ValueError("Monthly summary period is invalid.")
         salary = _money_text(data, "salary_received_minor")
         allocated = _money_text(data, "allocated_minor")
-        remaining = _money_text(data, "remaining_minor")
         disbursed = _money_text(data, "successful_disbursements_minor")
         split_count = data.get("split_count")
         if isinstance(split_count, bool) or not isinstance(split_count, int) or split_count < 0:
@@ -150,7 +149,6 @@ def _build_notification_message(event: OutboxEvent, config=settings) -> EmailMes
             f"Salary received: {salary}\n"
             f"Successfully allocated: {allocated}\n"
             f"Successful beneficiary transfers: {disbursed}\n"
-            f"Salary remaining after recorded splits: {remaining}\n"
             f"Split executions: {split_count}\n\n"
             "This summary is based on PaySplit's posted financial records."
         )
@@ -203,9 +201,9 @@ def _build_message(event: OutboxEvent, config=settings) -> EmailMessage:
     message["To"] = recipient
     message["Message-ID"] = f"<paysplit-auth-{event.id}@{config.smtp_from_email.split('@')[-1]}>"
     message.set_content(
-        f"{instruction}\\n\\n"
-        f"Token: {token}\\n\\n"
-        'For email verification, use {"token": "YOUR_TOKEN"} as the request body.\\n'
+        f"{instruction}\n\n"
+        f"Token: {token}\n\n"
+        'For email verification, use {"token": "YOUR_TOKEN"} as the request body.\n'
         "If you did not request this, you can ignore this email."
     )
     return message
