@@ -180,7 +180,7 @@ def _pending_provider_event(db, payout, *, event_id):
     return outbox
 
 
-def test_provider_event_batch_claims_and_processes_events(client):
+def test_provider_event_batch_does_not_claim_until_monnify_verification_is_enabled(client):
     db = TestingSessionLocal()
     try:
         payout_id, _, _ = _reserve(db)
@@ -207,14 +207,14 @@ def test_provider_event_batch_claims_and_processes_events(client):
 
         db.refresh(payout)
         assert result == {
-            "claimed": 1,
-            "processed": 1,
+            "claimed": 0,
+            "processed": 0,
             "needs_review": 0,
             "retry_scheduled": 0,
             "failed": 0,
         }
-        assert payout.status == PayoutTransferStatus.SUCCESSFUL
-        assert provider.references == [payout.transfer_reference]
+        assert payout.status == PayoutTransferStatus.CREATED
+        assert provider.references == []
     finally:
         db.close()
 
