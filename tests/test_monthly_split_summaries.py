@@ -9,12 +9,13 @@ from app.models.split_execution import SplitExecution
 from app.services.email_outbox import NOTIFICATION_EMAIL_EVENT
 from app.workers.monthly_split_summaries import generate_monthly_split_summaries
 from tests.conftest import TestingSessionLocal
-from tests.test_incoming_payments import make_event, process
+from tests.test_incoming_payments import make_event, make_owner, process
 
 
 def test_monthly_summary_uses_posted_salary_and_split_records_once(client):
     db = TestingSessionLocal()
     try:
+        user, salary_account = make_owner(db)
         receipt, _ = process(db, make_event(
             event_ref="monthly-summary-event",
             payment_ref="monthly-summary-payment",
