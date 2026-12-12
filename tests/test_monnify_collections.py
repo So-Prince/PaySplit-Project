@@ -138,10 +138,16 @@ def test_unsigned_sandbox_webhook_never_credits_salary(client, monkeypatch):
 
         result = run_monnify_collection_verification_batch(db, provider=verifier)
         assert result["needs_review"] == 1
-        assert verifier.references == []
+        assert verifier.references == ["MNFY|SANDBOX|COLLECTION|1001"]
+        record = db.scalar(select(IncomingPaymentEvent).where(
+            IncomingPaymentEvent.provider_name == "monnify"
+        ))
+        assert record is not None
+        assert record.processing_status == PaymentEventStatus.NEEDS_REVIEW
+        assert "Unsigned Monnify Sandbox webhook" in record.processing_error
         assert db.query(JournalTransaction).filter_by(source_system="monnify").count() == 0
         db.refresh(outbox)
-        assert outbox.status == OutboxEventStatus.FAILED
+        assert outbox.status == OutboxEventStatus.COMPLETED
     finally:
         db.close()
 
