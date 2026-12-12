@@ -109,6 +109,7 @@ def make_event(reference, customer_reference, *, state="Completed", identity_typ
         "widget_id": BVN_WIDGET if identity_type == "bvn" else NIN_WIDGET,
         "metadata": {"customer_id": customer_reference},
         "data": data,
+        "aml": {"status": True},
     }
 
 
