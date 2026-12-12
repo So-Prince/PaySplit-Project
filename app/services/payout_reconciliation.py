@@ -25,6 +25,10 @@ _PENDING_PROVIDER_STATUSES = {
     "pending",
     "processing",
     "otp",
+    "pending_authorization",
+    "otp_email_dispatch_failed",
+    "awaiting_processing",
+    "in_progress",
     "received",
     "queued",
     "blocked",
@@ -79,9 +83,9 @@ def apply_verified_transfer(
     )
 
     if provider_status == "reversed":
-        if payout.provider not in {"hepaid", "monnify"}:
+        if payout.provider != "monnify":
             raise PayoutReconciliationError(
-                "reversal evidence for this legacy provider requires the operator reconciliation workflow."
+                "reversal evidence is only supported for Monnify transfers."
             )
         if not provider_transfer.provider_code:
             raise PayoutReconciliationError(
