@@ -81,6 +81,7 @@ def record_salary_provisioning_event(
             if is_simulated
             else SalaryProvisioningEventStatus.RECEIVED
         ),
+        processed_at=utc_now() if is_simulated else None,
     )
     db.add(event)
     try:
