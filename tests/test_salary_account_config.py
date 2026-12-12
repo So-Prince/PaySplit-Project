@@ -13,6 +13,18 @@ def build_settings(**overrides):
         "salary_account_simulation_outcome": "pending",
         "salary_account_currency_code": "NGN",
         "payment_webhook_provider": "disabled",
+        "monnify_api_key": None,
+        "monnify_secret_key": None,
+        "monnify_contract_code": None,
+        "dojah_app_id": None,
+        "dojah_secret_key": None,
+        "dojah_webhook_secret": None,
+        "dojah_bvn_widget_id": None,
+        "dojah_nin_widget_id": None,
+        "smtp_host": None,
+        "smtp_username": None,
+        "smtp_password": None,
+        "smtp_from_email": None,
     }
 
     values.update(overrides)
