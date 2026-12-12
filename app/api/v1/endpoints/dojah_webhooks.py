@@ -14,6 +14,7 @@ from app.models.verification import (
     VerificationRecord,
     VerificationStatus,
 )
+from app.services.notifications import create_notification
 
 router = APIRouter(prefix="/webhooks/dojah", tags=["Dojah KYC Webhooks"])
 
@@ -214,6 +215,44 @@ async def receive_dojah_webhook(
         record.status = VerificationStatus.PENDING_REVIEW
         record.liveness_status = LivenessStatus.PENDING_REVIEW
         record.failure_reason_code = "unmapped_provider_status"
+
+    final_result = record.status in {
+        VerificationStatus.APPROVED,
+        VerificationStatus.REJECTED,
+        VerificationStatus.ACTION_REQUIRED,
+        VerificationStatus.REVERIFICATION_REQUIRED,
+    }
+    if final_result:
+        result_copy = {
+            VerificationStatus.APPROVED: (
+                "Identity verification approved",
+                "Your identity verification was approved. You can continue with the next eligible setup step.",
+            ),
+            VerificationStatus.REJECTED: (
+                "Identity verification unsuccessful",
+                "Your identity verification was not approved. Please review the next steps in PaySplit.",
+            ),
+            VerificationStatus.ACTION_REQUIRED: (
+                "Action required for identity verification",
+                "Your identity verification needs further action. Please open PaySplit to review the next steps.",
+            ),
+            VerificationStatus.REVERIFICATION_REQUIRED: (
+                "Identity reverification required",
+                "PaySplit requires you to complete identity reverification. Please open the app to continue.",
+            ),
+        }[record.status]
+        create_notification(
+            db,
+            user_id=record.user_id,
+            notification_type="verification_result",
+            title=result_copy[0],
+            body=result_copy[1],
+            deduplication_key=f"verification_result:{record.id}:{record.status.value}",
+            data={
+                "verification_record_id": record.id,
+                "status": record.status.value,
+            },
+        )
 
     db.commit()
     return {"accepted": True, "duplicate": False}
