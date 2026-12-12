@@ -154,3 +154,6 @@ __all__ += ["ProductEvent"]
 
 from app.models.admin import AdminUser, AdminSession, AdminAuditLog, AdminRefreshToken
 __all__ += ["AdminUser", "AdminSession", "AdminAuditLog", "AdminRefreshToken"]
+
+from app.models.notification_preferences import NotificationPreference
+__all__ += ["NotificationPreference"]
