@@ -115,6 +115,8 @@ class Settings(BaseSettings):
             raise ValueError("MONNIFY_API_KEY, MONNIFY_SECRET_KEY and MONNIFY_CONTRACT_CODE must be configured together.")
         if provider == "monnify" and not all(monnify_credentials):
             raise ValueError("Monnify Sandbox credentials and contract code are required.")
+        if payout_provider == "monnify" and not all(monnify_credentials):
+            raise ValueError("Monnify Sandbox credentials and contract code are required for bank verification.")
         if environment in {"production", "prod"} and (
             provider == "monnify"
             or payout_provider == "monnify"
