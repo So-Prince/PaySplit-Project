@@ -70,7 +70,7 @@ Run a specific month (UTC calendar month):
 python -m app.workers.monthly_split_summaries --month 2026-11
 ```
 
-The command commits the in-app summary and optional email outbox event together. It is safe to rerun for the same month because the user-scoped notification key prevents duplicate summaries.
+The command commits the in-app summary and optional email outbox event together. It is safe to rerun for the same month because the user-scoped notification key prevents duplicate summaries. The email worker rechecks a customer's current optional-email preference immediately before SMTP delivery, so a queued optional email is suppressed if the customer opts out before it is sent.
 
 **Operational deployment requirement:** configure an approved monthly scheduler to invoke the command after the month closes (for example, on the first day of each month at 00:15 UTC). This repository change supplies the worker command but does not create a new paid Render Cron service or alter the existing Render service configuration.
 
