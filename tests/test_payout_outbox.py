@@ -268,7 +268,7 @@ def test_provider_event_batch_stays_unclaimed_until_monnify_disbursement_accepta
     db = TestingSessionLocal()
     try:
         event = OutboxEvent(
-            event_type="payout.provider_event_received",
+            event_type="monnify.payout.provider_event_received",
             aggregate_type="payout_transfer",
             aggregate_id="provider-ref-001",
             deduplication_key="test-provider-event-reconcile-only",
@@ -303,7 +303,7 @@ def test_provider_event_batch_stays_unclaimed_without_monnify_credentials(client
     db = TestingSessionLocal()
     try:
         event = OutboxEvent(
-            event_type="payout.provider_event_received",
+            event_type="monnify.payout.provider_event_received",
             aggregate_type="payout_transfer",
             aggregate_id="provider-ref-002",
             deduplication_key="test-provider-event-no-credentials",
