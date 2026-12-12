@@ -265,3 +265,41 @@ def test_notification_preferences_are_user_scoped_and_authenticated(client, capl
     assert other.json()["monthly_split_summary_email_enabled"] is True
     assert client.get("/api/v1/notifications/preferences").status_code == 401
     assert client.put("/api/v1/notifications/preferences", headers=headers_a, json={}).status_code == 422
+
+
+def test_same_monthly_email_key_is_unique_per_customer(client, caplog):
+    email_a = "monthly-notification-a@example.com"
+    email_b = "monthly-notification-b@example.com"
+    create_verified_user(client, caplog, email_a)
+    create_verified_user(client, caplog, email_b)
+    db = TestingSessionLocal()
+    try:
+        user_a = db.scalar(select(User).where(User.email == email_a))
+        user_b = db.scalar(select(User).where(User.email == email_b))
+        for user in (user_a, user_b):
+            create_notification(
+                db,
+                user_id=user.id,
+                notification_type="monthly_split_summary",
+                title="Monthly summary",
+                body="Your monthly summary is ready.",
+                deduplication_key="monthly_split_summary:2026-11:NGN",
+                data={
+                    "period_label": "November 2026",
+                    "currency_code": "NGN",
+                    "salary_received_minor": 100000,
+                    "salary_payment_count": 1,
+                    "allocated_minor": 50000,
+                    "successful_disbursements_minor": 0,
+                    "split_count": 1,
+                },
+            )
+        db.commit()
+        events = db.scalars(select(OutboxEvent).where(
+            OutboxEvent.event_type == NOTIFICATION_EMAIL_EVENT,
+            OutboxEvent.payload["template"].as_string() == "monthly_split_summary",
+        )).all()
+        assert len(events) == 2
+        assert len({event.deduplication_key for event in events}) == 2
+    finally:
+        db.close()
