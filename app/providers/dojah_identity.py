@@ -1,16 +1,54 @@
 """Dojah EasyOnboard API adapter; never logs or stores identity payloads."""
 
+import re
 from urllib.parse import quote
 
 import httpx
 
 
+_SAFE_DIAGNOSTIC = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+
+
+def _safe_provider_code(response: httpx.Response) -> str | None:
+    """Extract only a short machine code; never retain provider prose or payloads."""
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    if not isinstance(body, dict):
+        return None
+    for key in ("error_code", "code"):
+        value = body.get(key)
+        if isinstance(value, (str, int)):
+            candidate = str(value)
+            if _SAFE_DIAGNOSTIC.fullmatch(candidate):
+                return candidate
+    return None
+
+
+def _safe_request_id(response: httpx.Response) -> str | None:
+    for key in ("x-request-id", "request-id", "x-correlation-id"):
+        value = response.headers.get(key)
+        if value and _SAFE_DIAGNOSTIC.fullmatch(value):
+            return value
+    return None
+
+
 class DojahProviderError(RuntimeError):
     """Raised when Dojah cannot create a valid hosted verification session."""
 
-    def __init__(self, message: str, *, status_code: int | None = None):
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        provider_code: str | None = None,
+        request_id: str | None = None,
+    ):
         super().__init__(message)
         self.status_code = status_code
+        self.provider_code = provider_code
+        self.request_id = request_id
 
 
 class DojahIdentityProvider:
@@ -82,11 +120,12 @@ class DojahIdentityProvider:
             response.raise_for_status()
             body = response.json()
         except httpx.HTTPStatusError as exc:
-            # Preserve only the HTTP status for safe classification. Never
-            # include provider response bodies, headers, or credentials.
+            provider_response = exc.response
             raise DojahProviderError(
                 "Dojah rejected the KYC initiation request.",
-                status_code=exc.response.status_code,
+                status_code=provider_response.status_code,
+                provider_code=_safe_provider_code(provider_response),
+                request_id=_safe_request_id(provider_response),
             ) from exc
         except (httpx.HTTPError, ValueError) as exc:
             raise DojahProviderError(
