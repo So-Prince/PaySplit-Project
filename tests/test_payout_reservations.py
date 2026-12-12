@@ -54,7 +54,7 @@ def _prepared_payout(db, *, amount_minor=500_000, verified=True):
         category=BeneficiaryCategory.FAMILY,
         bank_name="Test Bank",
         bank_code="001",
-        payout_provider="paystack",
+        payout_provider="monnify",
         provider_recipient_code="RCP_test_recipient",
         provider_recipient_status="provisioned" if verified else "not_created",
         account_verified_at=datetime.now(timezone.utc) if verified else None,
