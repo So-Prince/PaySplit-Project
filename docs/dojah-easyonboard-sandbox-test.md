@@ -52,7 +52,11 @@ Do not send the Dojah secret key to the browser. The reference ID is a correlati
 
 ## 3. Complete a sandbox run
 
-Open the PaySplit browser page containing the generated SDK integration, launch the widget, and use only a Dojah-approved sandbox test identity. Do not use a real person's BVN for this test.
+For BVN, Dojah's published sandbox test value is `22222222222`. It is synthetic and works only in Dojah Sandbox; never submit it to production. Dojah's documentation publishes this value for the Web widget as well as the sandbox API. Do not use a real person's BVN for this test.
+
+Create a **separate PaySplit sandbox test account** for a clean run if the current account has an unresolved/pending KYC session. The backend intentionally prevents a second active session for the same account; do not clear or approve the previous AML-pending record just to repeat a test.
+
+Open the PaySplit browser page containing the generated SDK integration, launch the widget, and complete the BVN and selfie/liveness screens using the published sandbox test value and the test operator's own live camera capture.
 
 Expected sequence:
 
@@ -84,6 +88,9 @@ The webhook endpoint verifies the HMAC-SHA256 `x-dojah-signature` against the ex
 - [ ] Invalid signature returns 401.
 - [ ] Valid event updates the correct verification record.
 - [ ] Completed-but-failed or incomplete steps never approve KYC.
+- [ ] Explicit AML `status: true` is present before automatic approval.
+- [ ] AML `status: false` remains pending for compliance review.
+- [ ] Missing/unknown AML evidence remains pending and never auto-approves.
 - [ ] Duplicate delivery does not duplicate notifications or regress state.
 - [ ] Financial operations remain blocked for all non-approved states.
 
