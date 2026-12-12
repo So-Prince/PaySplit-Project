@@ -11,6 +11,7 @@ from app.core.config import settings
 # events are written in the same database transaction as the source change.
 from app.services import product_analytics as _product_analytics  # noqa: F401
 from app.workers.emails import run_email_worker_once, validate_email_worker_configuration
+from app.workers.monthly_split_summaries import run_previous_month_summary_once
 
 
 # Configure application logging.
@@ -27,37 +28,56 @@ logging.basicConfig(
 logger = logging.getLogger("paysplit.application")
 
 
-async def run_auth_email_worker() -> None:
-    """Run the existing transactional email worker inside the API service."""
+async def run_transactional_email_worker() -> None:
+    """Run the authentication and transactional notification email worker."""
     try:
         validate_email_worker_configuration(settings)
     except RuntimeError as exc:
         # Do not claim outbox events until SMTP is configured. The events remain
         # pending and will be picked up after SMTP settings are added and the
         # service restarts.
-        logger.warning("Authentication email delivery is not configured: %s", exc)
+        logger.warning("Transactional email delivery is not configured: %s", exc)
         return
 
     while True:
         try:
             result = await asyncio.to_thread(run_email_worker_once)
             if result["claimed"]:
-                logger.info("Authentication email worker cycle: %s", result)
+                logger.info("Transactional email worker cycle: %s", result)
         except Exception:
-            logger.exception("Authentication email worker cycle failed")
+            logger.exception("Transactional email worker cycle failed")
         await asyncio.sleep(5)
+
+
+
+async def run_monthly_summary_scheduler() -> None:
+    """Run the previous-month summary batch daily without a separate paid cron service."""
+    if settings.app_env.lower() not in {"staging", "production", "prod"}:
+        return
+    while True:
+        try:
+            result = await asyncio.to_thread(run_previous_month_summary_once)
+            if result.get("notifications_created"):
+                logger.info("Monthly summary scheduler completed: %s", result)
+        except Exception:
+            logger.exception("Monthly summary scheduler cycle failed")
+        await asyncio.sleep(24 * 60 * 60)
 
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
     """Start and stop the email outbox consumer with the API process."""
-    email_worker_task = asyncio.create_task(run_auth_email_worker())
+    email_worker_task = asyncio.create_task(run_transactional_email_worker())
+    summary_scheduler_task = asyncio.create_task(run_monthly_summary_scheduler())
     try:
         yield
     finally:
         email_worker_task.cancel()
+        summary_scheduler_task.cancel()
         with suppress(asyncio.CancelledError):
             await email_worker_task
+        with suppress(asyncio.CancelledError):
+            await summary_scheduler_task
 
 
 def create_application() -> FastAPI:

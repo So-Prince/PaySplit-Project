@@ -54,9 +54,9 @@ def _prepared_payout(db, *, amount_minor=500_000, verified=True):
         category=BeneficiaryCategory.FAMILY,
         bank_name="Test Bank",
         bank_code="001",
-        payout_provider="paystack",
-        provider_recipient_code="RCP_test_recipient",
-        provider_recipient_status="provisioned" if verified else "not_created",
+        payout_provider="monnify",
+        provider_recipient_code=None,
+        provider_recipient_status="not_required" if verified else "not_created",
         account_verified_at=datetime.now(timezone.utc) if verified else None,
         account_number_encrypted="encrypted-placeholder",
         account_number_last4="9876",
@@ -174,7 +174,9 @@ def test_reservation_is_idempotent_for_the_same_allocation(client):
 
         assert first.id == second.id
         assert db.query(PayoutTransfer).count() == 1
-        assert db.query(OutboxEvent).count() == 1
+        assert db.query(OutboxEvent).filter(
+            OutboxEvent.event_type == "payout.dispatch_requested",
+        ).count() == 1
         assert db.query(JournalTransaction).filter(
             JournalTransaction.id == first.reservation_journal_transaction_id
         ).count() == 1
@@ -199,7 +201,9 @@ def test_reservation_rejects_insufficient_salary_balance(client):
         db.rollback()
 
         assert db.query(PayoutTransfer).count() == 0
-        assert db.query(OutboxEvent).count() == 0
+        assert db.query(OutboxEvent).filter(
+            OutboxEvent.event_type == "payout.dispatch_requested",
+        ).count() == 0
         assert db.query(JournalTransaction).filter(
             JournalTransaction.transaction_type
             == JournalTransactionType.ADJUSTMENT
@@ -255,7 +259,9 @@ def test_reservation_journal_failure_leaves_no_partial_payout(client, monkeypatc
         db.rollback()
 
         assert db.query(PayoutTransfer).count() == 0
-        assert db.query(OutboxEvent).count() == 0
+        assert db.query(OutboxEvent).filter(
+            OutboxEvent.event_type == "payout.dispatch_requested",
+        ).count() == 0
         assert db.query(LedgerAccount).filter(
             LedgerAccount.account_type == LedgerAccountType.BENEFICIARY_PAYABLE
         ).count() == 0

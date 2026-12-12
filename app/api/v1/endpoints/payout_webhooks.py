@@ -1,137 +1,134 @@
+"""Monnify disbursement webhook intake.
+
+Notifications only trigger an authenticated read-only status lookup. The
+worker never trusts status/amount fields from the webhook for ledger changes.
+"""
 import hashlib
+import hmac
 import json
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.models.payout import (
-    OutboxEvent,
-    OutboxEventStatus,
-    PayoutProviderEvent,
-)
-from app.services.paystack_webhooks import verify_paystack_signature
+from app.models.payout import OutboxEvent, OutboxEventStatus, PayoutProviderEvent
+
+router = APIRouter(prefix="/webhooks/payouts", tags=["Payout Webhooks"])
+MAX_WEBHOOK_BYTES = 64 * 1024
+SUPPORTED_EVENTS = {
+    "SUCCESSFUL_DISBURSEMENT",
+    "FAILED_DISBURSEMENT",
+    "REVERSED_DISBURSEMENT",
+}
 
 
-router = APIRouter(prefix="/webhooks", tags=["Payout Webhooks"])
+def _signature_is_valid(raw_body: bytes, signature: str | None) -> bool:
+    if not signature:
+        return settings.monnify_env == "sandbox"
+    secret = settings.monnify_secret_key.get_secret_value() if settings.monnify_secret_key else ""
+    if not secret:
+        return False
+    expected = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha512).hexdigest()
+    supplied = signature.strip().lower()
+    if supplied.startswith("sha512="):
+        supplied = supplied[7:]
+    return hmac.compare_digest(expected, supplied)
 
 
-@router.post("/paystack", status_code=status.HTTP_200_OK)
-async def receive_paystack_webhook(
+@router.post("/monnify", status_code=status.HTTP_200_OK)
+async def receive_monnify_disbursement_webhook(
     request: Request,
+    monnify_signature: str | None = Header(default=None, alias="monnify-signature"),
     db: Session = Depends(get_db),
 ):
+    if settings.payout_provider != "monnify":
+        raise HTTPException(status_code=404, detail="Monnify payout webhooks are not enabled.")
     raw_body = await request.body()
-    valid = verify_paystack_signature(
-        raw_body=raw_body,
-        paystack_signature=request.headers.get("paystack-signature"),
-        legacy_signature=request.headers.get("x-paystack-signature"),
-        webhook_signing_secret=(
-            settings.paystack_webhook_secret.get_secret_value()
-            if settings.paystack_webhook_secret
-            else None
-        ),
-        legacy_secret_key=(
-            settings.paystack_secret_key.get_secret_value()
-            if settings.paystack_secret_key
-            else None
-        ),
-    )
-    if not valid:
-        raise HTTPException(status_code=401, detail="Invalid Paystack webhook signature.")
-
+    if len(raw_body) > MAX_WEBHOOK_BYTES:
+        raise HTTPException(status_code=413, detail="Webhook payload is too large.")
+    if not _signature_is_valid(raw_body, monnify_signature):
+        raise HTTPException(status_code=401, detail="Monnify webhook signature is invalid.")
     try:
-        event = json.loads(raw_body)
+        payload = json.loads(raw_body)
     except (json.JSONDecodeError, UnicodeDecodeError):
-        raise HTTPException(status_code=400, detail="Invalid webhook payload.")
+        raise HTTPException(status_code=422, detail="Invalid Monnify webhook JSON.")
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=422, detail="Invalid Monnify webhook payload.")
+    event_type = payload.get("eventType")
+    data = payload.get("eventData")
+    if event_type not in SUPPORTED_EVENTS or not isinstance(data, dict):
+        raise HTTPException(status_code=422, detail="Unsupported Monnify disbursement event.")
 
-    if not isinstance(event, dict):
-        raise HTTPException(status_code=400, detail="Invalid webhook payload.")
+    reference = data.get("reference")
+    if (
+        not isinstance(reference, str)
+        or not reference.strip()
+        or len(reference.strip()) > 100
+    ):
+        raise HTTPException(status_code=422, detail="Merchant transfer reference is missing or too long.")
+    provider_transaction_reference = data.get("transactionReference")
+    provider_transaction_reference = (
+        provider_transaction_reference.strip()
+        if isinstance(provider_transaction_reference, str) else ""
+    )
+    if len(provider_transaction_reference) > 150:
+        raise HTTPException(status_code=422, detail="Monnify transaction reference is too long.")
+    provider_status = str(data.get("status") or "").strip().upper()
 
-    event_type = str(event.get("event") or "")
-    if event_type not in {"transfer.success", "transfer.failed", "transfer.reversed"}:
-        return {"received": True, "processed": False}
-
-    data = event.get("data")
-    if not isinstance(data, dict):
-        raise HTTPException(status_code=400, detail="Invalid transfer event payload.")
-
-    reference = str(data.get("reference") or "").strip()
-    if not reference:
-        raise HTTPException(status_code=400, detail="Transfer reference is missing.")
-
-    amount_value = data.get("amount")
-    amount_minor = int(amount_value) if type(amount_value) is int else None
-    provider_status = str(data.get("status") or "").lower()
-    transfer_code = str(data.get("transfer_code") or "") or None
-    currency = str(data.get("currency") or "NGN").upper()
-
-    # Paystack does not provide a universal webhook event ID for transfer
-    # events. Build a stable semantic ID so retries with harmless payload
-    # formatting changes still deduplicate; retain the raw-body digest
-    # separately for integrity/audit purposes.
     event_identity = "|".join(
-        [event_type, reference, transfer_code or "", provider_status]
+        ("monnify", event_type, reference.strip(), provider_transaction_reference, provider_status)
     )
     event_id = hashlib.sha256(event_identity.encode("utf-8")).hexdigest()
-    payload_sha256 = hashlib.sha256(raw_body).hexdigest()
     existing = db.scalar(
         select(PayoutProviderEvent).where(
-            PayoutProviderEvent.provider == "paystack",
+            PayoutProviderEvent.provider == "monnify",
             PayoutProviderEvent.provider_event_id == event_id,
         )
     )
     if existing is not None:
         return {"received": True, "duplicate": True}
 
-    # Store only the fields needed for reconciliation. Never persist the
-    # complete provider payload because it may contain bank/account PII.
-    safe_payload = {
-        "event_id": event_id,
-        "event_type": event_type,
-        "reference": reference,
-        "transfer_code": transfer_code,
-        "provider_status": provider_status,
-        "amount_minor": amount_minor,
-        "currency_code": currency,
-    }
-
-    db.add(
-        PayoutProviderEvent(
-            provider="paystack",
-            provider_event_id=event_id,
-            event_type=event_type,
-            transfer_reference=reference,
-            payload_sha256=payload_sha256,
-            processing_status="received",
-        )
-    )
-    db.add(
-        OutboxEvent(
-            event_type="payout.provider_event_received",
-            aggregate_type="payout_transfer",
-            aggregate_id=reference,
-            deduplication_key=f"paystack:webhook:{event_id}",
-            payload=safe_payload,
-            status=OutboxEventStatus.PENDING,
-            attempts=0,
-        )
-    )
+    db.add(PayoutProviderEvent(
+        provider="monnify",
+        provider_event_id=event_id,
+        event_type=event_type,
+        transfer_reference=reference.strip(),
+        payload_sha256=hashlib.sha256(raw_body).hexdigest(),
+        processing_status="received",
+    ))
+    db.add(OutboxEvent(
+        event_type="monnify.payout.provider_event_received",
+        aggregate_type="payout_transfer",
+        aggregate_id=reference.strip(),
+        deduplication_key=f"monnify:payout:webhook:{event_id}",
+        payload={
+            "provider": "monnify",
+            "event_id": event_id,
+            "event_type": event_type,
+            "reference": reference.strip(),
+            "provider_transaction_reference": provider_transaction_reference or None,
+        },
+        status=OutboxEventStatus.PENDING,
+        attempts=0,
+    ))
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
         duplicate = db.scalar(
             select(PayoutProviderEvent).where(
-                PayoutProviderEvent.provider == "paystack",
+                PayoutProviderEvent.provider == "monnify",
                 PayoutProviderEvent.provider_event_id == event_id,
             )
         )
         if duplicate is not None:
             return {"received": True, "duplicate": True}
         raise
-
-    return {"received": True, "queued": True}
+    return {
+        "received": True,
+        "queued": True,
+        "message": "Monnify transfer status queued for server-side verification.",
+    }

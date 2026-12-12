@@ -18,7 +18,7 @@ from tests.test_payout_accounting import _reserve
 
 
 class _VerifiedProvider:
-    name = "paystack"
+    name = "monnify"
 
     def __init__(self, transfer=None, error=None):
         self.transfer = transfer
@@ -35,7 +35,7 @@ class _VerifiedProvider:
 def _claimed_provider_event(db, payout, *, event_type="transfer.success"):
     event_id = f"evt-{payout.id}-001"
     provider_event = PayoutProviderEvent(
-        provider="paystack",
+        provider="monnify",
         provider_event_id=event_id,
         event_type=event_type,
         transfer_reference=payout.transfer_reference,
@@ -43,7 +43,7 @@ def _claimed_provider_event(db, payout, *, event_type="transfer.success"):
         processing_status="received",
     )
     outbox = OutboxEvent(
-        event_type="payout.provider_event_received",
+        event_type="monnify.payout.provider_event_received",
         aggregate_type="payout_transfer",
         aggregate_id=payout.transfer_reference,
         deduplication_key=f"test:webhook:{event_id}",
@@ -135,7 +135,7 @@ def test_provider_event_verification_error_is_safely_retried(client):
         outbox_id, event_id = _claimed_provider_event(db, payout)
         provider = _VerifiedProvider(
             error=PayoutProviderError(
-                "verification unavailable", code="provider_unavailable"
+                "verification unavailable", code="provider_unavailable", retryable=True
             )
         )
 
@@ -158,7 +158,7 @@ def test_provider_event_verification_error_is_safely_retried(client):
 
 def _pending_provider_event(db, payout, *, event_id):
     provider_event = PayoutProviderEvent(
-        provider="paystack",
+        provider="monnify",
         provider_event_id=event_id,
         event_type="transfer.success",
         transfer_reference=payout.transfer_reference,
@@ -166,7 +166,7 @@ def _pending_provider_event(db, payout, *, event_id):
         processing_status="received",
     )
     outbox = OutboxEvent(
-        event_type="payout.provider_event_received",
+        event_type="monnify.payout.provider_event_received",
         aggregate_type="payout_transfer",
         aggregate_id=payout.transfer_reference,
         deduplication_key=f"test:batch:{event_id}",
@@ -180,7 +180,7 @@ def _pending_provider_event(db, payout, *, event_id):
     return outbox
 
 
-def test_provider_event_batch_claims_and_processes_events(client):
+def test_provider_event_batch_verifies_monnify_events_without_enabling_dispatch(client):
     db = TestingSessionLocal()
     try:
         payout_id, _, _ = _reserve(db)
@@ -196,8 +196,9 @@ def test_provider_event_batch_claims_and_processes_events(client):
             )
         )
         config = SimpleNamespace(
-            payout_provider="paystack",
-            paystack_secret_key=object(),
+            payout_provider="monnify",
+            monnify_api_key=object(),
+            monnify_secret_key=object(),
         )
 
         result = run_payout_provider_event_batch(
@@ -222,7 +223,7 @@ def test_provider_event_batch_fails_malformed_message_without_retry_loop(client)
     db = TestingSessionLocal()
     try:
         outbox = OutboxEvent(
-            event_type="payout.provider_event_received",
+            event_type="monnify.payout.provider_event_received",
             aggregate_type="payout_transfer",
             aggregate_id="unknown",
             deduplication_key="test:batch:malformed",
@@ -235,8 +236,9 @@ def test_provider_event_batch_fails_malformed_message_without_retry_loop(client)
         db.commit()
         provider = _VerifiedProvider()
         config = SimpleNamespace(
-            payout_provider="paystack",
-            paystack_secret_key=object(),
+            payout_provider="monnify",
+            monnify_api_key=object(),
+            monnify_secret_key=object(),
         )
 
         result = run_payout_provider_event_batch(

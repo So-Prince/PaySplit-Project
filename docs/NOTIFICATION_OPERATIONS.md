@@ -70,12 +70,36 @@ Run a specific month (UTC calendar month):
 python -m app.workers.monthly_split_summaries --month 2026-11
 ```
 
-The command commits the in-app summary and optional email outbox event together. It is safe to rerun for the same month because the user-scoped notification key prevents duplicate summaries. The worker rechecks a customer's current optional-email preference immediately before SMTP delivery, so a queued optional email is suppressed if the customer opts out before it is sent.
+The command commits the in-app summary and optional email outbox event together. It is safe to rerun for the same month because the user-scoped notification key prevents duplicate summaries. The email worker rechecks a customer's current optional-email preference immediately before SMTP delivery, so a queued optional email is suppressed if the customer opts out before it is sent.
 
-**Operational deployment requirement:** configure an approved monthly scheduler to invoke the command after the month closes (for example, on the first day of each month at 00:15 UTC). This repository change supplies the worker command but does not create a new paid Render Cron service or alter the existing Render service configuration.
+**Automatic scheduling:** the FastAPI lifespan starts a monthly-summary scheduler in staging and production. It processes the previous UTC calendar month immediately after startup and then retries daily. It uses a PostgreSQL transaction-scoped advisory lock so only one application instance runs the batch at a time; the user/currency/month notification key makes retries idempotent. No separately billed Render Cron service is required. The CLI command remains available for controlled manual backfills.
 
 ## Verification boundaries
 
 Automated tests cover preference isolation, mandatory-notice behavior, event deduplication, template validation, masked disbursement receipts, final Dojah approval notification, monthly aggregation/idempotency and payout success/failure/reversal notifications.
 
 A passing test suite does not prove external SMTP delivery. Staging delivery must be tested with the configured SMTP sandbox before production use. Bounce processing, delivery-provider webhooks and a customer-visible delivery-status endpoint remain outside this implementation.
+
+
+## Mailtrap Sandbox configuration and acceptance
+
+The staging service uses Mailtrap Sandbox as its SMTP sink. Configure these Render service variables using the values from the Mailtrap Sandbox SMTP settings (never commit credentials):
+
+- `SMTP_HOST=sandbox.smtp.mailtrap.io`
+- `SMTP_PORT=2525`
+- `SMTP_USERNAME` and `SMTP_PASSWORD` from the selected Mailtrap inbox
+- `SMTP_FROM_EMAIL` as the verified/sandbox sender identity used by the environment
+- `SMTP_USE_STARTTLS=true`
+- `SMTP_TIMEOUT_SECONDS=10` (or another approved value from 1–60)
+
+The staging Render service currently has the required SMTP variable names present: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_USE_STARTTLS` and `SMTP_TIMEOUT_SECONDS`. Secret values are intentionally not read or copied into repository documentation.
+
+Acceptance is a real sandbox send, not merely a successful application boot or unit test:
+
+1. Confirm the Render staging service is deployed from the notification-coverage branch before testing these new templates; the currently configured staging service may still track `main`.
+2. Trigger a safe email-producing test event using a dedicated test account and a non-financial event (registration/email verification or password reset).
+3. Confirm the message appears in the intended Mailtrap Sandbox inbox, with the expected recipient, sender, subject and body.
+4. Inspect the rendered message for token/link usability and ensure no full account number, raw BVN/NIN, provider payload or secret is present.
+5. For each notification template, verify its rendered subject/body through the automated template tests; do not create artificial salary credits or payouts merely to exercise an email.
+
+A successful SMTP send to Mailtrap proves sandbox transport and rendering only. It does not prove delivery to real customer inboxes, production sender-domain authentication, bounce handling or production mail deliverability.

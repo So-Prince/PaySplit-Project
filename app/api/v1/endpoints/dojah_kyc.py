@@ -148,6 +148,12 @@ def create_dojah_link(
             # and the previous attempt has no provider reference. This supports
             # recovery from the previously confirmed Dojah HTTP 401 while
             # preserving the same audit record and customer correlation ID.
+            retryable_provider_rejection = (
+                latest.status == VerificationStatus.NOT_STARTED
+                and latest.provider_status == "initiation_rejected"
+                and latest.failure_reason_code == "provider_auth_rejected"
+                and latest.provider_reference is None
+            )
             retryable_legacy_failure = (
                 latest.status == VerificationStatus.PENDING_REVIEW
                 and latest.provider_status == "initiation_unknown"
@@ -157,16 +163,17 @@ def create_dojah_link(
                 }
                 and latest.provider_reference is None
             )
-            if not (retry_existing and retryable_legacy_failure):
+            if not (retry_existing and (retryable_provider_rejection or retryable_legacy_failure)):
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="A Dojah KYC workflow is already active.",
                 )
             record = latest
-            record.status = VerificationStatus.IN_PROGRESS
+            record.status = VerificationStatus.NOT_STARTED
             record.provider_status = "retry_requested"
             record.failure_reason_code = None
-            record.submitted_at = datetime.now(timezone.utc)
+            record.liveness_status = LivenessStatus.NOT_STARTED
+            record.submitted_at = None
         elif retry_existing:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -184,12 +191,12 @@ def create_dojah_link(
             user_id=user.id,
             country_code="NG",
             identity_type=IdentityType(identity_type),
-            status=VerificationStatus.IN_PROGRESS,
+            status=VerificationStatus.NOT_STARTED,
             provider_name="dojah",
             provider_status="session_requested",
             liveness_required=True,
-            liveness_status=LivenessStatus.IN_PROGRESS,
-            submitted_at=datetime.now(timezone.utc),
+            liveness_status=LivenessStatus.NOT_STARTED,
+            submitted_at=None,
         )
         db.add(record)
         db.commit()
@@ -214,13 +221,20 @@ def create_dojah_link(
             customer_reference=customer_reference,
         )
     except DojahProviderError as exc:
-        record.status = VerificationStatus.PENDING_REVIEW
-        record.provider_status = "initiation_unknown"
-        record.failure_reason_code = (
-            "provider_auth_rejected"
-            if exc.status_code in {401, 403}
-            else "provider_unavailable"
-        )
+        if exc.status_code in {401, 403}:
+            # An explicit authentication/authorization rejection means Dojah
+            # refused initiation; no hosted session is awaiting review.
+            record.status = VerificationStatus.NOT_STARTED
+            record.provider_status = "initiation_rejected"
+            record.failure_reason_code = "provider_auth_rejected"
+        else:
+            # A timeout or server-side error can be ambiguous: Dojah may have
+            # created a session before the response was lost. Do not auto-retry.
+            record.status = VerificationStatus.PENDING_REVIEW
+            record.provider_status = "initiation_unknown"
+            record.failure_reason_code = "provider_unavailable"
+        record.liveness_status = LivenessStatus.NOT_STARTED
+        record.submitted_at = None
         db.commit()
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -232,6 +246,10 @@ def create_dojah_link(
 
     record.provider_reference = session["reference_id"]
     record.provider_customer_reference = customer_reference
+    record.status = VerificationStatus.IN_PROGRESS
+    record.liveness_status = LivenessStatus.IN_PROGRESS
+    record.submitted_at = datetime.now(timezone.utc)
+    record.failure_reason_code = None
     record.provider_status = "hosted_link_created"
     db.commit()
     db.refresh(record)

@@ -4,10 +4,55 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.models.notification import Notification
+from app.models.notification_preferences import NotificationPreference
+from app.services.email_outbox import queue_notification_email
+
+
+OPTIONAL_EMAIL_PREFERENCES = {
+    "salary_received": "salary_received_email_enabled",
+    "beneficiary_payout_successful": "successful_disbursement_email_enabled",
+    "monthly_split_summary": "monthly_split_summary_email_enabled",
+}
+
+MANDATORY_EMAIL_TYPES = {
+    "verification_result",
+    "beneficiary_payout_failed",
+    "beneficiary_payout_reversed",
+}
 
 
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _queue_email_for_notification(
+    db: Session,
+    *,
+    user_id: int,
+    notification_type: str,
+    deduplication_key: str,
+    data: dict | None,
+) -> None:
+    preference_field = OPTIONAL_EMAIL_PREFERENCES.get(notification_type)
+    if preference_field is None and notification_type not in MANDATORY_EMAIL_TYPES:
+        return
+
+    if preference_field is not None:
+        preferences = db.scalar(
+            select(NotificationPreference).where(
+                NotificationPreference.user_id == user_id
+            )
+        )
+        if preferences is not None and not getattr(preferences, preference_field):
+            return
+
+    queue_notification_email(
+        db,
+        user_id=user_id,
+        notification_key=deduplication_key,
+        template=notification_type,
+        data=data or {},
+    )
 
 
 def create_notification(
@@ -20,7 +65,7 @@ def create_notification(
     deduplication_key: str,
     data: dict | None = None,
 ) -> Notification:
-    """Create an idempotent in-app notification inside the caller's transaction."""
+    """Create an idempotent in-app notice and eligible email in one transaction."""
     existing = db.scalar(
         select(Notification).where(
             Notification.user_id == user_id,
@@ -40,6 +85,13 @@ def create_notification(
     )
     db.add(notification)
     db.flush()
+    _queue_email_for_notification(
+        db,
+        user_id=user_id,
+        notification_type=notification_type,
+        deduplication_key=deduplication_key,
+        data=data,
+    )
     return notification
 
 

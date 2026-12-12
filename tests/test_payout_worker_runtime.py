@@ -18,7 +18,7 @@ class FakeSession:
 
 
 class FakeProvider:
-    name = "hepaid"
+    name = "monnify"
 
     def __init__(self):
         self.closed = False
@@ -29,9 +29,9 @@ class FakeProvider:
 
 def _config(**overrides):
     values = {
-        "payout_provider": "hepaid",
-        "hepaid_secret_key": object(),
-        "hepaid_webhook_secret": object(),
+        "payout_provider": "monnify",
+        "monnify_api_key": object(),
+        "monnify_secret_key": object(),
         "payout_live_enabled": False,
         "payout_funding_confirmed": False,
     }
@@ -144,10 +144,10 @@ def test_worker_closes_provider_it_constructs(monkeypatch):
     "config",
     [
         _config(payout_provider="disabled"),
-        _config(hepaid_secret_key=None),
+        _config(monnify_api_key=None, monnify_secret_key=None),
     ],
 )
-def test_worker_fails_closed_without_hepaid_verification_configuration(config):
+def test_worker_fails_closed_without_monnify_verification_configuration(config):
     with pytest.raises(RuntimeError):
         payouts.validate_worker_configuration(config)
 
