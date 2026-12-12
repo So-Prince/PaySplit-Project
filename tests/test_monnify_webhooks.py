@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import json
 
 from pydantic import SecretStr
@@ -62,6 +64,7 @@ def test_monnify_collection_webhook_queues_minimal_event_and_deduplicates(
         assert events[0].status == OutboxEventStatus.PENDING
         assert events[0].payload["provider"] == "monnify"
         assert events[0].payload["transaction_reference"] == "MNFY|SANDBOX|TXN|000001"
+        assert events[0].payload["signature_verified"] is False
         assert "amountPaid" not in str(events[0].payload)
         assert "customer" not in events[0].payload
         assert db.query(JournalTransaction).count() == 0
@@ -84,3 +87,33 @@ def test_monnify_webhook_rejects_invalid_supplied_signature(client, monkeypatch)
         },
     )
     assert response.status_code == 401
+
+
+
+def test_valid_hmac_marks_monnify_webhook_as_authenticated(client, monkeypatch):
+    monkeypatch.setattr(settings, "payment_webhook_provider", "monnify")
+    monkeypatch.setattr(settings, "monnify_env", "sandbox")
+    secret = "sandbox-webhook-test-secret"
+    monkeypatch.setattr(settings, "monnify_secret_key", SecretStr(secret))
+    body = json.dumps(_collection_payload(), separators=(",", ":")).encode()
+    signature = hmac.new(secret.encode(), body, hashlib.sha512).hexdigest()
+
+    response = client.post(
+        "/api/v1/webhooks/payments/monnify",
+        content=body,
+        headers={
+            "content-type": "application/json",
+            "monnify-signature": signature,
+        },
+    )
+    assert response.status_code == 200
+
+    db = TestingSessionLocal()
+    try:
+        event = db.scalar(select(OutboxEvent).where(
+            OutboxEvent.event_type == "monnify.successful_transaction"
+        ))
+        assert event is not None
+        assert event.payload["signature_verified"] is True
+    finally:
+        db.close()
