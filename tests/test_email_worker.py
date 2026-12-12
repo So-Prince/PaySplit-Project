@@ -125,7 +125,7 @@ def test_build_successful_disbursement_receipt_masks_destination_account():
     assert "account ending 4321" in body
     assert "payout-reference-22" in body
     assert "provider-transfer-22" in body
-    assert "Provider fee: NGN 2.50" in body
+    assert "Provider processing fee (paid by PaySplit): NGN 2.50" in body
     assert "2026-12-12T09:00:00+00:00" in body
     assert "Source: PaySplit Salary Account" in body
     assert "encrypted" not in body
