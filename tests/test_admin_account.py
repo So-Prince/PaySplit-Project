@@ -122,7 +122,7 @@ def test_admin_password_reset_requires_valid_single_use_token_and_mfa(client, mo
     finally:
         db.close()
 
-    monkeypatch.setattr(admin_account, "verify_totp", lambda secret, code: 999999)
+    monkeypatch.setattr(admin_account, "verify_totp", lambda secret, code: 999999999999999)
     response = client.post(
         "/api/v1/admin/password/reset",
         json={
@@ -160,7 +160,7 @@ def test_admin_password_reset_requires_valid_single_use_token_and_mfa(client, mo
 def test_admin_password_change_requires_current_password_and_mfa(client, monkeypatch):
     admin_id = _create_admin()
     token = _login(client)
-    monkeypatch.setattr(admin_account, "verify_totp", lambda secret, code: 999999)
+    monkeypatch.setattr(admin_account, "verify_totp", lambda secret, code: 999999999999999)
     response = client.post(
         "/api/v1/admin/password/change",
         headers={"Authorization": f"Bearer {token}"},
