@@ -196,3 +196,22 @@ def test_customer_directory_search_is_paginated_and_audited(client):
     assert response.json()["total"] == 1
     assert response.json()["items"][0]["salary_account_eligible"] is False
     assert response.json()["items"][0]["salary_account_ineligibility_reason"] == "dojah_verification_not_started"
+
+
+def test_support_role_customer_detail_excludes_financial_records(client):
+    user_id = _customer()
+    token = _admin_token(client, role="support_read_only")
+    response = client.get(
+        f"/api/v1/admin/customers/{user_id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["customer"]["email"] == "customer-admin-view@example.com"
+    assert payload["verification"]["status"] == "approved"
+    assert payload["salary_transactions"] == []
+    assert payload["salary_accounts"] == []
+    assert payload["wallets"] == []
+    assert payload["beneficiaries"] == []
+    assert payload["split_rules"] == []
+    assert payload["split_executions"] == []
