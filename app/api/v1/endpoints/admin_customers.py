@@ -460,7 +460,6 @@ def get_admin_customer(
             ),
             "currency_code": item.currency_code,
             "status": _enum_value(item.status),
-            "failure_reason": item.failure_reason,
             "provisioned_at": item.provisioned_at.isoformat() if item.provisioned_at else None,
             "closed_at": item.closed_at.isoformat() if item.closed_at else None,
         } for item in accounts],
@@ -490,6 +489,17 @@ def get_admin_customer(
         "split_rules": rule_items,
         "split_executions": execution_items,
     }
+    # Support read-only is intentionally limited to identity/profile support.
+    # Financial destinations and salary history require an operational,
+    # compliance or finance role.
+    if admin.role == "support_read_only":
+        detail["salary_transactions"] = []
+        detail["salary_accounts"] = []
+        detail["wallets"] = []
+        detail["beneficiaries"] = []
+        detail["split_rules"] = []
+        detail["split_executions"] = []
+
     _audit_read(
         db, admin=admin, request=request,
         action="admin.customers.detail.read",
