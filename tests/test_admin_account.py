@@ -8,7 +8,7 @@ from app.core.security import hash_password, hash_token, verify_password
 from app.models.admin import AdminPasswordResetToken, AdminRefreshToken, AdminSession, AdminUser
 from app.models.payout import OutboxEvent
 from app.services.admin_security import encrypt_totp_secret
-from app.services import admin_account
+from app.api.v1.endpoints import admin_account
 from tests.conftest import TestingSessionLocal
 
 
