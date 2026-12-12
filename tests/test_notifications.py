@@ -206,7 +206,7 @@ def test_optional_salary_email_preference_suppresses_only_email(client, caplog):
         ).count() == 1
         assert db.query(OutboxEvent).filter(
             OutboxEvent.event_type == NOTIFICATION_EMAIL_EVENT,
-            OutboxEvent.deduplication_key == "notification-email:preference-off-salary-event",
+            OutboxEvent.payload["template"].as_string() == "salary_received",
         ).count() == 0
     finally:
         db.close()
@@ -240,7 +240,8 @@ def test_mandatory_service_email_ignores_optional_email_preferences(client, capl
         )
         db.commit()
         event = db.scalar(select(OutboxEvent).where(
-            OutboxEvent.deduplication_key == "notification-email:mandatory-verification-result"
+            OutboxEvent.event_type == NOTIFICATION_EMAIL_EVENT,
+            OutboxEvent.payload["template"].as_string() == "verification_result",
         ))
         assert event is not None
         assert event.event_type == NOTIFICATION_EMAIL_EVENT
