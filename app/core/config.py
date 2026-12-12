@@ -31,6 +31,12 @@ class Settings(BaseSettings):
     paystack_base_url: str = "https://api.paystack.co"
     paystack_dva_preferred_bank: str = "test-bank"
 
+    monnify_env: str = "sandbox"
+    monnify_base_url: str = "https://sandbox.monnify.com"
+    monnify_api_key: SecretStr | None = None
+    monnify_secret_key: SecretStr | None = None
+    monnify_contract_code: str | None = None
+
     hepaid_secret_key: SecretStr | None = None
     hepaid_webhook_secret: SecretStr | None = None
     hepaid_base_url: str = "https://hepaid-be-dev-14573850302.europe-west1.run.app/v1"
@@ -106,16 +112,31 @@ class Settings(BaseSettings):
         self.salary_account_provider = provider
 
         webhook_provider = self.payment_webhook_provider.strip().lower()
-        if webhook_provider != "disabled":
-            raise ValueError("The legacy generic payment webhook is disabled; use the HePaid webhook endpoint.")
+        if webhook_provider not in {"disabled", "monnify"}:
+            raise ValueError("PAYMENT_WEBHOOK_PROVIDER must be disabled or monnify.")
         self.payment_webhook_provider = webhook_provider
         if self.payment_webhook_secret is not None and len(self.payment_webhook_secret.get_secret_value()) < 32:
             raise ValueError("Payment webhook secret must contain at least 32 characters.")
 
         payout_provider = self.payout_provider.strip().lower()
-        if payout_provider not in {"disabled", "hepaid"}:
-            raise ValueError("PAYOUT_PROVIDER must be 'disabled' or 'hepaid'.")
+        if payout_provider not in {"disabled", "hepaid", "monnify"}:
+            raise ValueError("PAYOUT_PROVIDER must be disabled, hepaid or monnify.")
         self.payout_provider = payout_provider
+        self.monnify_env = self.monnify_env.strip().lower()
+        self.monnify_base_url = self.monnify_base_url.rstrip("/")
+        if self.monnify_env != "sandbox" or self.monnify_base_url != "https://sandbox.monnify.com":
+            raise ValueError("This integration is restricted to Monnify Sandbox.")
+        monnify_credentials = (
+            self.monnify_api_key.get_secret_value().strip() if self.monnify_api_key else "",
+            self.monnify_secret_key.get_secret_value().strip() if self.monnify_secret_key else "",
+            (self.monnify_contract_code or "").strip(),
+        )
+        if any(monnify_credentials) and not all(monnify_credentials):
+            raise ValueError("MONNIFY_API_KEY, MONNIFY_SECRET_KEY and MONNIFY_CONTRACT_CODE must be configured together.")
+        if provider == "monnify" and not all(monnify_credentials):
+            raise ValueError("Monnify Sandbox credentials and contract code are required.")
+        if self.payout_live_enabled or self.payout_funding_confirmed:
+            raise ValueError("Live payouts and payout funding must remain disabled during the Sandbox phase.")
         self.paystack_base_url = self.paystack_base_url.rstrip("/")
         self.hepaid_base_url = self.hepaid_base_url.rstrip("/")
         if not self.hepaid_base_url.startswith("https://"):
