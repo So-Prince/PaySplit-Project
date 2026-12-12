@@ -1,12 +1,9 @@
-"""Provider-neutral payout contracts.
-
-Monnify payout dispatch is deliberately unavailable until the complete
-Sandbox disbursement workflow, source-wallet configuration and reconciliation
-acceptance tests are implemented. This module contains no legacy provider
-adapter and cannot dispatch money.
-"""
+"""Monnify bank validation adapter and fail-closed payout contract."""
 from dataclasses import dataclass
 from typing import Protocol
+
+from app.core.config import settings
+from app.providers.monnify import MonnifyClient, MonnifyError
 
 
 class PayoutProviderError(Exception):
@@ -52,10 +49,107 @@ class PayoutProvider(Protocol):
     def get_balance_minor(self, *, currency_code: str) -> int: ...
 
 
+class MonnifyPayoutProvider:
+    """Monnify bank directory and name enquiry; disbursement remains disabled."""
+
+    name = "monnify"
+
+    def __init__(self, *, client: MonnifyClient | None = None):
+        if client is not None:
+            self._client = client
+        else:
+            if not settings.monnify_api_key or not settings.monnify_secret_key:
+                raise PayoutProviderError(
+                    "Monnify Sandbox credentials are not configured.",
+                    code="provider_not_configured",
+                )
+            try:
+                self._client = MonnifyClient(
+                    api_key=settings.monnify_api_key.get_secret_value(),
+                    secret_key=settings.monnify_secret_key.get_secret_value(),
+                    base_url=settings.monnify_base_url,
+                )
+            except (ValueError, MonnifyError) as exc:
+                raise PayoutProviderError(
+                    "Monnify Sandbox configuration is invalid.",
+                    code="provider_not_configured",
+                ) from exc
+
+    def close(self):
+        self._client.close()
+
+    def list_banks(self) -> list[dict[str, str]]:
+        try:
+            response = self._client.list_banks()
+        except MonnifyError as exc:
+            raise PayoutProviderError(str(exc), code=exc.code, retryable=exc.retryable) from exc
+        banks = []
+        for item in response:
+            code = item.get("code") or item.get("bankCode")
+            name = item.get("name") or item.get("bankName")
+            if code and name:
+                banks.append({"code": str(code), "name": str(name)})
+        return banks
+
+    def resolve_account(self, *, account_number: str, bank_code: str) -> ResolvedBankAccount:
+        try:
+            body = self._client.validate_bank_account(
+                account_number=account_number,
+                bank_code=bank_code,
+            )
+        except (MonnifyError, ValueError) as exc:
+            code = getattr(exc, "code", "invalid_account")
+            retryable = bool(getattr(exc, "retryable", False))
+            raise PayoutProviderError(
+                "Monnify could not verify the supplied bank account.",
+                code=code,
+                retryable=retryable,
+            ) from exc
+        resolved_number = str(body.get("accountNumber") or "")
+        account_name = str(body.get("accountName") or "").strip()
+        resolved_bank_code = str(body.get("bankCode") or bank_code)
+        if resolved_number != account_number or not account_name or resolved_bank_code != bank_code:
+            raise PayoutProviderError(
+                "Monnify account enquiry did not match the supplied bank details.",
+                code="account_verification_failed",
+            )
+        return ResolvedBankAccount(
+            account_name=account_name,
+            account_number=resolved_number,
+            bank_code=resolved_bank_code,
+        )
+
+    def create_recipient(self, **kwargs) -> ProviderRecipient:
+        raise PayoutProviderError(
+            "Monnify transfers do not use a separate recipient object.",
+            code="recipient_provisioning_not_required",
+        )
+
+    def initiate_transfer(self, **kwargs) -> ProviderTransfer:
+        raise PayoutProviderError(
+            "Monnify disbursement is disabled pending OTP, funding and reconciliation acceptance.",
+            code="payout_dispatch_disabled",
+            retryable=False,
+        )
+
+    def verify_transfer(self, *, reference: str) -> ProviderTransfer:
+        raise PayoutProviderError(
+            "Monnify disbursement verification is not enabled until dispatch acceptance.",
+            code="payout_verification_disabled",
+            retryable=False,
+        )
+
+    def get_balance_minor(self, *, currency_code: str) -> int:
+        raise PayoutProviderError(
+            "Monnify disbursement wallet balance is not configured for this migration stage.",
+            code="payout_balance_unavailable",
+            retryable=False,
+        )
+
+
 def get_payout_provider() -> PayoutProvider:
+    if settings.payout_provider == "monnify":
+        return MonnifyPayoutProvider()
     raise PayoutProviderError(
-        "Monnify payout dispatch is not enabled. Bank validation and disbursement "
-        "must remain unavailable until the Monnify payout adapter passes acceptance.",
-        code="provider_not_configured",
-        retryable=False,
+        "No payout provider is enabled.", code="provider_not_configured"
     )
