@@ -12,7 +12,7 @@ class NigerianIdentityType(str, Enum):
 
 
 class BVNLookupRequest(BaseModel):
-    bvn: str = Field(pattern=r"^\\d{11}$")
+    bvn: str = Field(pattern=r"^\d{11}$")
 
 
 class VerificationRecordResponse(BaseModel):
