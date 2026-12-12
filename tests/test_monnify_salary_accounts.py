@@ -1,0 +1,120 @@
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from app.providers.monnify import MonnifyClient, MonnifyError
+from app.providers.salary_accounts.base import (
+    ProviderProvisioningStatus,
+    SalaryAccountProvisioningRequest,
+)
+from app.providers.salary_accounts.monnify import MonnifySalaryAccountProvider
+
+
+def test_monnify_client_rejects_non_sandbox_hosts():
+    with pytest.raises(ValueError, match="Sandbox"):
+        MonnifyClient(api_key="key", secret_key="secret", base_url="https://api.monnify.com")
+
+
+def test_monnify_client_authenticates_and_calls_reserved_account_endpoint():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if request.url.path == "/api/v1/auth/login":
+            assert request.headers.get("Authorization", "").startswith("Basic ")
+            return httpx.Response(200, json={
+                "requestSuccessful": True,
+                "responseBody": {"accessToken": "sandbox-token", "expiresIn": 3600},
+            })
+        assert request.headers["Authorization"] == "Bearer sandbox-token"
+        return httpx.Response(200, json={
+            "requestSuccessful": True,
+            "responseBody": {"accountReference": "ps_dva_1_test", "currencyCode": "NGN", "accounts": []},
+        })
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    client = MonnifyClient(
+        api_key="sandbox-key", secret_key="sandbox-secret",
+        base_url="https://sandbox.monnify.com", http_client=http,
+    )
+    try:
+        body = client.get_reserved_account("ps_dva_1_test")
+        assert body["accountReference"] == "ps_dva_1_test"
+        assert len(calls) == 2
+    finally:
+        client.close()
+        http.close()
+
+
+def test_monnify_provider_creates_then_reads_back_reserved_account(monkeypatch):
+    monkeypatch.setattr(
+        "app.providers.salary_accounts.monnify.settings.monnify_contract_code",
+        "contract-test",
+    )
+
+    class FakeClient:
+        def __init__(self):
+            self.create_args = None
+            self.closed = False
+
+        def reserve_account(self, **kwargs):
+            self.create_args = kwargs
+            return {"accountReference": kwargs["account_reference"]}
+
+        def get_reserved_account(self, reference):
+            return {
+                "accountReference": reference,
+                "currencyCode": "NGN",
+                "accounts": [{
+                    "accountNumber": "1234567890",
+                    "bankName": "Monnify Sandbox Bank",
+                    "accountName": "Prince Test",
+                }],
+            }
+
+        def close(self):
+            self.closed = True
+
+    fake = FakeClient()
+    provider = MonnifySalaryAccountProvider(client=fake)
+    result = provider.request_salary_account(SalaryAccountProvisioningRequest(
+        user_reference="123",
+        idempotency_key="idempotency-key-long-enough",
+        currency_code="NGN",
+        email="customer@example.test",
+        first_name="Prince",
+        last_name="Test",
+        identity_type="BVN",
+        identity_number="12345678901",
+        consent_to_dva_identity_validation=True,
+    ))
+
+    assert result.provider_name == "monnify"
+    assert result.status == ProviderProvisioningStatus.SUCCEEDED
+    assert result.account_number == "1234567890"
+    assert fake.create_args["identity_type"] == "BVN"
+
+
+@pytest.mark.parametrize("identity_type,identity_number", [
+    ("BVN", "1234567890"),
+    ("NIN", "1234567890"),
+    ("OTHER", "12345678901"),
+])
+def test_monnify_provider_rejects_invalid_identity(identity_type, identity_number, monkeypatch):
+    class UnusedClient:
+        def reserve_account(self, **kwargs):
+            raise AssertionError("Must reject invalid identity before API call")
+
+    provider = MonnifySalaryAccountProvider(client=UnusedClient())
+    request = SalaryAccountProvisioningRequest(
+        user_reference="123",
+        idempotency_key="idempotency-key-long-enough",
+        email="customer@example.test",
+        first_name="Test",
+        identity_type=identity_type,
+        identity_number=identity_number,
+        consent_to_dva_identity_validation=True,
+    )
+    with pytest.raises(ValueError):
+        provider.request_salary_account(request)
