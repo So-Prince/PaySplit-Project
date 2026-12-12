@@ -110,3 +110,39 @@ def test_final_dojah_approval_creates_in_app_and_mandatory_email(client, monkeyp
     )
     assert replay.status_code == 200
     assert replay.json()["duplicate"] is True
+
+
+def test_signed_dojah_event_is_not_rejected_for_optional_metadata_mismatch(client, monkeypatch):
+    _, record_id = _seed_pending_bvn()
+    monkeypatch.setattr(
+        settings,
+        "dojah_webhook_secret",
+        SecretStr("dojah-notification-test-secret"),
+    )
+    payload = {
+        "reference_id": "dojah-session-notification-1",
+        "verification_status": "Pending",
+        "status": True,
+        "metadata": {"customer_id": "provider-transformed-customer-reference"},
+    }
+    raw, signature = _signed_payload(payload)
+
+    response = client.post(
+        "/api/v1/webhooks/dojah",
+        content=raw,
+        headers={
+            "x-dojah-signature": signature,
+            "content-type": "application/json",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"accepted": True, "duplicate": False}
+
+    db = TestingSessionLocal()
+    try:
+        record = db.get(VerificationRecord, record_id)
+        assert record.status == VerificationStatus.PENDING_REVIEW
+        assert record.provider_status == "Pending"
+    finally:
+        db.close()
