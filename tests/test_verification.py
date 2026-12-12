@@ -472,13 +472,13 @@ def test_dojah_approved_event_requires_all_checks_to_succeed(client):
     assert record.status == VerificationStatus.APPROVED
     assert record.liveness_status == LivenessStatus.APPROVED
 
-def test_dojah_http_403_is_not_recorded_as_pending_review(client, monkeypatch):
+def test_dojah_sdk_session_returns_public_config_and_persists_correlation(client, monkeypatch):
     db = TestingSessionLocal()
     try:
         user = User(
             first_name="Grace",
             last_name="Test",
-            email="dojah-initiation-403@example.test",
+            email="dojah-sdk-session@example.test",
             password_hash=hash_password("StrongPassword123!"),
             country_code="NG",
             phone_number="+2348031234567",
@@ -493,39 +493,61 @@ def test_dojah_http_403_is_not_recorded_as_pending_review(client, monkeypatch):
     finally:
         db.close()
 
-    def reject_initiation(self, **kwargs):
-        raise DojahProviderError(
-            "Dojah rejected the initiation request.",
-            status_code=403,
-        )
-
-    monkeypatch.setattr(
-        DojahIdentityProvider,
-        "initiate_verification",
-        reject_initiation,
-    )
     monkeypatch.setattr(settings, "dojah_app_id", "test-app")
-    monkeypatch.setattr(settings, "dojah_secret_key", SecretStr("test-secret"))
+    monkeypatch.setattr(settings, "dojah_public_key", "test-public-key")
+    monkeypatch.setattr(settings, "dojah_bvn_widget_id", BVN_WIDGET)
+    monkeypatch.setattr(settings, "dojah_env", "sandbox")
+
+    response = client.post(
+        "/api/v1/verification/sdk-session?identity_type=bvn",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["app_id"] == "test-app"
+    assert body["public_key"] == "test-public-key"
+    assert body["widget_id"] == BVN_WIDGET
+    assert body["reference_id"].startswith(f"paysplit-{user_id}-")
+    assert body["metadata"] == {"customer_id": body["reference_id"]}
+    assert body["sandbox"] is True
+    assert "secret" not in body
+    assert body["email"] == "dojah-sdk-session@example.test"
+
+    record = get_record_by_reference(body["reference_id"])
+    assert record.provider_customer_reference == body["reference_id"]
+    assert record.provider_status == "sdk_session_issued"
+    assert record.status == VerificationStatus.NOT_STARTED
+    assert record.liveness_status == LivenessStatus.NOT_STARTED
+
+
+def test_dojah_sdk_session_requires_public_key(client, monkeypatch):
+    db = TestingSessionLocal()
+    try:
+        user = User(
+            first_name="Grace",
+            last_name="Test",
+            email="dojah-sdk-no-public-key@example.test",
+            password_hash=hash_password("StrongPassword123!"),
+            country_code="NG",
+            phone_number="+2348031234567",
+            profile_completed_at=datetime.now(timezone.utc),
+            is_email_verified=True,
+            is_active=True,
+        )
+        db.add(user)
+        db.commit()
+        token = create_access_token(user.id)
+    finally:
+        db.close()
+
+    monkeypatch.setattr(settings, "dojah_app_id", "test-app")
+    monkeypatch.setattr(settings, "dojah_public_key", None)
     monkeypatch.setattr(settings, "dojah_bvn_widget_id", BVN_WIDGET)
 
     response = client.post(
-        "/api/v1/verification/hosted-link?identity_type=bvn",
+        "/api/v1/verification/sdk-session?identity_type=bvn",
         headers={"Authorization": f"Bearer {token}"},
     )
 
     assert response.status_code == 503
-    db = TestingSessionLocal()
-    try:
-        record = db.query(VerificationRecord).filter_by(
-            user_id=user_id,
-            provider_name="dojah",
-        ).one()
-        assert record.status == VerificationStatus.NOT_STARTED
-        assert record.provider_status == "initiation_rejected"
-        assert record.failure_reason_code == "provider_access_denied"
-        assert record.provider_reference is None
-        assert record.liveness_status == LivenessStatus.NOT_STARTED
-        assert record.submitted_at is None
-    finally:
-        db.close()
-
