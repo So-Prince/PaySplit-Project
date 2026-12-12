@@ -66,22 +66,6 @@ class SalaryReceiptListItem(BaseModel):
 
 
 
-class PaystackDvaValidationRequest(BaseModel):
-    """One-time, consented inputs for Financial Services DVA validation.
-
-    Values are forwarded to Paystack only and must never be persisted or logged.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    consent_to_identity_validation: Literal[True]
-    bvn: str = Field(min_length=11, max_length=11, pattern=r"^\d{11}$")
-    bank_account_number: str = Field(
-        min_length=10, max_length=10, pattern=r"^\d{10}$"
-    )
-    bank_code: str = Field(min_length=3, max_length=6, pattern=r"^\d{3,6}$")
-
-
 class MonnifyDvaIdentityRequest(BaseModel):
     """Consent and request-scoped BVN/NIN input for Monnify Sandbox DVA provisioning."""
 
