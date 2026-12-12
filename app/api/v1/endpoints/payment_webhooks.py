@@ -86,8 +86,12 @@ async def receive_payment_webhook(
     transaction_reference = event_data.get("transactionReference")
     payment_reference = event_data.get("paymentReference")
     if event_type == "SUCCESSFUL_TRANSACTION":
-        if not isinstance(transaction_reference, str) or not transaction_reference.strip():
-            raise HTTPException(status_code=422, detail="Monnify transaction reference is missing.")
+        if (
+            not isinstance(transaction_reference, str)
+            or not transaction_reference.strip()
+            or len(transaction_reference.strip()) > 100
+        ):
+            raise HTTPException(status_code=422, detail="Monnify transaction reference is missing or too long.")
         product = event_data.get("product")
         account_reference = product.get("reference") if isinstance(product, dict) else None
         product_type = product.get("type") if isinstance(product, dict) else None
