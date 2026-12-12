@@ -102,6 +102,9 @@ def test_build_successful_disbursement_receipt_masks_destination_account():
                 "bank_name": "Test Bank",
                 "account_number_last4": "4321",
                 "transaction_reference": "payout-reference-22",
+                "provider_reference": "provider-transfer-22",
+                "provider_fee_minor": 250,
+                "confirmed_at": "2026-12-12T09:00:00+00:00",
             },
         },
     )
@@ -112,6 +115,10 @@ def test_build_successful_disbursement_receipt_masks_destination_account():
     assert "NGN 12,500.00" in body
     assert "account ending 4321" in body
     assert "payout-reference-22" in body
+    assert "provider-transfer-22" in body
+    assert "Provider fee: NGN 2.50" in body
+    assert "2026-12-12T09:00:00+00:00" in body
+    assert "Source: PaySplit Salary Account" in body
     assert "encrypted" not in body
 
 
