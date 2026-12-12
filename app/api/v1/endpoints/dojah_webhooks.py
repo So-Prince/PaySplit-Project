@@ -187,9 +187,7 @@ async def receive_dojah_webhook(
 
     elif verification_state == "Completed":
         # Dojah's KYC widget payload uses one data key per configured flow
-        # step. The government-ID step is commonly "id"; retain aliases for
-        # widget configurations that name it "government_data", "bvn" or "nin".
-        # BVN/NIN government-data lookup and liveness are separate checks.
+        # step. BVN/NIN government-data lookup and liveness are separate checks.
         # A generic document-upload "id" step must never substitute for the
         # government-data result.
         government_data = data.get("government_data")
