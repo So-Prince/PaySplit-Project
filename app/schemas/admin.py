@@ -94,13 +94,13 @@ class AdminForgotPasswordRequest(BaseModel):
 class AdminResetPasswordRequest(BaseModel):
     token: str = Field(min_length=32, max_length=256)
     new_password: str = Field(min_length=12, max_length=128)
-    totp_code: str = Field(pattern=r"^\\d{6}$")
+    totp_code: str = Field(pattern=r"^\d{6}$")
 
 
 class AdminChangePasswordRequest(BaseModel):
     current_password: str = Field(min_length=1, max_length=128)
     new_password: str = Field(min_length=12, max_length=128)
-    totp_code: str = Field(pattern=r"^\\d{6}$")
+    totp_code: str = Field(pattern=r"^\d{6}$")
 
 
 class AdminProfileResponse(BaseModel):
