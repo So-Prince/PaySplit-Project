@@ -483,7 +483,7 @@ def test_fixed_amount_converts_to_minor_units():
 def _create_monnify_beneficiary_rule(db, user_id):
     beneficiary = Beneficiary(
         user_id=user_id,
-        name="HePaid Test Beneficiary",
+        name="Monnify Test Beneficiary",
         category=BeneficiaryCategory.FAMILY,
         bank_name="Test Bank",
         bank_code="058",
