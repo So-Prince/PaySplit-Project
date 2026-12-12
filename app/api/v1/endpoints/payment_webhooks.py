@@ -19,12 +19,7 @@ from app.models.payout import OutboxEvent, OutboxEventStatus
 
 router = APIRouter(prefix="/webhooks/payments", tags=["Payment Webhooks"])
 MAX_WEBHOOK_BYTES = 64 * 1024
-SUPPORTED_EVENTS = {
-    "SUCCESSFUL_TRANSACTION",
-    "SUCCESSFUL_DISBURSEMENT",
-    "FAILED_DISBURSEMENT",
-    "REVERSED_DISBURSEMENT",
-}
+SUPPORTED_EVENTS = {"SUCCESSFUL_TRANSACTION"}
 
 
 def _signature_state(raw_body: bytes, signature: str | None) -> tuple[bool, bool]:
