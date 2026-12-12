@@ -1,5 +1,6 @@
 """Monnify bank validation adapter and fail-closed payout contract."""
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from typing import Protocol
 
 from app.core.config import settings
@@ -133,18 +134,83 @@ class MonnifyPayoutProvider:
         )
 
     def verify_transfer(self, *, reference: str) -> ProviderTransfer:
-        raise PayoutProviderError(
-            "Monnify disbursement verification is not enabled until dispatch acceptance.",
-            code="payout_verification_disabled",
-            retryable=False,
+        try:
+            body = self._client.get_single_transfer_summary(reference=reference)
+            amount = self._to_minor(body.get("amount"), allow_zero=False)
+            fee = self._to_minor(body.get("fee", 0), allow_zero=True)
+        except (MonnifyError, ValueError) as exc:
+            raise PayoutProviderError(
+                "Monnify transfer status could not be verified.",
+                code=getattr(exc, "code", "invalid_transfer_response"),
+                retryable=bool(getattr(exc, "retryable", False)),
+            ) from exc
+        returned_reference = str(body.get("reference") or "")
+        currency = str(body.get("currency") or "").upper()
+        raw_status = str(body.get("status") or "").strip().upper()
+        status_map = {
+            "SUCCESS": "success",
+            "COMPLETED": "success",
+            "FAILED": "failed",
+            "REVERSED": "reversed",
+            "PENDING": "pending",
+            "AWAITING_PROCESSING": "pending",
+            "IN_PROGRESS": "pending",
+            "PENDING_AUTHORIZATION": "otp",
+            "OTP_EMAIL_DISPATCH_FAILED": "otp",
+            "RECEIVED": "received",
+            "QUEUED": "queued",
+        }
+        if returned_reference != reference or currency != "NGN" or raw_status not in status_map:
+            raise PayoutProviderError(
+                "Monnify transfer status response did not match the requested transfer.",
+                code="invalid_transfer_response",
+            )
+        provider_code = body.get("transactionReference")
+        return ProviderTransfer(
+            reference=returned_reference,
+            provider_code=str(provider_code) if provider_code else None,
+            status=status_map[raw_status],
+            amount_minor=amount,
+            currency_code=currency,
+            fee_minor=fee,
         )
 
     def get_balance_minor(self, *, currency_code: str) -> int:
-        raise PayoutProviderError(
-            "Monnify disbursement wallet balance is not configured for this migration stage.",
-            code="payout_balance_unavailable",
-            retryable=False,
-        )
+        account_number = settings.monnify_disbursement_account_number
+        if not account_number:
+            raise PayoutProviderError(
+                "Monnify disbursement source account number is not configured.",
+                code="payout_balance_unavailable",
+            )
+        if currency_code.upper() != "NGN":
+            raise PayoutProviderError(
+                "Monnify disbursement wallet balance is only supported for NGN.",
+                code="unsupported_currency",
+            )
+        try:
+            body = self._client.get_disbursement_wallet_balance(
+                account_number=account_number
+            )
+            return self._to_minor(body.get("availableBalance"), allow_zero=True)
+        except (MonnifyError, ValueError) as exc:
+            raise PayoutProviderError(
+                "Monnify disbursement wallet balance could not be verified.",
+                code=getattr(exc, "code", "invalid_balance_response"),
+                retryable=bool(getattr(exc, "retryable", False)),
+            ) from exc
+
+    @staticmethod
+    def _to_minor(value, *, allow_zero: bool) -> int:
+        try:
+            amount = Decimal(str(value))
+        except (InvalidOperation, ValueError, TypeError) as exc:
+            raise ValueError("Monnify returned an invalid monetary amount.") from exc
+        if not amount.is_finite() or amount < 0 or (amount == 0 and not allow_zero):
+            raise ValueError("Monnify returned an invalid monetary amount.")
+        quantized = amount.quantize(Decimal("0.01"))
+        if amount != quantized:
+            raise ValueError("Monnify amount has unsupported fractional kobo.")
+        return int(quantized * 100)
 
 
 def get_payout_provider() -> PayoutProvider:
