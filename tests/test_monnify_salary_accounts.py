@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import httpx
+import json
 import pytest
 
 from app.providers.monnify import MonnifyClient, MonnifyError
@@ -235,6 +236,78 @@ def test_monnify_client_verifies_collection_by_transaction_reference():
         result = client.verify_transaction(transaction_reference="MNFY|TEST|0001")
         assert result["paymentStatus"] == "PAID"
         assert result["settlementAmount"] == "100.00"
+    finally:
+        client.close()
+        http.close()
+
+
+
+def test_monnify_disbursement_client_builds_required_single_transfer_payload():
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        if request.url.path == "/api/v1/auth/login":
+            return httpx.Response(200, json={
+                "requestSuccessful": True,
+                "responseBody": {"accessToken": "sandbox-token", "expiresIn": 3600},
+            })
+        if request.url.path == "/api/v2/disbursements/single":
+            return httpx.Response(200, json={
+                "requestSuccessful": True,
+                "responseBody": {"reference": "paysplit-ref-1001", "status": "PENDING_AUTHORIZATION"},
+            })
+        if request.url.path == "/api/v2/disbursements/single/validate-otp":
+            return httpx.Response(200, json={
+                "requestSuccessful": True,
+                "responseBody": {"reference": "paysplit-ref-1001", "status": "SUCCESS"},
+            })
+        if request.url.path == "/api/v2/disbursements/single/summary":
+            return httpx.Response(200, json={
+                "requestSuccessful": True,
+                "responseBody": {"reference": "paysplit-ref-1001", "status": "SUCCESS"},
+            })
+        if request.url.path == "/api/v2/disbursements/wallet-balance":
+            return httpx.Response(200, json={
+                "requestSuccessful": True,
+                "responseBody": {"accountNumber": "1234567890", "availableBalance": "1000.00"},
+            })
+        raise AssertionError(request.url.path)
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    client = MonnifyClient(
+        api_key="sandbox-key",
+        secret_key="sandbox-secret",
+        base_url="https://sandbox.monnify.com",
+        http_client=http,
+    )
+    try:
+        created = client.initiate_single_transfer(
+            amount="100.00",
+            reference="paysplit-ref-1001",
+            narration="PaySplit beneficiary transfer",
+            destination_bank_code="058",
+            destination_account_number="0123456789",
+            destination_account_name="Ada Example",
+            currency="NGN",
+            source_account_number="1234567890",
+        )
+        assert created["status"] == "PENDING_AUTHORIZATION"
+        authorized = client.validate_single_transfer_otp(
+            reference="paysplit-ref-1001",
+            authorization_code="123456",
+        )
+        assert authorized["status"] == "SUCCESS"
+        summary = client.get_single_transfer_summary(reference="paysplit-ref-1001")
+        balance = client.get_disbursement_wallet_balance(account_number="1234567890")
+        assert summary["reference"] == "paysplit-ref-1001"
+        assert balance["availableBalance"] == "1000.00"
+        transfer_request = next(
+            item for item in requests if item.url.path == "/api/v2/disbursements/single"
+        )
+        body = json.loads(transfer_request.content)
+        assert body["destinationAccountName"] == "Ada Example"
+        assert body["sourceAccountNumber"] == "1234567890"
     finally:
         client.close()
         http.close()
