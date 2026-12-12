@@ -10,6 +10,12 @@ from app.providers.salary_accounts.base import (
 )
 
 
+class MonnifyProvisioningOutcomeUnknown(RuntimeError):
+    def __init__(self, message: str, *, provider_request_reference: str):
+        super().__init__(message)
+        self.provider_request_reference = provider_request_reference
+
+
 class MonnifySalaryAccountProvider:
     provider_name = "monnify"
 
@@ -47,6 +53,24 @@ class MonnifySalaryAccountProvider:
                 return number, bank, name
         return None
 
+    def reconcile_reserved_account(self, reference: str, currency_code: str) -> SalaryAccountProviderResult | None:
+        """Read an existing reserved account without creating or mutating it."""
+        body = self._client.get_reserved_account(reference)
+        details = self._extract_details(body, reference, currency_code)
+        if details is None:
+            return None
+        number, bank, account_name = details
+        return SalaryAccountProviderResult(
+            provider_name=self.provider_name,
+            status=ProviderProvisioningStatus.SUCCEEDED,
+            provider_request_reference=reference,
+            provider_account_reference=reference,
+            bank_name=bank,
+            account_name=account_name,
+            account_number=number,
+            currency_code=currency_code,
+        )
+
     def request_salary_account(self, request: SalaryAccountProvisioningRequest) -> SalaryAccountProviderResult:
         if request.identity_type not in {"BVN", "NIN"} or not request.identity_number or len(request.identity_number) != 11 or not request.identity_number.isdigit():
             raise ValueError("Monnify DVA provisioning requires one valid 11-digit BVN or NIN.")
@@ -76,7 +100,10 @@ class MonnifySalaryAccountProvider:
             )
         except MonnifyError as exc:
             if exc.code == "outcome_unknown" or exc.retryable:
-                raise RuntimeError("Monnify DVA creation outcome is uncertain; reconcile before any retry.") from exc
+                raise MonnifyProvisioningOutcomeUnknown(
+                    "Monnify DVA creation outcome is uncertain; reconcile before any retry.",
+                    provider_request_reference=reference,
+                ) from exc
             return SalaryAccountProviderResult(
                 provider_name=self.provider_name,
                 status=ProviderProvisioningStatus.FAILED,
@@ -92,8 +119,9 @@ class MonnifySalaryAccountProvider:
         try:
             verified = self._client.get_reserved_account(reference)
         except MonnifyError as exc:
-            raise RuntimeError(
-                "Monnify accepted DVA creation but read-back failed; reconcile this reference before any retry."
+            raise MonnifyProvisioningOutcomeUnknown(
+                "Monnify accepted DVA creation but read-back failed; reconcile this reference before any retry.",
+                provider_request_reference=reference,
             ) from exc
         details = self._extract_details(verified, reference, request.currency_code)
         if details is None:
