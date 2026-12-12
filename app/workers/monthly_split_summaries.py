@@ -16,6 +16,7 @@ from app.models.journal import (
 )
 from app.models.ledger import LedgerAccount, LedgerAccountType
 from app.models.payout import PayoutTransfer, PayoutTransferStatus
+from app.models.notification import Notification
 from app.models.split_execution import SplitExecution
 from app.models.user import User
 from app.services.notifications import create_notification
@@ -111,11 +112,12 @@ def generate_monthly_split_summaries(
         deduplication_key = (
             f"monthly_split_summary:{year:04d}-{month:02d}:{currency_code}"
         )
-        before = db.scalar(
-            select(func.count()).select_from(
-                select(JournalTransaction.id).where(JournalTransaction.id == -1).subquery()
+        already_processed = db.scalar(
+            select(Notification.id).where(
+                Notification.user_id == user_id,
+                Notification.deduplication_key == deduplication_key,
             )
-        )
+        ) is not None
         # create_notification owns deduplication through the unique
         # (user_id, deduplication_key) constraint.
         notification = create_notification(
@@ -139,10 +141,10 @@ def generate_monthly_split_summaries(
                 "split_count": split_count,
             },
         )
-        # A pre-existing notification means this month/currency was already
-        # processed. Its email outbox row was created in the same transaction.
-        created += 1 if notification.id is None else 0
-        skipped_existing += 1 if notification.id is not None else 0
+        # The email outbox event is committed atomically with the first
+        # notification. Re-running the worker does not enqueue a duplicate.
+        created += 0 if already_processed else 1
+        skipped_existing += 1 if already_processed else 0
 
     db.flush()
     return {
