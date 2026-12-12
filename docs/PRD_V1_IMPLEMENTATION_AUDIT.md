@@ -540,3 +540,19 @@ Verification evidence for branch `feat/transactional-notification-coverage`, com
 - PostgreSQL concurrency regression tests passed.
 - Dependency vulnerability audit and CycloneDX SBOM generation passed.
 - SMTP sandbox delivery and monthly scheduler activation remain external operational acceptance items; neither is claimed complete.
+
+
+### Administrator account recovery and profile follow-up — 2026-12-12
+
+The backend-only administrator account management routes now include:
+
+- `GET /api/v1/admin/profile`: returns the authenticated administrator's own ID, email, assigned role, active status and account timestamps. It does not expose password hashes, MFA secrets, recovery tokens or session tokens.
+- `POST /api/v1/admin/password/change`: requires the current password and a fresh, non-replayed TOTP code. A successful change revokes every active administrator session and refresh token and invalidates outstanding recovery tokens.
+- `POST /api/v1/admin/password/forgot`: returns the same response whether or not an active administrator email exists. It is IP- and account-rate-limited, stores only a hash of a random one-time token, and queues the encrypted token through the existing authenticated SMTP outbox.
+- `POST /api/v1/admin/password/reset`: requires the one-time emailed token, a new password of at least 12 characters and a fresh TOTP code. Tokens expire, are single-use, and are invalidated after reset. Successful reset revokes all active sessions and refresh tokens.
+
+Administrator recovery email is delivered through the same transactional email worker and SMTP sandbox configuration as the other authentication emails. The worker clears the encrypted token payload after successful or terminal delivery handling. The reset flow deliberately requires the administrator's existing authenticator-app MFA factor; loss of both password and MFA requires a separately authorized, audited out-of-band recovery by the platform security owner. No MFA bypass or self-service role escalation is provided.
+
+The administrator's email address and role remain provisioned identity attributes and are intentionally not editable through self-service. Changes to either require controlled out-of-band administration and an audit trail. This closes the backend profile-read and password-settings/recovery paths without introducing an unverified email-change workflow.
+
+These changes complete the backend implementation foundation for FR-29 recovery and FR-33 profile/password settings. Final acceptance still requires CI, Mailtrap Sandbox receipt verification for the admin recovery template, and an operational review of the out-of-band MFA recovery process. Frontend work remains out of scope.
