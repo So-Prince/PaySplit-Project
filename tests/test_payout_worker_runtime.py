@@ -30,8 +30,8 @@ class FakeProvider:
 def _config(**overrides):
     values = {
         "payout_provider": "monnify",
+        "monnify_api_key": object(),
         "monnify_secret_key": object(),
-        "monnify_webhook_secret": object(),
         "payout_live_enabled": False,
         "payout_funding_confirmed": False,
     }
@@ -144,7 +144,7 @@ def test_worker_closes_provider_it_constructs(monkeypatch):
     "config",
     [
         _config(payout_provider="disabled"),
-        _config(monnify_secret_key=None),
+        _config(monnify_api_key=None, monnify_secret_key=None),
     ],
 )
 def test_worker_fails_closed_without_monnify_verification_configuration(config):
