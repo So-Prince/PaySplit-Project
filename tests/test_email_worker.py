@@ -1,8 +1,17 @@
 from types import SimpleNamespace
 
+from pydantic import SecretStr
+from sqlalchemy import select
+
 import pytest
 
 from app.workers import emails
+from app.models.notification_preferences import NotificationPreference
+from app.models.payout import OutboxEvent, OutboxEventStatus
+from app.models.user import User
+from app.services.email_outbox import NOTIFICATION_EMAIL_EVENT
+from app.services.notifications import create_notification
+from tests.conftest import TestingSessionLocal
 
 
 def test_email_worker_fails_closed_without_smtp():
@@ -184,3 +193,66 @@ def test_notification_email_rejects_unsupported_template():
     )
     with pytest.raises(ValueError, match="Unsupported transactional email"):
         emails._build_message(event, SimpleNamespace(smtp_from_email="noreply@example.test"))
+
+
+
+def test_worker_suppresses_queued_optional_email_after_customer_opts_out(monkeypatch):
+    db = TestingSessionLocal()
+    try:
+        user = User(
+            email="queued-email-optout@example.test",
+            password_hash="test-hash",
+            is_email_verified=True,
+            is_active=True,
+        )
+        db.add(user)
+        db.flush()
+        notification = create_notification(
+            db,
+            user_id=user.id,
+            notification_type="salary_received",
+            title="Salary received",
+            body="Your salary was credited.",
+            deduplication_key="queued-email-optout-event",
+            data={"currency_code": "NGN", "amount_minor": 100000},
+        )
+        event = db.scalar(select(OutboxEvent).where(
+            OutboxEvent.event_type == NOTIFICATION_EMAIL_EVENT,
+        ))
+        assert event is not None
+
+        preferences = NotificationPreference(
+            user_id=user.id,
+            salary_received_email_enabled=False,
+        )
+        db.add(preferences)
+        db.commit()
+        event_id = event.id
+    finally:
+        db.close()
+
+    sent_messages = []
+    monkeypatch.setattr(emails, "_send_message", lambda message, config: sent_messages.append(message))
+    config = SimpleNamespace(
+        smtp_host="smtp.example.test",
+        smtp_from_email="noreply@example.test",
+        smtp_username="smtp-user",
+        smtp_password=SecretStr("smtp-password"),
+        smtp_use_starttls=True,
+        app_env="test",
+        smtp_timeout_seconds=5,
+    )
+    result = emails.run_email_worker_once(
+        config=config,
+        session_factory=TestingSessionLocal,
+    )
+    assert result == {"claimed": 1, "sent": 0, "failed": 0, "suppressed": 1}
+    assert sent_messages == []
+
+    db = TestingSessionLocal()
+    try:
+        event = db.get(OutboxEvent, event_id)
+        assert event.status == OutboxEventStatus.COMPLETED
+        assert event.payload == {"delivery": "suppressed_by_preference"}
+    finally:
+        db.close()
