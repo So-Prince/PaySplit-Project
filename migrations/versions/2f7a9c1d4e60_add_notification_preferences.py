@@ -1,7 +1,7 @@
 """Add user notification preferences for optional transactional emails.
 
 Revision ID: 2f7a9c1d4e60
-Revises: f3c8a91d2e70
+Revises: 3a9c7e1b5d20
 """
 from typing import Sequence, Union
 
