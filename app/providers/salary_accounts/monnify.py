@@ -74,7 +74,6 @@ class MonnifySalaryAccountProvider:
                 identity_type=request.identity_type,
                 identity_number=request.identity_number,
             )
-            verified = self._client.get_reserved_account(reference)
         except MonnifyError as exc:
             if exc.code == "outcome_unknown" or exc.retryable:
                 raise RuntimeError("Monnify DVA creation outcome is uncertain; reconcile before any retry.") from exc
@@ -86,6 +85,16 @@ class MonnifySalaryAccountProvider:
                 failure_code=f"monnify_{exc.code}"[:100],
                 failure_message="Monnify rejected the reserved-account request.",
             )
+
+        # Once the create request has succeeded, every read-after-write
+        # failure is ambiguous. Never convert it to FAILED: the DVA may
+        # already exist at Monnify and must be reconciled by this reference.
+        try:
+            verified = self._client.get_reserved_account(reference)
+        except MonnifyError as exc:
+            raise RuntimeError(
+                "Monnify accepted DVA creation but read-back failed; reconcile this reference before any retry."
+            ) from exc
         details = self._extract_details(verified, reference, request.currency_code)
         if details is None:
             return SalaryAccountProviderResult(
