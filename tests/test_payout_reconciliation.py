@@ -168,12 +168,12 @@ def test_verified_provider_record_resolves_unknown_attempt(client):
         db.close()
 
 
-def test_hepaid_processing_transfer_remains_pending_without_settlement(client):
+def test_monnify_processing_transfer_remains_pending_without_settlement(client):
     db = TestingSessionLocal()
     try:
         payout_id, _, _ = _reserve(db)
         payout = db.get(PayoutTransfer, payout_id)
-        payout.provider = "hepaid"
+        payout.provider = "monnify"
         result = apply_verified_transfer(
             db,
             payout_transfer_id=payout_id,
@@ -186,12 +186,12 @@ def test_hepaid_processing_transfer_remains_pending_without_settlement(client):
         db.close()
 
 
-def test_hepaid_reversal_resolves_unknown_attempt_and_retains_fee(client):
+def test_monnify_reversal_resolves_unknown_attempt_and_retains_fee(client):
     db = TestingSessionLocal()
     try:
         payout_id, _, _ = _reserve(db)
         payout = db.get(PayoutTransfer, payout_id)
-        payout.provider = "hepaid"
+        payout.provider = "monnify"
         attempt = start_payout_attempt(db, payout_transfer_id=payout_id)
         db.commit()
         record_payout_attempt_unknown(
@@ -208,7 +208,7 @@ def test_hepaid_reversal_resolves_unknown_attempt_and_retains_fee(client):
             payout_transfer_id=payout_id,
             provider_transfer=ProviderTransfer(
                 reference=payout.transfer_reference,
-                provider_code="hepaid-transfer-001",
+                provider_code="monnify-transfer-001",
                 status="Reversed",
                 amount_minor=payout.amount_minor,
                 currency_code="NGN",
