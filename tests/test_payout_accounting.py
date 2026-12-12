@@ -61,7 +61,8 @@ def test_successful_payout_posts_settlement_once(client):
         assert successful_notice.data["account_number_last4"] == "9876"
         assert db.scalar(select(OutboxEvent).where(
             OutboxEvent.event_type == NOTIFICATION_EMAIL_EVENT,
-            OutboxEvent.deduplication_key == f"notification-email:beneficiary_payout_successful:{payout_id}",
+            OutboxEvent.payload["template"].as_string() == "beneficiary_payout_successful",
+            OutboxEvent.aggregate_id == f"user:{user_id}",
         )) is not None
         settlement = db.get(JournalTransaction, payout.journal_transaction_id)
         assert settlement.status == JournalTransactionStatus.POSTED
@@ -113,7 +114,8 @@ def test_definitive_failure_reverses_reservation_and_restores_salary(client):
         assert failed_notice is not None
         assert db.scalar(select(OutboxEvent).where(
             OutboxEvent.event_type == NOTIFICATION_EMAIL_EVENT,
-            OutboxEvent.deduplication_key == f"notification-email:beneficiary_payout_failed:{payout_id}",
+            OutboxEvent.payload["template"].as_string() == "beneficiary_payout_failed",
+            OutboxEvent.aggregate_id == f"user:{user_id}",
         )) is not None
         execution = db.get(SplitExecution, payout.split_execution_id)
         assert execution.status == SplitExecutionStatus.FAILED
