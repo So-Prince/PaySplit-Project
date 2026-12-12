@@ -11,6 +11,7 @@ from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.encryption import decrypt_auth_email_token
 from app.models.payout import OutboxEvent
+from app.models.notification_preferences import NotificationPreference
 from app.services.payout_outbox import (
     claim_outbox_events,
     complete_outbox_event,
@@ -19,6 +20,34 @@ from app.services.payout_outbox import (
 from app.services.email_outbox import AUTH_EMAIL_EVENT, NOTIFICATION_EMAIL_EVENT
 
 logger = logging.getLogger("paysplit.workers.emails")
+
+
+OPTIONAL_TEMPLATE_PREFERENCES = {
+    "salary_received": "salary_received_email_enabled",
+    "beneficiary_payout_successful": "successful_disbursement_email_enabled",
+    "monthly_split_summary": "monthly_split_summary_email_enabled",
+}
+
+
+def _suppressed_by_current_preference(db, event: OutboxEvent) -> bool:
+    if event.event_type != NOTIFICATION_EMAIL_EVENT:
+        return False
+    payload = event.payload or {}
+    preference_field = OPTIONAL_TEMPLATE_PREFERENCES.get(payload.get("template"))
+    if preference_field is None:
+        return False
+
+    aggregate_id = str(event.aggregate_id or "")
+    prefix, separator, user_id_text = aggregate_id.partition(":")
+    if prefix != "user" or not separator or not user_id_text.isdigit():
+        raise ValueError("Notification email aggregate reference is invalid.")
+
+    preferences = db.scalar(
+        select(NotificationPreference).where(
+            NotificationPreference.user_id == int(user_id_text)
+        )
+    )
+    return preferences is not None and not getattr(preferences, preference_field)
 
 
 def _smtp_error_details(exc: Exception) -> tuple[int | None, str | None]:
@@ -257,7 +286,7 @@ def run_email_worker_once(*, config=settings, session_factory=SessionLocal, limi
     finally:
         claim_db.close()
 
-    sent = failed = 0
+    sent = failed = suppressed = 0
     for event_id in event_ids:
         try:
             read_db = session_factory()
@@ -267,9 +296,24 @@ def run_email_worker_once(*, config=settings, session_factory=SessionLocal, limi
                 )
                 if event is None:
                     raise RuntimeError("Claimed email outbox event disappeared.")
-                message = _build_message(event, config)
+                suppress_email = _suppressed_by_current_preference(read_db, event)
+                message = None if suppress_email else _build_message(event, config)
             finally:
                 read_db.close()
+
+            if suppress_email:
+                state_db = session_factory()
+                try:
+                    suppressed_event = complete_outbox_event(state_db, event_id=event_id)
+                    suppressed_event.payload = {"delivery": "suppressed_by_preference"}
+                    state_db.commit()
+                except Exception:
+                    state_db.rollback()
+                    raise
+                finally:
+                    state_db.close()
+                suppressed += 1
+                continue
 
             _send_message(message, config)
         except Exception as exc:
@@ -314,7 +358,7 @@ def run_email_worker_once(*, config=settings, session_factory=SessionLocal, limi
             state_db.close()
         sent += 1
 
-    return {"claimed": len(event_ids), "sent": sent, "failed": failed}
+    return {"claimed": len(event_ids), "sent": sent, "failed": failed, "suppressed": suppressed}
 
 
 def main() -> None:
