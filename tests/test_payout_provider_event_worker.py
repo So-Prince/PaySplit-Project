@@ -18,7 +18,7 @@ from tests.test_payout_accounting import _reserve
 
 
 class _VerifiedProvider:
-    name = "paystack"
+    name = "monnify"
 
     def __init__(self, transfer=None, error=None):
         self.transfer = transfer
@@ -35,7 +35,7 @@ class _VerifiedProvider:
 def _claimed_provider_event(db, payout, *, event_type="transfer.success"):
     event_id = f"evt-{payout.id}-001"
     provider_event = PayoutProviderEvent(
-        provider="paystack",
+        provider="monnify",
         provider_event_id=event_id,
         event_type=event_type,
         transfer_reference=payout.transfer_reference,
@@ -158,7 +158,7 @@ def test_provider_event_verification_error_is_safely_retried(client):
 
 def _pending_provider_event(db, payout, *, event_id):
     provider_event = PayoutProviderEvent(
-        provider="paystack",
+        provider="monnify",
         provider_event_id=event_id,
         event_type="transfer.success",
         transfer_reference=payout.transfer_reference,
@@ -196,8 +196,8 @@ def test_provider_event_batch_claims_and_processes_events(client):
             )
         )
         config = SimpleNamespace(
-            payout_provider="paystack",
-            paystack_secret_key=object(),
+            payout_provider="monnify",
+            monnify_secret_key=object(),
         )
 
         result = run_payout_provider_event_batch(
@@ -235,8 +235,8 @@ def test_provider_event_batch_fails_malformed_message_without_retry_loop(client)
         db.commit()
         provider = _VerifiedProvider()
         config = SimpleNamespace(
-            payout_provider="paystack",
-            paystack_secret_key=object(),
+            payout_provider="monnify",
+            monnify_secret_key=object(),
         )
 
         result = run_payout_provider_event_batch(
