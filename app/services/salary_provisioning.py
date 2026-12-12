@@ -367,7 +367,7 @@ def create_salary_provisioning_request(
         provisioning_request.requires_reconciliation = provider_name == "monnify"
 
     elif result.status == ProviderProvisioningStatus.SUCCEEDED:
-        if provider_name == "hepaid":
+        if provider_name == "monnify":
             try:
                 encrypted_number = encrypt_salary_account_number(result.account_number)
             except SalaryAccountEncryptionError:
