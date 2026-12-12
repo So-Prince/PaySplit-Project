@@ -24,7 +24,7 @@ def _totp_code(secret: str, timestamp: int) -> str:
     return f"{value % 1_000_000:06d}"
 
 
-def _create_admin(email="admin-recovery@example.test"):
+def _create_admin(email="admin-recovery@example.com"):
     db = TestingSessionLocal()
     try:
         admin = AdminUser(
@@ -41,7 +41,7 @@ def _create_admin(email="admin-recovery@example.test"):
         db.close()
 
 
-def _login(client, email="admin-recovery@example.test"):
+def _login(client, email="admin-recovery@example.com"):
     now = int(datetime.now(timezone.utc).timestamp())
     response = client.post(
         "/api/v1/admin/auth/login",
@@ -64,7 +64,7 @@ def test_admin_profile_requires_admin_session_and_returns_read_only_identity(cli
         headers={"Authorization": f"Bearer {token}"},
     )
     assert response.status_code == 200
-    assert response.json()["email"] == "admin-recovery@example.test"
+    assert response.json()["email"] == "admin-recovery@example.com"
     assert response.json()["role"] == "operations"
     assert "password_hash" not in response.text
     assert "totp_secret" not in response.text
@@ -74,11 +74,11 @@ def test_admin_forgot_password_uses_generic_response_and_queues_encrypted_token(
     _create_admin()
     existing = client.post(
         "/api/v1/admin/password/forgot",
-        json={"email": "admin-recovery@example.test"},
+        json={"email": "admin-recovery@example.com"},
     )
     missing = client.post(
         "/api/v1/admin/password/forgot",
-        json={"email": "missing-admin@example.test"},
+        json={"email": "missing-admin@example.com"},
     )
     assert existing.status_code == 200
     assert missing.status_code == 200
@@ -91,7 +91,7 @@ def test_admin_forgot_password_uses_generic_response_and_queues_encrypted_token(
         assert token.token_hash
         assert token.token_hash not in str(event.payload)
         assert event.payload["purpose"] == "admin_password_reset"
-        assert event.payload["recipient"] == "admin-recovery@example.test"
+        assert event.payload["recipient"] == "admin-recovery@example.com"
         assert event.payload["encrypted_token"]
     finally:
         db.close()
