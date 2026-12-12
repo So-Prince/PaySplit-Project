@@ -153,3 +153,49 @@ def test_monnify_readback_failure_after_create_remains_uncertain(monkeypatch):
         provider.request_salary_account(request)
     assert error.value.provider_request_reference.startswith("ps_dva_123_")
     assert fake.create_called is True
+
+
+def test_monnify_client_lists_banks_and_validates_bank_account():
+    def handler(request):
+        if request.url.path == "/api/v1/auth/login":
+            return httpx.Response(200, json={
+                "requestSuccessful": True,
+                "responseBody": {"accessToken": "sandbox-token", "expiresIn": 3600},
+            })
+        assert request.headers["Authorization"] == "Bearer sandbox-token"
+        if request.url.path == "/api/v1/banks":
+            return httpx.Response(200, json={
+                "requestSuccessful": True,
+                "responseBody": [{"code": "058", "name": "GTBank"}],
+            })
+        assert request.url.path == "/api/v2/disbursements/account/validate"
+        assert request.url.params["accountNumber"] == "0123456789"
+        assert request.url.params["bankCode"] == "058"
+        return httpx.Response(200, json={
+            "requestSuccessful": True,
+            "responseBody": {
+                "accountNumber": "0123456789",
+                "accountName": "Ada Example",
+                "bankCode": "058",
+                "bankName": "GTBank",
+            },
+        })
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    client = MonnifyClient(
+        api_key="sandbox-key",
+        secret_key="sandbox-secret",
+        base_url="https://sandbox.monnify.com",
+        http_client=http,
+    )
+    try:
+        banks = client.list_banks()
+        account = client.validate_bank_account(
+            account_number="0123456789",
+            bank_code="058",
+        )
+        assert banks == [{"code": "058", "name": "GTBank"}]
+        assert account["accountName"] == "Ada Example"
+    finally:
+        client.close()
+        http.close()
