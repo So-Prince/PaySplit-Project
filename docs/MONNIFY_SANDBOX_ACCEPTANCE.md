@@ -11,7 +11,7 @@
 - The collection worker verifies each transaction with Monnify before passing it to the existing salary-receipt ledger service.
 - Automatic salary credit is held for review when `amountPaid` and `settlementAmount` differ. Fee accounting has not been approved.
 - Unsigned Sandbox webhooks are accepted as triggers but cannot authenticate the reserved-account association; the worker places them in review and does not credit a salary ledger.
-- Payout initiation remains disabled. The payout webhook worker can perform read-only status queries and reconcile existing Monnify payout records; it cannot initiate a transfer. An authoritative, distinct reversal reference is required before reversal accounting; otherwise the payout is held for operator review.
+- Payout initiation remains disabled. When `PAYOUT_PROVIDER=monnify` is selected for Sandbox testing, the payout webhook endpoint `/api/v1/webhooks/payouts/monnify` queues Monnify disbursement notifications. The payout worker performs read-only status queries and reconciles existing Monnify payout records; it cannot initiate a transfer. An authoritative, distinct reversal reference is required before reversal accounting; otherwise the payout is held for operator review.
 
 ## Important Sandbox limitation
 
@@ -43,6 +43,7 @@ Run each bounded worker from the repository root with the virtual environment ac
 ```bash
 python -m app.workers.monnify_salary_reconciliation --limit 20
 python -m app.workers.monnify_collections --once --batch-size 20
+# Only when PAYOUT_PROVIDER=monnify and Monnify Sandbox keys are configured:
 python -m app.workers.payouts --once --batch-size 20
 ```
 
@@ -71,7 +72,7 @@ Monnify Sandbox webhook notifications do not contain `monnify-signature`. Conseq
 
 Monnify disbursement is not enabled by default. Before any future transfer dispatch is considered, the business must obtain Monnify approval, configure a static source account, satisfy any IP allowlisting requirements, and decide how merchant-email OTP authorization will be handled. The current code keeps dispatch disabled regardless of provider status responses.
 
-No one should enable `PAYOUT_LIVE_ENABLED`, `PAYOUT_FUNDING_CONFIRMED`, or use live Monnify credentials as part of this Sandbox acceptance stage.
+Configure `PAYOUT_PROVIDER=monnify` only if you need read-only reconciliation of Sandbox payout records; the API's dispatch gate remains hard-disabled. No one should enable `PAYOUT_LIVE_ENABLED`, `PAYOUT_FUNDING_CONFIRMED`, or use live Monnify credentials as part of this Sandbox acceptance stage.
 
 ## Validation
 
