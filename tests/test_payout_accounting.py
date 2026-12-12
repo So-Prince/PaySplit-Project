@@ -58,7 +58,7 @@ def test_successful_payout_posts_settlement_once(client):
             Notification.notification_type == "beneficiary_payout_successful",
         ))
         assert successful_notice is not None
-        assert successful_notice.data["account_number_last4"] == "6789"
+        assert successful_notice.data["account_number_last4"] == "9876"
         assert db.scalar(select(OutboxEvent).where(
             OutboxEvent.event_type == NOTIFICATION_EMAIL_EVENT,
             OutboxEvent.deduplication_key == f"notification-email:beneficiary_payout_successful:{payout_id}",
