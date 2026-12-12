@@ -11,7 +11,7 @@
 - The collection worker verifies each transaction with Monnify before passing it to the existing salary-receipt ledger service.
 - Automatic salary credit is held for review when `amountPaid` and `settlementAmount` differ. Fee accounting has not been approved.
 - Unsigned Sandbox webhooks are accepted as triggers but cannot authenticate the reserved-account association; the worker places them in review and does not credit a salary ledger.
-- Payout initiation remains disabled. Read-only transfer status and wallet-balance methods do not enable money movement.
+- Payout initiation remains disabled. The payout webhook worker can perform read-only status queries and reconcile existing Monnify payout records; it cannot initiate a transfer. An authoritative, distinct reversal reference is required before reversal accounting; otherwise the payout is held for operator review.
 
 ## Important Sandbox limitation
 
@@ -43,6 +43,7 @@ Run each bounded worker from the repository root with the virtual environment ac
 ```bash
 python -m app.workers.monnify_salary_reconciliation --limit 20
 python -m app.workers.monnify_collections --once --batch-size 20
+python -m app.workers.payouts --once --batch-size 20
 ```
 
 The salary-account worker performs read-only lookup by the existing Monnify account reference. It must never create a second reserved account to resolve an uncertain first request.
