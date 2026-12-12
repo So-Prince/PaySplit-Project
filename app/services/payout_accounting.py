@@ -385,21 +385,24 @@ def settle_successful_payout(
     create_notification(
         db,
         user_id=payout.user_id,
-        notification_type="beneficiary_payout_reversed",
-        title="Beneficiary transfer reversed",
+        notification_type="beneficiary_payout_successful",
+        title="Beneficiary transfer successful",
         body=(
-            f"A beneficiary transfer of {payout.currency_code} "
-            f"{payout.amount_minor / 100:,.2f} was reversed. "
-            "The transfer amount has been restored to your Salary Account. "
-            "HePaid's transfer fee remains a platform expense."
+            f"Your transfer of {payout.currency_code} "
+            f"{payout.amount_minor / 100:,.2f} to "
+            f"{payout.beneficiary_name_snapshot} was confirmed successful."
         ),
-        deduplication_key=f"beneficiary_payout_reversed:{payout.id}",
+        deduplication_key=f"beneficiary_payout_successful:{payout.id}",
         data={
             "payout_transfer_id": payout.id,
+            "transaction_reference": payout.transfer_reference,
             "currency_code": payout.currency_code,
             "amount_minor": payout.amount_minor,
-            "provider_fee_minor": payout.provider_fee_minor,
+            "beneficiary_name": payout.beneficiary_name_snapshot,
+            "bank_name": payout.bank_name_snapshot,
+            "account_number_last4": payout.account_number_last4_snapshot,
             "status": payout.status.value,
+            "confirmed_at": payout.confirmed_at.isoformat() if payout.confirmed_at else None,
         },
     )
     db.flush()
@@ -454,6 +457,26 @@ def fail_reserved_payout(
     allocation.skip_reason = "beneficiary_transfer_failed"
     allocation.journal_transaction_id = reversal.id
     _refresh_split_execution(db, payout)
+    create_notification(
+        db,
+        user_id=payout.user_id,
+        notification_type="beneficiary_payout_failed",
+        title="Beneficiary transfer failed",
+        body=(
+            f"A beneficiary transfer of {payout.currency_code} "
+            f"{payout.amount_minor / 100:,.2f} to "
+            f"{payout.beneficiary_name_snapshot} could not be completed. "
+            "The reserved amount has been restored to your Salary Account."
+        ),
+        deduplication_key=f"beneficiary_payout_failed:{payout.id}",
+        data={
+            "payout_transfer_id": payout.id,
+            "transaction_reference": payout.transfer_reference,
+            "currency_code": payout.currency_code,
+            "amount_minor": payout.amount_minor,
+            "status": payout.status.value,
+        },
+    )
     db.flush()
     return payout
 
@@ -544,5 +567,24 @@ def reverse_successful_payout(
     allocation.allocated_minor = 0
     allocation.skip_reason = "beneficiary_transfer_reversed"
     _refresh_split_execution(db, payout)
+    create_notification(
+        db,
+        user_id=payout.user_id,
+        notification_type="beneficiary_payout_reversed",
+        title="Beneficiary transfer reversed",
+        body=(
+            f"A previously successful transfer of {payout.currency_code} "
+            f"{payout.amount_minor / 100:,.2f} was reversed. "
+            "The corresponding salary allocation has been restored."
+        ),
+        deduplication_key=f"beneficiary_payout_reversed:{payout.id}",
+        data={
+            "payout_transfer_id": payout.id,
+            "transaction_reference": payout.transfer_reference,
+            "currency_code": payout.currency_code,
+            "amount_minor": payout.amount_minor,
+            "status": payout.status.value,
+        },
+    )
     db.flush()
     return payout
