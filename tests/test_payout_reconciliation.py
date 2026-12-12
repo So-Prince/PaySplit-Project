@@ -124,6 +124,7 @@ def test_reversed_status_requires_separate_authoritative_reversal_evidence(clien
     try:
         payout_id, _, _ = _reserve(db)
         payout = db.get(PayoutTransfer, payout_id)
+        payout.provider = "unsupported_provider"
         with pytest.raises(PayoutReconciliationError, match="reversal evidence"):
             apply_verified_transfer(
                 db,
