@@ -90,7 +90,7 @@ def make_event(reference, customer_reference, *, state="Completed", identity_typ
     identity_key = identity_type
     data = {}
     if include_government:
-        data["id"] = {
+        data["government_data"] = {
             "status": government_status,
             "data": {
                 identity_key: {"entity": {"first_name": "TEST", "last_name": "USER"}}
