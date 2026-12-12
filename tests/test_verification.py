@@ -522,7 +522,7 @@ def test_dojah_http_403_is_not_recorded_as_pending_review(client, monkeypatch):
         ).one()
         assert record.status == VerificationStatus.NOT_STARTED
         assert record.provider_status == "initiation_rejected"
-        assert record.failure_reason_code == "provider_auth_rejected"
+        assert record.failure_reason_code == "provider_access_denied"
         assert record.provider_reference is None
         assert record.liveness_status == LivenessStatus.NOT_STARTED
         assert record.submitted_at is None

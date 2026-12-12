@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -25,6 +26,7 @@ from app.schemas.verification import (
 )
 from app.services.rate_limiting import consume_rate_limit, rate_limit
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/verification", tags=["Identity Verification"])
 
 
@@ -125,8 +127,6 @@ def create_dojah_link(
             detail="The authenticated account is no longer available.",
         )
 
-    # Only an existing Dojah session can block a new Dojah session. Legacy
-    # Ninja records remain in the database for audit, but are not authoritative.
     latest = _latest_dojah_verification(db, user.id)
     record = None
     if latest is not None:
@@ -144,14 +144,16 @@ def create_dojah_link(
             VerificationStatus.PENDING_REVIEW,
             VerificationStatus.NOT_STARTED,
         }:
-            # A retry is allowed only when the caller explicitly requests it
-            # and the previous attempt has no provider reference. This supports
-            # recovery from the previously confirmed Dojah HTTP 401 while
-            # preserving the same audit record and customer correlation ID.
+            # Retry only explicit provider rejections with no provider session.
+            retryable_rejection_codes = {
+                "provider_authentication_failed",
+                "provider_access_denied",
+                "provider_auth_rejected",  # legacy records
+            }
             retryable_provider_rejection = (
                 latest.status == VerificationStatus.NOT_STARTED
                 and latest.provider_status == "initiation_rejected"
-                and latest.failure_reason_code == "provider_auth_rejected"
+                and latest.failure_reason_code in retryable_rejection_codes
                 and latest.provider_reference is None
             )
             retryable_legacy_failure = (
@@ -163,7 +165,10 @@ def create_dojah_link(
                 }
                 and latest.provider_reference is None
             )
-            if not (retry_existing and (retryable_provider_rejection or retryable_legacy_failure)):
+            if not (
+                retry_existing
+                and (retryable_provider_rejection or retryable_legacy_failure)
+            ):
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="A Dojah KYC workflow is already active.",
@@ -202,7 +207,9 @@ def create_dojah_link(
         db.commit()
         db.refresh(record)
 
-    customer_reference = record.provider_customer_reference or f"paysplit-{user.id}-{record.id}"
+    customer_reference = (
+        record.provider_customer_reference or f"paysplit-{user.id}-{record.id}"
+    )
     record.provider_customer_reference = customer_reference
     record.provider_status = "session_requested"
     db.commit()
@@ -222,26 +229,42 @@ def create_dojah_link(
         )
     except DojahProviderError as exc:
         if exc.status_code in {401, 403}:
-            # An explicit authentication/authorization rejection means Dojah
-            # refused initiation; no hosted session is awaiting review.
             record.status = VerificationStatus.NOT_STARTED
             record.provider_status = "initiation_rejected"
-            record.failure_reason_code = "provider_auth_rejected"
+            if exc.status_code == 401:
+                record.failure_reason_code = "provider_authentication_failed"
+            else:
+                record.failure_reason_code = "provider_access_denied"
         else:
             # A timeout or server-side error can be ambiguous: Dojah may have
             # created a session before the response was lost. Do not auto-retry.
             record.status = VerificationStatus.PENDING_REVIEW
             record.provider_status = "initiation_unknown"
             record.failure_reason_code = "provider_unavailable"
+
         record.liveness_status = LivenessStatus.NOT_STARTED
         record.submitted_at = None
         db.commit()
+
+        # These fields are allowlisted by the adapter. Never log response bodies,
+        # identity details, credentials, or arbitrary provider error messages.
+        logger.warning(
+            "Dojah KYC initiation failed: http_status=%s provider_code=%s request_id=%s",
+            exc.status_code,
+            exc.provider_code,
+            exc.request_id,
+        )
+
+        if exc.status_code == 401:
+            detail = "Dojah rejected the configured API credentials. Verification was not started."
+        elif exc.status_code == 403:
+            detail = "Dojah denied access to this KYC application or workflow. Verification was not started."
+        else:
+            detail = "Dojah could not confirm session creation. Do not retry until the provider response is reviewed."
+
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=(
-                "Dojah could not confirm session creation. "
-                "Contact support before retrying."
-            ),
+            detail=detail,
         ) from exc
 
     record.provider_reference = session["reference_id"]
