@@ -209,12 +209,27 @@ def admin_customer_summary(
     db: Session = Depends(get_db),
 ):
     total = int(db.scalar(select(func.count(User.id))) or 0)
-    verified = 0
-    # Resolve the latest Dojah record per user. Historical records from retired
-    # providers and older Dojah attempts cannot make a customer KYC-eligible.
-    for (user_id,) in db.execute(select(User.id)).all():
-        if _verification_is_approved(get_latest_verification(db, user_id)):
-            verified += 1
+    latest_verification_id = (
+        select(VerificationRecord.id)
+        .where(
+            VerificationRecord.user_id == User.id,
+            VerificationRecord.provider_name == "dojah",
+        )
+        .order_by(VerificationRecord.created_at.desc(), VerificationRecord.id.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    verified = int(db.scalar(
+        select(func.count(User.id))
+        .join(VerificationRecord, VerificationRecord.id == latest_verification_id)
+        .where(
+            VerificationRecord.status == VerificationStatus.APPROVED,
+            (
+                (VerificationRecord.liveness_required.is_(False))
+                | (VerificationRecord.liveness_status == LivenessStatus.APPROVED)
+            ),
+        )
+    ) or 0)
 
     salary_rows = db.execute(
         select(
@@ -251,8 +266,6 @@ def admin_customer_summary(
 def list_admin_customers(
     request: Request,
     search: str | None = Query(default=None, min_length=1, max_length=100),
-    verification_status: str | None = Query(default=None, max_length=40),
-    salary_account_eligible: bool | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0, le=10000),
     admin=Depends(require_admin_roles(*READ_ROLES)),
@@ -278,19 +291,6 @@ def list_admin_customers(
     ).all()
 
     items = [_customer_list_item(db, user) for user in users]
-    if verification_status is not None:
-        allowed_statuses = {item.value for item in VerificationStatus} | {"not_started"}
-        if verification_status not in allowed_statuses:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="Unsupported verification status filter.",
-            )
-        items = [item for item in items if item["verification_status"] == verification_status]
-    if salary_account_eligible is not None:
-        items = [
-            item for item in items
-            if item["salary_account_eligible"] is salary_account_eligible
-        ]
 
     _audit_read(
         db, admin=admin, request=request,
