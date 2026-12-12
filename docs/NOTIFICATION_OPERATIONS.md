@@ -79,3 +79,27 @@ The command commits the in-app summary and optional email outbox event together.
 Automated tests cover preference isolation, mandatory-notice behavior, event deduplication, template validation, masked disbursement receipts, final Dojah approval notification, monthly aggregation/idempotency and payout success/failure/reversal notifications.
 
 A passing test suite does not prove external SMTP delivery. Staging delivery must be tested with the configured SMTP sandbox before production use. Bounce processing, delivery-provider webhooks and a customer-visible delivery-status endpoint remain outside this implementation.
+
+
+## Mailtrap Sandbox configuration and acceptance
+
+The staging service uses Mailtrap Sandbox as its SMTP sink. Configure these Render service variables using the values from the Mailtrap Sandbox SMTP settings (never commit credentials):
+
+- `SMTP_HOST=sandbox.smtp.mailtrap.io`
+- `SMTP_PORT=2525`
+- `SMTP_USERNAME` and `SMTP_PASSWORD` from the selected Mailtrap inbox
+- `SMTP_FROM_EMAIL` as the verified/sandbox sender identity used by the environment
+- `SMTP_USE_STARTTLS=true`
+- `SMTP_TIMEOUT_SECONDS=10` (or another approved value from 1–60)
+
+The staging Render service currently has the required SMTP variable names present: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_USE_STARTTLS` and `SMTP_TIMEOUT_SECONDS`. Secret values are intentionally not read or copied into repository documentation.
+
+Acceptance is a real sandbox send, not merely a successful application boot or unit test:
+
+1. Confirm the Render staging service is deployed from the notification-coverage branch before testing these new templates; the currently configured staging service may still track `main`.
+2. Trigger a safe email-producing test event using a dedicated test account and a non-financial event (registration/email verification or password reset).
+3. Confirm the message appears in the intended Mailtrap Sandbox inbox, with the expected recipient, sender, subject and body.
+4. Inspect the rendered message for token/link usability and ensure no full account number, raw BVN/NIN, provider payload or secret is present.
+5. For each notification template, verify its rendered subject/body through the automated template tests; do not create artificial salary credits or payouts merely to exercise an email.
+
+A successful SMTP send to Mailtrap proves sandbox transport and rendering only. It does not prove delivery to real customer inboxes, production sender-domain authentication, bounce handling or production mail deliverability.
