@@ -1,4 +1,5 @@
 import logging
+import secrets
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -161,7 +162,7 @@ def create_dojah_sdk_session(
 
         # This stable opaque reference is supplied to the SDK and returned
         # unchanged in Dojah's webhook, allowing secure record correlation.
-        customer_reference = f"paysplit-{user.id}-{record.id}"
+        customer_reference = secrets.token_urlsafe(24)
         record.provider_customer_reference = customer_reference
         record.provider_reference = customer_reference
         db.commit()
