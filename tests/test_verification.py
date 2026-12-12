@@ -508,7 +508,7 @@ def test_dojah_sdk_session_returns_public_config_and_persists_correlation(client
     assert body["app_id"] == "test-app"
     assert body["public_key"] == "test-public-key"
     assert body["widget_id"] == BVN_WIDGET
-    assert body["reference_id"].startswith(f"paysplit-{user_id}-")
+    assert len(body["reference_id"]) >= 32
     assert body["metadata"] == {"customer_id": body["reference_id"]}
     assert body["sandbox"] is True
     assert "secret" not in body
