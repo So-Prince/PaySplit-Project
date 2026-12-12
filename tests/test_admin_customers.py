@@ -215,3 +215,18 @@ def test_support_role_customer_detail_excludes_financial_records(client):
     assert payload["beneficiaries"] == []
     assert payload["split_rules"] == []
     assert payload["split_executions"] == []
+
+
+def test_customer_summary_counts_latest_approved_dojah_verification(client):
+    _customer(verified=True)
+    token = _admin_token(client, role="compliance")
+    response = client.get(
+        "/api/v1/admin/customers/summary",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["customers_total"] == 1
+    assert payload["customers_verified"] == 1
+    assert payload["customers_unverified"] == 0
+    assert payload["confirmed_salary_receipts_by_currency"] == {}
