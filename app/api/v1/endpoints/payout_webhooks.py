@@ -63,13 +63,19 @@ async def receive_monnify_disbursement_webhook(
         raise HTTPException(status_code=422, detail="Unsupported Monnify disbursement event.")
 
     reference = data.get("reference")
-    if not isinstance(reference, str) or not reference.strip():
-        raise HTTPException(status_code=422, detail="Merchant transfer reference is missing.")
+    if (
+        not isinstance(reference, str)
+        or not reference.strip()
+        or len(reference.strip()) > 100
+    ):
+        raise HTTPException(status_code=422, detail="Merchant transfer reference is missing or too long.")
     provider_transaction_reference = data.get("transactionReference")
     provider_transaction_reference = (
         provider_transaction_reference.strip()
         if isinstance(provider_transaction_reference, str) else ""
     )
+    if len(provider_transaction_reference) > 150:
+        raise HTTPException(status_code=422, detail="Monnify transaction reference is too long.")
     provider_status = str(data.get("status") or "").strip().upper()
 
     event_identity = "|".join(
