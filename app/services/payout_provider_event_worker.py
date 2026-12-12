@@ -18,7 +18,7 @@ from app.services.payout_reconciliation import (
 )
 
 
-PROVIDER_EVENT_TYPE = "payout.provider_event_received"
+PROVIDER_EVENT_TYPE = "monnify.payout.provider_event_received"
 
 
 class PayoutProviderEventWorkerError(Exception):
