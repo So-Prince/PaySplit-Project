@@ -32,7 +32,6 @@ from app.schemas.salary_account import (
     SalaryProvisioningRequestResponse,
     SalarySettingsResponse,
     SalarySettingsUpdateRequest,
-    PaystackDvaValidationRequest,
     MonnifyDvaIdentityRequest,
 )
 from app.services.salary_accounts import (
@@ -307,21 +306,6 @@ def create_provisioning_request(
         db=db,
         user=current_user,
         idempotency_key=idempotency_key,
-        bvn=(
-            provisioning_details.bvn
-            if isinstance(provisioning_details, PaystackDvaValidationRequest)
-            else None
-        ),
-        bank_account_number=(
-            provisioning_details.bank_account_number
-            if isinstance(provisioning_details, PaystackDvaValidationRequest)
-            else None
-        ),
-        bank_code=(
-            provisioning_details.bank_code
-            if isinstance(provisioning_details, PaystackDvaValidationRequest)
-            else None
-        ),
         consent_to_dva_identity_validation=(
             provisioning_details.consent_to_identity_validation
             if provisioning_details is not None
@@ -334,7 +318,7 @@ def create_provisioning_request(
         ),
         identity_number=(
             provisioning_details.identity_number
-            if isinstance(provisioning_details, HePaidVirtualAccountIdentityRequest)
+            if isinstance(provisioning_details, MonnifyDvaIdentityRequest)
             else None
         ),
     )
