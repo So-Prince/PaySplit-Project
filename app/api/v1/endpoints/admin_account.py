@@ -202,6 +202,7 @@ def reset_admin_password(
     payload: AdminResetPasswordRequest,
     request: Request,
     db: Session = Depends(get_db),
+    _rate_limit: None = Depends(rate_limit("admin_password_reset", limit=10, window_seconds=60)),
 ):
     now = datetime.now(timezone.utc)
     reset_token = db.scalar(
