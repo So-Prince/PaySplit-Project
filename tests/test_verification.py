@@ -566,3 +566,47 @@ def test_dojah_document_upload_step_cannot_replace_government_data(client):
     assert record.status == VerificationStatus.PENDING_REVIEW
     assert record.liveness_status == LivenessStatus.PENDING_REVIEW
     assert record.failure_reason_code == "incomplete_provider_evidence"
+
+
+
+def test_authenticated_user_can_refresh_dojah_result_without_exposing_identity_payload(
+    client, monkeypatch
+):
+    user_id, reference, _ = create_verification("bvn")
+    token = create_access_token(user_id)
+    monkeypatch.setattr(settings, "dojah_app_id", "test-app")
+    monkeypatch.setattr(settings, "dojah_secret_key", SecretStr("test-secret"))
+
+    def fake_get_verification(self, *, reference_id):
+        assert reference_id == reference
+        return {
+            "reference_id": reference,
+            "verification_status": "Completed",
+            "status": True,
+            "id_type": "BVN",
+            "aml": {"status": True},
+            "data": {
+                "government_data": {
+                    "status": True,
+                    "data": {"bvn": {"entity": {"bvn": "00000000000"}}},
+                },
+                "selfie": {"status": True, "data": {"selfie_url": "https://private.test"}},
+            },
+        }
+
+    monkeypatch.setattr(
+        DojahIdentityProvider,
+        "get_verification",
+        fake_get_verification,
+    )
+
+    response = client.post(
+        "/api/v1/verification/me/refresh",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "approved"
+    assert response.json()["liveness_status"] == "approved"
+    assert "00000000000" not in response.text
+    assert "private.test" not in response.text
