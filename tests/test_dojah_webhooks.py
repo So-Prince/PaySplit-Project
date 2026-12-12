@@ -69,6 +69,7 @@ def test_final_dojah_approval_creates_in_app_and_mandatory_email(client, monkeyp
         "widget_id": "bvn-widget-notification-test",
         "metadata": {"customer_id": "dojah-customer-notification-1"},
         "data": {"id": {"status": True}, "selfie": {"status": True}},
+        "aml": {"status": True},
     }
     raw, signature = _signed_payload(payload)
     response = client.post(
