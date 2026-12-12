@@ -1,5 +1,4 @@
 import logging
-from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -16,12 +15,8 @@ from app.models.verification import (
     VerificationRecord,
     VerificationStatus,
 )
-from app.providers.dojah_identity import (
-    DojahIdentityProvider,
-    DojahProviderError,
-)
 from app.schemas.verification import (
-    HostedVerificationLinkResponse,
+    DojahSDKSessionResponse,
     VerificationRecordResponse,
 )
 from app.services.rate_limiting import consume_rate_limit, rate_limit
@@ -31,35 +26,36 @@ router = APIRouter(prefix="/verification", tags=["Identity Verification"])
 
 
 def _latest_dojah_verification(db: Session, user_id: int) -> VerificationRecord | None:
-    statement = (
+    return db.scalar(
         select(VerificationRecord)
         .where(
             VerificationRecord.user_id == user_id,
             VerificationRecord.provider_name == "dojah",
         )
-        .order_by(
-            VerificationRecord.created_at.desc(),
-            VerificationRecord.id.desc(),
-        )
+        .order_by(VerificationRecord.created_at.desc(), VerificationRecord.id.desc())
         .limit(1)
     )
-    return db.scalar(statement)
 
 
 @router.post(
-    "/hosted-link",
-    response_model=HostedVerificationLinkResponse,
-    status_code=status.HTTP_201_CREATED,
+    "/sdk-session",
+    response_model=DojahSDKSessionResponse,
+    status_code=status.HTTP_200_OK,
 )
-def create_dojah_link(
+def create_dojah_sdk_session(
     identity_type: Literal["bvn"],
-    retry_existing: bool = False,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     _ip_limit: None = Depends(
         rate_limit("dojah_kyc_ip", limit=10, window_seconds=3600)
     ),
 ):
+    """Issue a short-lived app-side correlation context for the published Dojah SDK flow.
+
+    The browser launches EasyOnboard using the public app configuration. The
+    secret API key is never returned to the client and no identity data is
+    submitted to Dojah by this endpoint.
+    """
     if not current_user.is_active or not current_user.is_email_verified:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -82,7 +78,7 @@ def create_dojah_link(
             detail="Complete your profile before KYC.",
         )
 
-    if current_user.country_code.upper() != "NG":
+    if (current_user.country_code or "").upper() != "NG":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Nigerian KYC is available only for Nigerian profiles.",
@@ -102,20 +98,13 @@ def create_dojah_link(
             headers={"Retry-After": str(retry_after)},
         )
 
-    app_id = settings.dojah_app_id or ""
-    secret_key = (
-        settings.dojah_secret_key.get_secret_value()
-        if settings.dojah_secret_key
-        else ""
-    )
-    # Only the published BVN EasyOnboard widget is currently enabled.
-    # NIN remains intentionally unavailable until its Dojah flow is corrected
-    # and separately published/configured.
-    widget_id = settings.dojah_bvn_widget_id
-    if not all((app_id, secret_key, widget_id)):
+    app_id = (settings.dojah_app_id or "").strip()
+    public_key = (settings.dojah_public_key or "").strip()
+    widget_id = (settings.dojah_bvn_widget_id or "").strip()
+    if not all((app_id, public_key, widget_id)):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Dojah KYC journey is not configured.",
+            detail="Dojah EasyOnboard SDK is not fully configured.",
         )
 
     user = db.scalar(
@@ -127,160 +116,68 @@ def create_dojah_link(
             detail="The authenticated account is no longer available.",
         )
 
-    latest = _latest_dojah_verification(db, user.id)
-    record = None
-    if latest is not None:
-        if (
-            latest.status == VerificationStatus.APPROVED
-            and latest.liveness_status == LivenessStatus.APPROVED
-        ):
+    record = _latest_dojah_verification(db, user.id)
+    if record is not None and record.status == VerificationStatus.APPROVED:
+        if record.liveness_status == LivenessStatus.APPROVED:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="KYC is already approved.",
             )
 
-        if latest.status in {
-            VerificationStatus.IN_PROGRESS,
-            VerificationStatus.PENDING_REVIEW,
-            VerificationStatus.NOT_STARTED,
-        }:
-            # Retry only explicit provider rejections with no provider session.
-            retryable_rejection_codes = {
-                "provider_authentication_failed",
-                "provider_access_denied",
-                "provider_auth_rejected",  # legacy records
-            }
-            retryable_provider_rejection = (
-                latest.status == VerificationStatus.NOT_STARTED
-                and latest.provider_status == "initiation_rejected"
-                and latest.failure_reason_code in retryable_rejection_codes
-                and latest.provider_reference is None
-            )
-            retryable_legacy_failure = (
-                latest.status == VerificationStatus.PENDING_REVIEW
-                and latest.provider_status == "initiation_unknown"
-                and latest.failure_reason_code in {
-                    "provider_auth_rejected",
-                    "provider_unavailable",
-                }
-                and latest.provider_reference is None
-            )
-            if not (
-                retry_existing
-                and (retryable_provider_rejection or retryable_legacy_failure)
-            ):
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="A Dojah KYC workflow is already active.",
-                )
-            record = latest
-            record.status = VerificationStatus.NOT_STARTED
-            record.provider_status = "retry_requested"
-            record.failure_reason_code = None
-            record.liveness_status = LivenessStatus.NOT_STARTED
-            record.submitted_at = None
-        elif retry_existing:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="There is no eligible failed Dojah session to retry.",
-            )
-        elif latest.status in {
-            VerificationStatus.ACTION_REQUIRED,
-            VerificationStatus.REJECTED,
-            VerificationStatus.REVERIFICATION_REQUIRED,
-        }:
-            latest.status = VerificationStatus.REVERIFICATION_REQUIRED
+    if record is not None and record.status in {
+        VerificationStatus.IN_PROGRESS,
+        VerificationStatus.PENDING_REVIEW,
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A Dojah KYC workflow is already active.",
+        )
 
-    if record is None:
+    if record is None or record.status in {
+        VerificationStatus.REJECTED,
+        VerificationStatus.ACTION_REQUIRED,
+        VerificationStatus.REVERIFICATION_REQUIRED,
+    } or (
+        record.status == VerificationStatus.NOT_STARTED
+        and record.provider_status != "sdk_session_issued"
+    ):
         record = VerificationRecord(
             user_id=user.id,
             country_code="NG",
             identity_type=IdentityType(identity_type),
             status=VerificationStatus.NOT_STARTED,
             provider_name="dojah",
-            provider_status="session_requested",
+            provider_status="sdk_session_issued",
             liveness_required=True,
             liveness_status=LivenessStatus.NOT_STARTED,
             submitted_at=None,
         )
         db.add(record)
+        db.flush()
+
+        # This stable opaque reference is supplied to the SDK and returned
+        # unchanged in Dojah's webhook, allowing secure record correlation.
+        customer_reference = f"paysplit-{user.id}-{record.id}"
+        record.provider_customer_reference = customer_reference
+        record.provider_reference = customer_reference
         db.commit()
         db.refresh(record)
+    else:
+        customer_reference = record.provider_customer_reference
+        if not customer_reference or record.provider_reference != customer_reference:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="The existing KYC session cannot be resumed. Contact support.",
+            )
 
-    customer_reference = (
-        record.provider_customer_reference or f"paysplit-{user.id}-{record.id}"
-    )
-    record.provider_customer_reference = customer_reference
-    record.provider_status = "session_requested"
-    db.commit()
-    provider = DojahIdentityProvider(
-        app_id=app_id,
-        secret_key=secret_key,
-        base_url=settings.dojah_base_url,
-    )
-
-    try:
-        session = provider.initiate_verification(
-            widget_id=widget_id,
-            identity_type=identity_type,
-            first_name=user.first_name or "",
-            last_name=user.last_name or "",
-            customer_reference=customer_reference,
-        )
-    except DojahProviderError as exc:
-        if exc.status_code in {401, 403}:
-            record.status = VerificationStatus.NOT_STARTED
-            record.provider_status = "initiation_rejected"
-            if exc.status_code == 401:
-                record.failure_reason_code = "provider_authentication_failed"
-            else:
-                record.failure_reason_code = "provider_access_denied"
-        else:
-            # A timeout or server-side error can be ambiguous: Dojah may have
-            # created a session before the response was lost. Do not auto-retry.
-            record.status = VerificationStatus.PENDING_REVIEW
-            record.provider_status = "initiation_unknown"
-            record.failure_reason_code = "provider_unavailable"
-
-        record.liveness_status = LivenessStatus.NOT_STARTED
-        record.submitted_at = None
-        db.commit()
-
-        # These fields are allowlisted by the adapter. Never log response bodies,
-        # identity details, credentials, or arbitrary provider error messages.
-        logger.warning(
-            "Dojah KYC initiation failed: http_status=%s provider_code=%s request_id=%s",
-            exc.status_code,
-            exc.provider_code,
-            exc.request_id,
-        )
-
-        if exc.status_code == 401:
-            detail = "Dojah rejected the configured API credentials. Verification was not started."
-        elif exc.status_code == 403:
-            detail = "Dojah denied access to this KYC application or workflow. Verification was not started."
-        else:
-            detail = "Dojah could not confirm session creation. Do not retry until the provider response is reviewed."
-
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=detail,
-        ) from exc
-
-    record.provider_reference = session["reference_id"]
-    record.provider_customer_reference = customer_reference
-    record.status = VerificationStatus.IN_PROGRESS
-    record.liveness_status = LivenessStatus.IN_PROGRESS
-    record.submitted_at = datetime.now(timezone.utc)
-    record.failure_reason_code = None
-    record.provider_status = "hosted_link_created"
-    db.commit()
-    db.refresh(record)
-
-    return HostedVerificationLinkResponse(
+    return DojahSDKSessionResponse(
         verification=VerificationRecordResponse.model_validate(record),
-        verification_url=session["url"],
-        expires_at=None,
-        sandbox=session["sandbox"],
-        message="Continue BVN verification and selfie/liveness on Dojah.",
+        app_id=app_id,
+        public_key=public_key,
+        widget_id=widget_id,
+        reference_id=customer_reference,
+        email=user.email,
+        metadata={"customer_id": customer_reference},
+        sandbox=settings.dojah_env == "sandbox",
+        message="Launch the published Dojah EasyOnboard flow with this session configuration.",
     )
