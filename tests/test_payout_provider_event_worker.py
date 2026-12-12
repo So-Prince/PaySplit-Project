@@ -43,7 +43,7 @@ def _claimed_provider_event(db, payout, *, event_type="transfer.success"):
         processing_status="received",
     )
     outbox = OutboxEvent(
-        event_type="payout.provider_event_received",
+        event_type="monnify.payout.provider_event_received",
         aggregate_type="payout_transfer",
         aggregate_id=payout.transfer_reference,
         deduplication_key=f"test:webhook:{event_id}",
@@ -166,7 +166,7 @@ def _pending_provider_event(db, payout, *, event_id):
         processing_status="received",
     )
     outbox = OutboxEvent(
-        event_type="payout.provider_event_received",
+        event_type="monnify.payout.provider_event_received",
         aggregate_type="payout_transfer",
         aggregate_id=payout.transfer_reference,
         deduplication_key=f"test:batch:{event_id}",
@@ -180,7 +180,7 @@ def _pending_provider_event(db, payout, *, event_id):
     return outbox
 
 
-def test_provider_event_batch_does_not_claim_until_monnify_verification_is_enabled(client):
+def test_provider_event_batch_verifies_monnify_events_without_enabling_dispatch(client):
     db = TestingSessionLocal()
     try:
         payout_id, _, _ = _reserve(db)
@@ -207,14 +207,14 @@ def test_provider_event_batch_does_not_claim_until_monnify_verification_is_enabl
 
         db.refresh(payout)
         assert result == {
-            "claimed": 0,
-            "processed": 0,
+            "claimed": 1,
+            "processed": 1,
             "needs_review": 0,
             "retry_scheduled": 0,
             "failed": 0,
         }
-        assert payout.status == PayoutTransferStatus.CREATED
-        assert provider.references == []
+        assert payout.status == PayoutTransferStatus.SUCCESSFUL
+        assert provider.references == [payout.transfer_reference]
     finally:
         db.close()
 
@@ -223,7 +223,7 @@ def test_provider_event_batch_fails_malformed_message_without_retry_loop(client)
     db = TestingSessionLocal()
     try:
         outbox = OutboxEvent(
-            event_type="payout.provider_event_received",
+            event_type="monnify.payout.provider_event_received",
             aggregate_type="payout_transfer",
             aggregate_id="unknown",
             deduplication_key="test:batch:malformed",
