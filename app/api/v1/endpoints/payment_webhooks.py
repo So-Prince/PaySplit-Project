@@ -90,8 +90,16 @@ async def receive_payment_webhook(
         product = event_data.get("product")
         account_reference = product.get("reference") if isinstance(product, dict) else None
         product_type = product.get("type") if isinstance(product, dict) else None
-        if product_type != "RESERVED_ACCOUNT" or not isinstance(account_reference, str) or not account_reference:
-            raise HTTPException(status_code=422, detail="Webhook is not linked to a reserved salary account.")
+        if (
+            product_type != "RESERVED_ACCOUNT"
+            or not isinstance(account_reference, str)
+            or not account_reference.strip()
+            or len(account_reference.strip()) > 150
+        ):
+            raise HTTPException(status_code=422, detail="Webhook is not linked to a valid reserved salary account.")
+        account_reference = account_reference.strip()
+        if isinstance(payment_reference, str) and len(payment_reference.strip()) > 150:
+            raise HTTPException(status_code=422, detail="Monnify payment reference is too long.")
     else:
         if not isinstance(transaction_reference, str) or not transaction_reference.strip():
             raise HTTPException(status_code=422, detail="Monnify disbursement reference is missing.")
