@@ -69,3 +69,10 @@ class AdminSalaryTransactionDetail(AdminSalaryTransactionItem):
     description: str | None
     entries: list[dict]
     split_execution: dict | None
+
+
+class AdminSplitExecutionPage(BaseModel):
+    items: list[dict]
+    limit: int
+    offset: int
+    total: int
