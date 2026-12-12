@@ -64,7 +64,7 @@ def lookup_bvn(
             or not current_user.first_name or not current_user.last_name):
         raise HTTPException(status_code=403, detail="Complete a Nigerian profile before BVN verification.")
     bvn = payload.bvn
-    if not isinstance(bvn, str) or not re.fullmatch(r"\\d{11}", bvn):
+    if not isinstance(bvn, str) or not re.fullmatch(r"\d{11}", bvn):
         raise HTTPException(status_code=422, detail="BVN must contain exactly 11 digits.")
     allowed, retry_after = consume_rate_limit(
         db, policy="dojah_bvn_lookup_user", client_host=f"user:{current_user.id}",
