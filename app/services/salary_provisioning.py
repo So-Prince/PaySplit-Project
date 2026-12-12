@@ -468,3 +468,121 @@ def create_salary_provisioning_request(
     return provisioning_request
 
 
+
+
+def reconcile_monnify_salary_provisioning_request(
+    db: Session,
+    *,
+    request_id: int,
+    provider=None,
+) -> SalaryProvisioningRequest:
+    """Reconcile one uncertain DVA using a read-only Monnify lookup."""
+    request_record = db.scalar(
+        select(SalaryProvisioningRequest)
+        .where(SalaryProvisioningRequest.id == request_id)
+        .with_for_update()
+    )
+    if request_record is None:
+        raise ValueError("Salary provisioning request was not found.")
+    if (
+        request_record.provider_name != "monnify"
+        or request_record.status != SalaryProvisioningStatus.PENDING
+        or not request_record.requires_reconciliation
+        or not request_record.provider_request_reference
+    ):
+        return request_record
+
+    reference = request_record.provider_request_reference
+    user_id = request_record.user_id
+    currency_code = settings.salary_account_currency_code
+    db.commit()  # release row locks before the provider read
+
+    owns_provider = provider is None
+    active_provider = provider or get_salary_account_provider()
+    try:
+        if getattr(active_provider, "provider_name", None) != "monnify":
+            raise ValueError("Monnify reconciliation requires the Monnify provider.")
+        result = active_provider.reconcile_reserved_account(reference, currency_code)
+    except Exception:
+        db.rollback()
+        # The lookup may be temporarily unavailable. Keep the request pending
+        # and unresolved; never issue another create operation or mark failed.
+        current = db.get(SalaryProvisioningRequest, request_id)
+        if current is None:
+            raise
+        return current
+    finally:
+        if owns_provider:
+            close = getattr(active_provider, "close", None)
+            if close:
+                close()
+
+    if result is None:
+        current = db.get(SalaryProvisioningRequest, request_id)
+        if current is None:
+            raise ValueError("Salary provisioning request disappeared during reconciliation.")
+        return current
+    _validate_provider_result(active_provider, result, currency_code)
+    if result.status != ProviderProvisioningStatus.SUCCEEDED:
+        current = db.get(SalaryProvisioningRequest, request_id)
+        if current is None:
+            raise ValueError("Salary provisioning request disappeared during reconciliation.")
+        return current
+
+    try:
+        encrypted_number = encrypt_salary_account_number(result.account_number)
+    except SalaryAccountEncryptionError:
+        current = db.get(SalaryProvisioningRequest, request_id)
+        if current is None:
+            raise
+        return current
+
+    request_record = db.scalar(
+        select(SalaryProvisioningRequest)
+        .where(SalaryProvisioningRequest.id == request_id)
+        .with_for_update()
+    )
+    if (
+        request_record is None
+        or request_record.status != SalaryProvisioningStatus.PENDING
+        or request_record.provider_request_reference != reference
+        or not request_record.requires_reconciliation
+    ):
+        db.rollback()
+        if request_record is None:
+            raise ValueError("Salary provisioning request disappeared during reconciliation.")
+        return request_record
+
+    existing_account = db.scalar(
+        select(SalaryAccount)
+        .where(
+            SalaryAccount.provider_name == "monnify",
+            SalaryAccount.provider_account_reference == reference,
+        )
+        .with_for_update()
+    )
+    if existing_account is not None:
+        if existing_account.user_id != user_id:
+            raise ValueError("Monnify reserved account is linked to another user.")
+    else:
+        db.add(SalaryAccount(
+            user_id=user_id,
+            provider_name="monnify",
+            provider_account_reference=reference,
+            bank_name=result.bank_name,
+            account_name=result.account_name,
+            account_number_encrypted=encrypted_number,
+            account_number_last4=result.account_number[-4:],
+            currency_code=result.currency_code,
+            status=SalaryAccountStatus.ACTIVE,
+            provisioned_at=utc_now(),
+        ))
+
+    request_record.status = SalaryProvisioningStatus.SUCCEEDED
+    request_record.requires_reconciliation = False
+    request_record.failure_code = None
+    request_record.failure_message = None
+    request_record.completed_at = utc_now()
+    db.commit()
+    db.refresh(request_record)
+    return request_record
