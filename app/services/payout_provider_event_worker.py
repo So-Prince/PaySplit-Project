@@ -107,9 +107,9 @@ def process_provider_event_outbox_item(
             db,
             event_id=outbox_event_id,
             error=f"Provider verification unavailable: {exc.code}",
-            # Verification is a read-only GET, so bounded retries cannot
-            # create a duplicate money movement.
-            retryable=True,
+            # Retry transient provider/network errors only. Deterministic
+            # invalid responses are held for operator review.
+            retryable=exc.retryable,
             max_attempts=max_attempts,
         )
         db.commit()
