@@ -41,8 +41,17 @@ def test_verified_beneficiary_marks_recipient_not_required_for_monnify(
         headers=headers,
     )
     assert response.status_code == 200
-    assert response.json()["provider_recipient_status"] == "not_required"
-    assert response.json()["provider_recipient_code"] is None
+    from sqlalchemy import select
+    from app.models.destinations import Beneficiary
+    from tests.conftest import TestingSessionLocal
+
+    db = TestingSessionLocal()
+    try:
+        saved = db.scalar(select(Beneficiary).where(Beneficiary.id == beneficiary_id))
+        assert saved.provider_recipient_status == "not_required"
+        assert saved.provider_recipient_code is None
+    finally:
+        db.close()
 
 
 def test_unverified_beneficiary_cannot_be_provisioned(client, caplog):
