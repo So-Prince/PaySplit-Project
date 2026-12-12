@@ -38,7 +38,7 @@ def claim_payout_dispatch_batch(
     )
 
 
-PROVIDER_EVENT_TYPE = "payout.provider_event_received"
+PROVIDER_EVENT_TYPE = "monnify.payout.provider_event_received"
 
 
 def claim_payout_provider_event_batch(
