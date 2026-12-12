@@ -89,6 +89,17 @@ class MonnifyClient:
             raise MonnifyError("Monnify returned an invalid response body.", code="invalid_response")
         return body
 
+    def verify_transaction(self, *, transaction_reference: str) -> dict:
+        """Verify a collection using Monnify's server-side transaction query."""
+        reference = transaction_reference.strip()
+        if not reference or len(reference) > 150:
+            raise ValueError("A valid Monnify transaction reference is required.")
+        return self._request(
+            "GET",
+            "/api/v2/merchant/transactions/query",
+            params={"transactionReference": reference},
+        )
+
     def validate_bank_account(self, *, account_number: str, bank_code: str) -> dict:
         if len(account_number) != 10 or not account_number.isdigit():
             raise ValueError("A 10-digit Nigerian bank account number is required.")
