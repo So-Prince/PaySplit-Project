@@ -73,3 +73,77 @@ def test_monnify_disbursement_adapter_stays_disabled():
             currency_code="NGN",
         )
     assert exc.value.code == "payout_dispatch_disabled"
+
+
+
+def test_monnify_transfer_status_is_read_only_and_maps_otp_state():
+    class FakeClient:
+        def get_single_transfer_summary(self, *, reference):
+            return {
+                "reference": reference,
+                "transactionReference": "MFDS-TEST-123",
+                "status": "PENDING_AUTHORIZATION",
+                "amount": "125.00",
+                "fee": "10.75",
+                "currency": "NGN",
+            }
+
+        def close(self):
+            pass
+
+    provider = MonnifyPayoutProvider(client=FakeClient())
+    result = provider.verify_transfer(reference="paysplit-transfer-123")
+    assert result.reference == "paysplit-transfer-123"
+    assert result.provider_code == "MFDS-TEST-123"
+    assert result.status == "otp"
+    assert result.amount_minor == 12500
+    assert result.fee_minor == 1075
+
+
+def test_monnify_transfer_status_rejects_reference_mismatch():
+    class FakeClient:
+        def get_single_transfer_summary(self, *, reference):
+            return {
+                "reference": "different-reference",
+                "status": "SUCCESS",
+                "amount": "125.00",
+                "fee": "0.00",
+                "currency": "NGN",
+            }
+
+        def close(self):
+            pass
+
+    provider = MonnifyPayoutProvider(client=FakeClient())
+    with pytest.raises(PayoutProviderError) as exc:
+        provider.verify_transfer(reference="paysplit-transfer-123")
+    assert exc.value.code == "invalid_transfer_response"
+
+
+def test_monnify_wallet_balance_requires_explicit_source_account(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.payout_providers.settings.monnify_disbursement_account_number",
+        None,
+    )
+    provider = MonnifyPayoutProvider(client=type("FakeClient", (), {"close": lambda self: None})())
+    with pytest.raises(PayoutProviderError) as exc:
+        provider.get_balance_minor(currency_code="NGN")
+    assert exc.value.code == "payout_balance_unavailable"
+
+
+def test_monnify_wallet_balance_converts_naira_to_kobo(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.payout_providers.settings.monnify_disbursement_account_number",
+        "1234567890",
+    )
+
+    class FakeClient:
+        def get_disbursement_wallet_balance(self, *, account_number):
+            assert account_number == "1234567890"
+            return {"availableBalance": "1234.56"}
+
+        def close(self):
+            pass
+
+    provider = MonnifyPayoutProvider(client=FakeClient())
+    assert provider.get_balance_minor(currency_code="NGN") == 123456
