@@ -69,8 +69,8 @@ def queue_notification_email(
 
     event = OutboxEvent(
         event_type=NOTIFICATION_EMAIL_EVENT,
-        aggregate_type="user",
-        aggregate_id=str(user_id),
+        aggregate_type="notification",
+        aggregate_id=f"user:{user_id}",
         deduplication_key=deduplication_key,
         payload={
             "recipient": user.email,
