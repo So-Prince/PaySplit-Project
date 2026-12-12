@@ -91,7 +91,7 @@ def build_onboarding_status(
         )
     else:
         verification_status = OnboardingVerificationStatus(
-            started=True,
+            started=verification.status != VerificationStatus.NOT_STARTED,
             identity_type=verification.identity_type,
             status=verification.status,
             liveness_required=verification.liveness_required,
