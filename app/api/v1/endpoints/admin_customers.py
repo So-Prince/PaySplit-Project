@@ -1,7 +1,6 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
@@ -367,6 +366,16 @@ def get_admin_customer(
             "destination": destination,
         })
 
+    salary_transactions = db.scalars(
+        select(JournalTransaction)
+        .where(
+            JournalTransaction.user_id == user.id,
+            JournalTransaction.transaction_type == JournalTransactionType.SALARY_RECEIPT,
+        )
+        .order_by(JournalTransaction.created_at.desc(), JournalTransaction.id.desc())
+        .limit(50)
+    ).all()
+
     executions = db.scalars(
         select(SplitExecution).where(SplitExecution.user_id == user.id)
         .order_by(SplitExecution.created_at.desc(), SplitExecution.id.desc())
@@ -437,6 +446,10 @@ def get_admin_customer(
             "submitted_at": verification.submitted_at.isoformat() if verification and verification.submitted_at else None,
             "decision_at": verification.decision_at.isoformat() if verification and verification.decision_at else None,
         },
+        "salary_transactions": [
+            _salary_transaction_item(db, transaction)
+            for transaction in salary_transactions
+        ],
         "salary_accounts": [{
             "id": item.id,
             "provider": item.provider_name,
