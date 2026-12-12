@@ -24,6 +24,10 @@ The backend is designed around financial correctness: provider events are authen
 | Payment gateway | Monnify Sandbox | Reserved salary-account provisioning; payment collection and payouts are being integrated in stages |
 | CI | GitHub Actions | Automated tests and dependency checks |
 
+## Monnify Sandbox acceptance
+
+See [docs/MONNIFY_SANDBOX_ACCEPTANCE.md](docs/MONNIFY_SANDBOX_ACCEPTANCE.md) for the current provider boundaries, worker commands, signature limitations, fee policy and acceptance gates. In particular, unsigned Sandbox webhook notifications cannot automatically credit salary ledgers, and payout dispatch remains disabled.
+
 ## Identity verification
 
 PaySplit uses Dojah EasyOnboard for Nigerian BVN/NIN verification with selfie/liveness. Development uses `https://sandbox.dojah.io`; production uses `https://api.dojah.io` with separate credentials. PaySplit approves KYC only after a valid signed `kyc_widget` webhook confirms the selected government-data and selfie/liveness checks. Browser redirects are not authoritative. See `docs/PHASE_2_DOJAH_KYC_SETUP.md`.
