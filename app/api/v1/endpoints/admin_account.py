@@ -169,6 +169,16 @@ def forgot_admin_password(
         raw_token = generate_random_token()
         token_digest = hash_token(raw_token)
         now = datetime.now(timezone.utc)
+        previous_tokens = db.scalars(
+            select(AdminPasswordResetToken)
+            .where(
+                AdminPasswordResetToken.admin_id == admin.id,
+                AdminPasswordResetToken.used_at.is_(None),
+            )
+            .with_for_update()
+        ).all()
+        for previous_token in previous_tokens:
+            previous_token.used_at = now
         db.add(AdminPasswordResetToken(
             admin_id=admin.id,
             token_hash=token_digest,
