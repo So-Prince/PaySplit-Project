@@ -27,22 +27,23 @@ SUPPORTED_EVENTS = {
 }
 
 
-def _valid_signature(raw_body: bytes, signature: str | None) -> bool:
-    # Monnify Sandbox webhook simulator may omit this header. If it is
-    # supplied, it must always be valid. Live mode is rejected by settings.
+def _signature_state(raw_body: bytes, signature: str | None) -> tuple[bool, bool]:
+    # Monnify Sandbox omits this header. Accept the notification as a trigger,
+    # but never treat an unsigned Sandbox payload as authenticated evidence.
     if not signature:
-        return settings.monnify_env == "sandbox"
+        return settings.monnify_env == "sandbox", False
     secret = (
         settings.monnify_secret_key.get_secret_value()
         if settings.monnify_secret_key else ""
     )
     if not secret:
-        return False
+        return False, False
     expected = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha512).hexdigest()
     supplied = signature.strip().lower()
     if supplied.startswith("sha512="):
         supplied = supplied[7:]
-    return hmac.compare_digest(expected, supplied)
+    valid = hmac.compare_digest(expected, supplied)
+    return valid, valid
 
 
 @router.post("/{provider_name}", status_code=status.HTTP_200_OK)
@@ -61,7 +62,8 @@ async def receive_payment_webhook(
     raw_body = await request.body()
     if len(raw_body) > MAX_WEBHOOK_BYTES:
         raise HTTPException(status_code=413, detail="Webhook payload is too large.")
-    if not _valid_signature(raw_body, monnify_signature):
+    signature_valid, signature_verified = _signature_state(raw_body, monnify_signature)
+    if not signature_valid:
         raise HTTPException(status_code=401, detail="Monnify webhook signature is invalid.")
 
     try:
@@ -105,7 +107,8 @@ async def receive_payment_webhook(
         }
 
     # Do not persist raw payloads, customer details, account numbers or
-    # unverified monetary amounts from a webhook.
+    # unverified monetary amounts from a webhook. The signature flag records
+    # whether the account-reference association was authenticated.
     db.add(OutboxEvent(
         event_type=f"monnify.{event_type.lower()}",
         aggregate_type="monnify_transaction",
@@ -118,6 +121,7 @@ async def receive_payment_webhook(
             "transaction_reference": transaction_reference.strip(),
             "payment_reference": payment_reference if isinstance(payment_reference, str) else None,
             "account_reference": account_reference,
+            "signature_verified": signature_verified,
         },
         status=OutboxEventStatus.PENDING,
         attempts=0,
