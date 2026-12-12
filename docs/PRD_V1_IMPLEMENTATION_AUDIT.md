@@ -512,3 +512,34 @@ See `docs/PHASE_2_DOJAH_KYC_SETUP.md` for setup, test matrix and production gate
 The expected salary day and month-end calculation were already present in the salary settings model, service and authenticated GET/PUT API. This follow-up closes the missing clear operation with authenticated `DELETE /api/v1/salary-account/settings`. Clearing deletes only the user's `salary_settings` preference row; it does not mutate salary accounts, incoming payment events, ledger journals, split rules or split executions. The route is user-scoped and requires an active account and verified email, consistent with the existing salary-settings access policy.
 
 Automated regression coverage includes clearing and subsequent retrieval, cross-user isolation, unauthenticated rejection, and the existing day 1–31, current-day, next-month, February and leap-year date calculations. No database migration is required because `salary_settings.expected_salary_day` and its 1–31 database constraint were introduced by the existing salary-account migration.
+
+
+### Administrator customer and salary inspection follow-up — 2026-12-12
+
+The backend now includes a read-only implementation for the main FR-30 and FR-31 customer/transaction inspection workflows:
+
+- `GET /api/v1/admin/customers/summary`: registered, latest-approved Dojah-verified and unverified customer counts, plus confirmed posted salary receipts grouped by currency. Salary totals are sourced from posted salary-receipt journal transactions and their debit ledger entries; pending or failed receipts are excluded.
+- `GET /api/v1/admin/customers`: bounded, paginated customer directory with email/name/phone search, latest Dojah verification status, salary-account status and a clear eligibility flag/reason.
+- `GET /api/v1/admin/customers/{user_id}`: profile and verification summary, masked salary-account and beneficiary details, Wallets, Beneficiaries, split rules, salary-receipt history and recent split execution/allocation snapshots.
+- `GET /api/v1/admin/salary-transactions`: bounded, paginated platform-wide salary-receipt history with optional user, status and date filters.
+- `GET /api/v1/admin/salary-transactions/{transaction_id}`: salary receipt journal/ledger details, provider reference where available and its associated split outcome.
+
+Access is enforced server-side using the existing administrator session, MFA, network allowlist, shared admin API rate limit and role dependency. The `support_read_only` role can view customer directory/profile/verification information but receives no salary accounts, destinations, rules, salary transactions or split history. Salary transaction inspection is limited to operations, compliance, finance and super-admin roles. Read access is recorded in the append-only administrator audit log.
+
+Sensitive-data controls: encrypted salary-account and beneficiary account numbers, raw identity numbers, raw provider payloads, credentials and tokens are not returned. Account numbers are represented by last-four-digit masks. Provider failure text is not included in the salary-account detail response.
+
+Eligibility is informational and fail-closed: a customer is eligible only when the account is active, email is verified, the latest Dojah verification is approved (including required liveness) and a salary account is active. This is not an authorization to initiate a pay-in.
+
+Verification evidence for branch `feat/admin-customer-operations`, commit `c689caed6524301e7cfb9a715d4a92b3b2682a51`:
+- GitHub Actions backend suite: **510 passed, 10 skipped, 6 warnings**.
+- Application/migration compilation, Alembic head validation, PostgreSQL migration application and PostgreSQL concurrency regression tests passed.
+- Dependency vulnerability audit and CycloneDX SBOM generation passed.
+
+Remaining gaps:
+- FR-30/FR-31 frontend/dashboard acceptance is explicitly outside this backend repository scope.
+- The customer detail response returns a bounded recent split-execution window; the salary transaction list/detail APIs provide historical salary receipt navigation, but a dedicated paginated split-execution history endpoint would improve large-account operations.
+- FR-31 remains partial pending complete acceptance review of all historical execution states and provider references.
+- FR-29 forgot-password/recovery and FR-33 administrator profile/password settings remain incomplete.
+- FR-32 administrator pay-in remains unimplemented and blocked pending confirmed isolated HePaid sandbox pay-in support and verified incoming-payment event semantics. No synthetic ledger credit or live money movement is permitted.
+
+This work is in draft PR #16 and is not merged. Passing CI does not constitute provider acceptance, production approval or authorization to enable financial operations.
