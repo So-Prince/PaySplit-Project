@@ -70,7 +70,7 @@ Monnify Sandbox webhook notifications do not contain `monnify-signature`. Conseq
 
 ## Disbursement acceptance gates
 
-Monnify disbursement is not enabled by default. Before any future transfer dispatch is considered, the business must obtain Monnify approval, configure a static source account, satisfy any IP allowlisting requirements, and decide how merchant-email OTP authorization will be handled. The current code keeps dispatch disabled regardless of provider status responses.
+Monnify disbursement is not enabled by default. Before production webhooks or any future transfer dispatch are considered, enforce Monnify's documented webhook source-IP allowlist at the trusted network edge, obtain Monnify disbursement approval, configure a static source account, satisfy disbursement IP allowlisting requirements, and decide how merchant-email OTP authorization will be handled. Do not trust arbitrary forwarded-IP headers; only use forwarding metadata from a configured trusted proxy. The current code keeps dispatch disabled regardless of provider status responses.
 
 Configure `PAYOUT_PROVIDER=monnify` only if you need read-only reconciliation of Sandbox payout records; the API's dispatch gate remains hard-disabled. No one should enable `PAYOUT_LIVE_ENABLED`, `PAYOUT_FUNDING_CONFIRMED`, or use live Monnify credentials as part of this Sandbox acceptance stage.
 
