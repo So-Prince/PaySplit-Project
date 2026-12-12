@@ -2,7 +2,7 @@
 
 PaySplit is a backend platform that helps users allocate incoming salary across savings and beneficiary destinations using configurable split rules. The backend exposes versioned APIs for separate web and mobile clients.
 
-> **Project status:** Development / technical demonstration. PaySplit is **not approved for production financial use**. HePaid live API availability, balance-held settlement, payout funding and live payout dispatch remain disabled. Do not use real customer identity or financial data in a demo.
+> **Project status:** Development / technical demonstration. PaySplit is **not approved for production financial use**. Monnify integration is restricted to Sandbox; live funding and payout dispatch remain disabled. Do not use real customer identity or financial data in a demo.
 
 ## Product overview
 
@@ -21,7 +21,7 @@ The backend is designed around financial correctness: provider events are authen
 | Validation | Pydantic / pydantic-settings | Request, response and configuration validation |
 | Testing | pytest / HTTPX | Unit and API integration tests |
 | Identity verification | Dojah EasyOnboard | Nigerian BVN/NIN verification integration |
-| Payment gateway | HePaid | Salary-account and beneficiary payout integration |
+| Payment gateway | Monnify Sandbox | Reserved salary-account provisioning; payment collection and payouts are being integrated in stages |
 | CI | GitHub Actions | Automated tests and dependency checks |
 
 ## Identity verification
@@ -109,8 +109,11 @@ LOG_LEVEL=INFO
 # Keep all provider/live-money gates disabled for local development.
 SALARY_ACCOUNT_PROVIDER=simulation
 PAYOUT_PROVIDER=disabled
-HEPAID_LIVE_API_AVAILABLE=false
-HEPAID_BALANCE_HELD_SETTLEMENT_CONFIRMED=false
+MONNIFY_ENV=sandbox
+MONNIFY_BASE_URL=https://sandbox.monnify.com
+MONNIFY_API_KEY=YOUR_SANDBOX_API_KEY
+MONNIFY_SECRET_KEY=YOUR_SANDBOX_SECRET_KEY
+MONNIFY_CONTRACT_CODE=YOUR_SANDBOX_CONTRACT_CODE
 PAYOUT_LIVE_ENABLED=false
 PAYOUT_FUNDING_CONFIRMED=false
 ```
@@ -170,7 +173,7 @@ An importable Postman collection is provided at `postman/PaySplit-Backend.postma
 - Authentication, email verification, password reset and refresh-session lifecycle.
 - User profile and onboarding status.
 - Nigerian BVN/NIN hosted identity verification through Dojah EasyOnboard, with signed webhook processing.
-- Salary-account provisioning and incoming HePaid event intake.
+- Monnify Sandbox reserved-account provisioning; incoming-payment webhook verification is a subsequent integration milestone.
 - Provider verification before qualifying incoming credits are posted.
 - Configurable split rules, allocation calculations and split execution records.
 - Double-entry ledger and ledger-derived wallet/Salary Account balances.
@@ -187,8 +190,6 @@ Workers support bounded one-cycle execution with `--once` and controlled polling
 
 ```bash
 python -m app.workers.emails --once
-python -m app.workers.hepaid_events --once
-python -m app.workers.hepaid_virtual_accounts --once
 python -m app.workers.payouts --once
 ```
 
@@ -196,9 +197,9 @@ Run a worker only after its dependencies and environment configuration have been
 
 ## Provider and financial safety boundaries
 
-- **HePaid is the sole active payment gateway.** Paystack is not an active fallback; historical Paystack records may remain for audit/ledger history.
-- HePaid test credentials must use the documented test API host. Production credentials and the production host are not evidence that production settlement is available.
-- The balance-held settlement model must be confirmed in writing by HePaid before enabling the relevant account and payout flows.
+- **Monnify is the selected provider.** HePaid and Paystack are not supported providers for new PaySplit operations. Historical provider records remain available for audit and accounting.
+- Monnify credentials must be Sandbox credentials and must use `https://sandbox.monnify.com`. Live API hosts and live credentials are rejected by application configuration.
+- DVA creation is a Sandbox-only capability in the current migration stage. Incoming collection and payout flows must remain disabled until their Monnify verification, reconciliation and ledger controls pass acceptance.
 - Incoming credits must be verified against the provider before salary credit. A virtual-account credit alone does not independently prove employer/payroll origin; the salary-identification policy remains a product/compliance decision.
 - Payouts must be funded and reconciled. Unknown provider outcomes must be reconciled by their original reference, not blindly retried.
 - Dojah live KYC requires account approval, live App ID/secret, published BVN/NIN widgets, funded wallet and a separate live webhook secret.
@@ -207,8 +208,6 @@ Run a worker only after its dependencies and environment configuration have been
 Keep these safety gates false unless the required provider evidence, approvals and controlled release process have been completed:
 
 ```dotenv
-HEPAID_LIVE_API_AVAILABLE=false
-HEPAID_BALANCE_HELD_SETTLEMENT_CONFIRMED=false
 PAYOUT_LIVE_ENABLED=false
 PAYOUT_FUNDING_CONFIRMED=false
 ```
@@ -230,7 +229,7 @@ A local or hosted demonstration must use isolated test data and clearly identify
 | `.python-version` | Python 3.12 version line used by local setup and CI |
 | `.github/workflows/openapi-export.yml` | CI workflow that validates and uploads a downloadable OpenAPI artifact |
 | `docs/PHASE_2_DOJAH_KYC_SETUP.md` | Dojah Sandbox/Live setup, hosted flows and webhook acceptance |
-| `docs/PHASE_3_6_PROVIDER_ACCEPTANCE_RUNBOOK.md` | HePaid collection and payout acceptance matrices |
+| `docs/PHASE_3_6_PROVIDER_ACCEPTANCE_RUNBOOK.md` | Provider collection and payout acceptance matrices |
 | `docs/PHASE_9_PRODUCTION_SECURITY_RUNBOOK.md` | Security controls, operational prerequisites and remaining gaps |
 | `docs/PHASE_11_REGULATORY_PRODUCTION_READINESS.md` | Regulatory, partner, operational and production release gates |
 | `docs/PHASE_11_READINESS_EXECUTION_PROGRAMME.md` | Executable Phase 11 workstreams, owners, pass criteria and gate sequence |
