@@ -251,15 +251,16 @@ def test_unapproved_owner_cannot_receive_salary(client):
 
 
 def test_webhook_hmac_uses_exact_raw_body(monkeypatch):
-    from app.api.v1.endpoints.payment_webhooks import _verify_signature
+    from app.api.v1.endpoints.payment_webhooks import _valid_signature
 
-    secret = "test-webhook-secret"
-    monkeypatch.setattr(settings, "payment_webhook_secret", SecretStr(secret))
-    body = b'{"event_reference":"evt-1"}'
-    signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
-    assert _verify_signature(body, f"sha256={signature}") is True
-    assert _verify_signature(body + b" ", f"sha256={signature}") is False
-    assert _verify_signature(body, "invalid") is False
+    secret = "test-monnify-webhook-secret"
+    monkeypatch.setattr(settings, "monnify_secret_key", SecretStr(secret))
+    monkeypatch.setattr(settings, "monnify_env", "production")
+    body = b'{"eventType":"SUCCESSFUL_TRANSACTION"}'
+    signature = hmac.new(secret.encode(), body, hashlib.sha512).hexdigest()
+    assert _valid_signature(body, signature) is True
+    assert _valid_signature(body + b" ", signature) is False
+    assert _valid_signature(body, "invalid") is False
 
 
 def test_review_event_can_be_reconciled_after_kyc_approval(client):
@@ -479,14 +480,14 @@ def test_fixed_amount_converts_to_minor_units():
     assert _minor_units(Decimal("1250.50")) == 125_050
 
 
-def _create_hepaid_beneficiary_rule(db, user_id):
+def _create_monnify_beneficiary_rule(db, user_id):
     beneficiary = Beneficiary(
         user_id=user_id,
         name="HePaid Test Beneficiary",
         category=BeneficiaryCategory.FAMILY,
         bank_name="Test Bank",
         bank_code="058",
-        payout_provider="hepaid",
+        payout_provider="monnify",
         provider_recipient_code=None,
         provider_recipient_status="not_required",
         account_verified_at=datetime.now(timezone.utc),
@@ -495,7 +496,7 @@ def _create_hepaid_beneficiary_rule(db, user_id):
         account_name="TEST BENEFICIARY",
         narration="Salary split",
         account_validation_status="verified",
-        account_name_source="hepaid",
+        account_name_source="monnify",
     )
     db.add(beneficiary)
     db.flush()
@@ -514,7 +515,7 @@ def _create_hepaid_beneficiary_rule(db, user_id):
     return beneficiary, rule
 
 
-def test_automatic_salary_split_reserves_hepaid_beneficiary_payout_atomically(
+def test_automatic_salary_split_reserves_monnify_beneficiary_payout_atomically(
     client, monkeypatch
 ):
     import app.services.split_execution as split_execution_service
@@ -525,7 +526,7 @@ def test_automatic_salary_split_reserves_hepaid_beneficiary_payout_atomically(
     db = TestingSessionLocal()
     try:
         user, _ = make_owner(db)
-        beneficiary, _ = _create_hepaid_beneficiary_rule(db, user.id)
+        beneficiary, _ = _create_monnify_beneficiary_rule(db, user.id)
 
         receipt_event, created = process(db, make_event())
         assert created is True
@@ -557,7 +558,7 @@ def test_automatic_salary_split_reserves_hepaid_beneficiary_payout_atomically(
         )
 
         assert payout is not None
-        assert payout.provider == "hepaid"
+        assert payout.provider == "monnify"
         assert payout.status == PayoutTransferStatus.CREATED
         assert payout.amount_minor == 5_000_000
         assert allocation is not None
@@ -574,7 +575,7 @@ def test_automatic_salary_split_reserves_hepaid_beneficiary_payout_atomically(
         db.close()
 
 
-def test_beneficiary_split_is_not_reserved_when_hepaid_dispatch_is_disabled(
+def test_beneficiary_split_is_not_reserved_when_monnify_dispatch_is_disabled(
     client, monkeypatch
 ):
     import app.services.split_execution as split_execution_service
@@ -585,7 +586,7 @@ def test_beneficiary_split_is_not_reserved_when_hepaid_dispatch_is_disabled(
     db = TestingSessionLocal()
     try:
         user, _ = make_owner(db)
-        beneficiary, _ = _create_hepaid_beneficiary_rule(db, user.id)
+        beneficiary, _ = _create_monnify_beneficiary_rule(db, user.id)
 
         receipt_event, _ = process(db, make_event())
         execution = db.scalar(
@@ -610,7 +611,7 @@ def test_beneficiary_split_is_not_reserved_when_hepaid_dispatch_is_disabled(
         db.close()
 
 
-def test_legacy_paystack_beneficiary_is_not_reserved_for_hepaid_payout(
+def test_legacy_paystack_beneficiary_is_not_reserved_for_monnify_payout(
     client, monkeypatch
 ):
     import app.services.split_execution as split_execution_service
@@ -621,7 +622,7 @@ def test_legacy_paystack_beneficiary_is_not_reserved_for_hepaid_payout(
     db = TestingSessionLocal()
     try:
         user, _ = make_owner(db)
-        beneficiary, _ = _create_hepaid_beneficiary_rule(db, user.id)
+        beneficiary, _ = _create_monnify_beneficiary_rule(db, user.id)
         beneficiary.payout_provider = "paystack"
         beneficiary.provider_recipient_status = "provisioned"
         beneficiary.provider_recipient_code = "RCP_legacy"
@@ -641,7 +642,7 @@ def test_legacy_paystack_beneficiary_is_not_reserved_for_hepaid_payout(
             )
         )
         assert allocation.status == SplitAllocationStatus.SKIPPED
-        assert allocation.skip_reason == "beneficiary_requires_hepaid_reverification"
+        assert allocation.skip_reason == "beneficiary_requires_monnify_reverification"
         assert allocation.allocated_minor == 0
         assert db.query(PayoutTransfer).filter_by(
             beneficiary_id=beneficiary.id
