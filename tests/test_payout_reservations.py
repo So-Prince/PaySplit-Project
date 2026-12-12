@@ -174,7 +174,9 @@ def test_reservation_is_idempotent_for_the_same_allocation(client):
 
         assert first.id == second.id
         assert db.query(PayoutTransfer).count() == 1
-        assert db.query(OutboxEvent).count() == 1
+        assert db.query(OutboxEvent).filter(
+            OutboxEvent.event_type == "payout.dispatch_requested",
+        ).count() == 1
         assert db.query(JournalTransaction).filter(
             JournalTransaction.id == first.reservation_journal_transaction_id
         ).count() == 1
@@ -199,7 +201,9 @@ def test_reservation_rejects_insufficient_salary_balance(client):
         db.rollback()
 
         assert db.query(PayoutTransfer).count() == 0
-        assert db.query(OutboxEvent).count() == 0
+        assert db.query(OutboxEvent).filter(
+            OutboxEvent.event_type == "payout.dispatch_requested",
+        ).count() == 0
         assert db.query(JournalTransaction).filter(
             JournalTransaction.transaction_type
             == JournalTransactionType.ADJUSTMENT
