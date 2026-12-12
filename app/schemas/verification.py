@@ -1,7 +1,7 @@
 from datetime import datetime
 from enum import Enum
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.verification import IdentityType, LivenessStatus, VerificationStatus
 
@@ -12,15 +12,7 @@ class NigerianIdentityType(str, Enum):
 
 
 class BVNLookupRequest(BaseModel):
-    bvn: str
-
-
-class BVNLookupResponse(BaseModel):
-    verification: "VerificationRecordResponse"
-    identity_match: bool
-    matched_fields: list[str]
-    liveness_required: bool
-    message: str
+    bvn: str = Field(pattern=r"^\\d{11}$")
 
 
 class VerificationRecordResponse(BaseModel):
@@ -40,6 +32,14 @@ class VerificationRecordResponse(BaseModel):
     decision_at: datetime | None
     created_at: datetime
     updated_at: datetime
+
+
+class BVNLookupResponse(BaseModel):
+    verification: VerificationRecordResponse
+    identity_match: bool
+    matched_fields: list[str]
+    liveness_required: bool
+    message: str
 
 
 class VerificationStatusResponse(BaseModel):
