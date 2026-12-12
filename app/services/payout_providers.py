@@ -165,7 +165,15 @@ class MonnifyPayoutProvider:
                 "Monnify transfer status response did not match the requested transfer.",
                 code="invalid_transfer_response",
             )
-        provider_code = body.get("transactionReference")
+        if raw_status == "REVERSED":
+            # Do not treat the original transfer reference as a reversal ID.
+            # Monnify must return a distinct authoritative reversal reference.
+            provider_code = (
+                body.get("reversalReference")
+                or body.get("reversalTransactionReference")
+            )
+        else:
+            provider_code = body.get("transactionReference")
         return ProviderTransfer(
             reference=returned_reference,
             provider_code=str(provider_code) if provider_code else None,
