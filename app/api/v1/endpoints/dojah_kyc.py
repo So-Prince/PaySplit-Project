@@ -24,6 +24,7 @@ from app.schemas.verification import (
     HostedVerificationLinkResponse,
     VerificationRecordResponse,
     BVNLookupResponse,
+    BVNLookupRequest,
 )
 from app.services.rate_limiting import consume_rate_limit, rate_limit
 
@@ -47,25 +48,22 @@ def _latest_dojah_verification(db: Session, user_id: int) -> VerificationRecord 
     return db.scalar(statement)
 
 
-from app.schemas.verification import BVNLookupResponse
-
 @router.post("/bvn/lookup", response_model=BVNLookupResponse)
 def lookup_bvn(
-    payload: dict,
+    payload: BVNLookupRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     _ip_limit: None = Depends(rate_limit("dojah_bvn_lookup_ip", limit=10, window_seconds=3600)),
 ):
     """Perform a direct Sandbox BVN lookup; does not claim selfie/liveness completion."""
     import re
-    from sqlalchemy import func
 
     if not current_user.is_active or not current_user.is_email_verified:
         raise HTTPException(status_code=403, detail="An active, email-verified account is required.")
     if (current_user.profile_completed_at is None or current_user.country_code != "NG"
             or not current_user.first_name or not current_user.last_name):
         raise HTTPException(status_code=403, detail="Complete a Nigerian profile before BVN verification.")
-    bvn = payload.get("bvn") if isinstance(payload, dict) else None
+    bvn = payload.bvn
     if not isinstance(bvn, str) or not re.fullmatch(r"\\d{11}", bvn):
         raise HTTPException(status_code=422, detail="BVN must contain exactly 11 digits.")
     allowed, retry_after = consume_rate_limit(
@@ -100,6 +98,10 @@ def lookup_bvn(
     identity_match = len(matches) == 2
 
     record = _latest_dojah_verification(db, current_user.id)
+    if record is not None and record.provider_reference and record.status in {
+        VerificationStatus.IN_PROGRESS, VerificationStatus.PENDING_REVIEW,
+    }:
+        raise HTTPException(status_code=409, detail="An active hosted KYC session already exists.")
     if record is None or record.status in {
         VerificationStatus.APPROVED, VerificationStatus.REJECTED,
         VerificationStatus.ACTION_REQUIRED, VerificationStatus.REVERIFICATION_REQUIRED,
