@@ -89,6 +89,71 @@ class MonnifyClient:
             raise MonnifyError("Monnify returned an invalid response body.", code="invalid_response")
         return body
 
+    def initiate_single_transfer(
+        self,
+        *,
+        amount: str,
+        reference: str,
+        narration: str,
+        destination_bank_code: str,
+        destination_account_number: str,
+        destination_account_name: str,
+        currency: str,
+        source_account_number: str,
+    ) -> dict:
+        """Submit a single disbursement; callers must enforce all payout gates."""
+        if not amount or not reference or not narration:
+            raise ValueError("Monnify transfer amount, reference and narration are required.")
+        if not destination_bank_code or not destination_account_name.strip():
+            raise ValueError("Verified destination bank code and account name are required.")
+        if len(destination_account_number) != 10 or not destination_account_number.isdigit():
+            raise ValueError("A 10-digit destination account number is required.")
+        if len(source_account_number) != 10 or not source_account_number.isdigit():
+            raise ValueError("A 10-digit Monnify disbursement source account is required.")
+        if currency != "NGN":
+            raise ValueError("Monnify disbursements are currently restricted to NGN.")
+        return self._request(
+            "POST",
+            "/api/v2/disbursements/single",
+            json_body={
+                "amount": amount,
+                "reference": reference,
+                "narration": narration[:140],
+                "destinationBankCode": destination_bank_code,
+                "destinationAccountNumber": destination_account_number,
+                "destinationAccountName": destination_account_name.strip(),
+                "currency": currency,
+                "sourceAccountNumber": source_account_number,
+            },
+        )
+
+    def validate_single_transfer_otp(self, *, reference: str, authorization_code: str) -> dict:
+        if not reference.strip() or not authorization_code.strip():
+            raise ValueError("Transfer reference and OTP authorization code are required.")
+        return self._request(
+            "POST",
+            "/api/v2/disbursements/single/validate-otp",
+            json_body={"reference": reference, "authorizationCode": authorization_code},
+        )
+
+    def get_single_transfer_summary(self, *, reference: str) -> dict:
+        if not reference.strip():
+            raise ValueError("A Monnify transfer reference is required.")
+        return self._request(
+            "GET",
+            "/api/v2/disbursements/single/summary",
+            params={"reference": reference},
+        )
+
+    def get_disbursement_wallet_balance(self, *, account_number: str) -> dict:
+        if len(account_number) != 10 or not account_number.isdigit():
+            raise ValueError("A 10-digit Monnify disbursement account number is required.")
+        return self._request(
+            "GET",
+            "/api/v2/disbursements/wallet-balance",
+            params={"accountNumber": account_number},
+        )
+
     def verify_transaction(self, *, transaction_reference: str) -> dict:
         """Verify a collection using Monnify's server-side transaction query."""
         reference = transaction_reference.strip()
