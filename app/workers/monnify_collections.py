@@ -215,7 +215,7 @@ def run_monnify_collection_verification_batch(db: Session, *, provider, limit: i
         return {"claimed": 0, "posted": 0, "needs_review": 0, "retried": 0, "not_paid": 0, "failed": 0, "skipped": 0}
     claimed = claim_outbox_events(db, limit=limit, event_types=(COLLECTION_EVENT_TYPE,))
     db.commit()
-    counts = {"claimed": len(claimed), "posted": 0, "needs_review": 0, "retried": 0, "not_paid": 0, "failed": 0, "skipped": 0}
+    counts = {"claimed": len(claimed), "posted": 0, "needs_review": 0, "retried": 0, "not_paid": 0, "completed": 0, "failed": 0, "skipped": 0}
     for event_id in claimed:
         try:
             outcome = process_monnify_collection_outbox_event(db, event_id=event_id, provider=provider)
