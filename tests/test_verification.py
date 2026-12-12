@@ -529,3 +529,40 @@ def test_dojah_http_403_is_not_recorded_as_pending_review(client, monkeypatch):
     finally:
         db.close()
 
+
+
+
+def test_dojah_v2_signature_is_accepted(client, monkeypatch):
+    api_secret = "test-dojah-api-secret-for-v2"
+    monkeypatch.setattr(settings, "dojah_secret_key", SecretStr(api_secret))
+    _, reference, customer = create_verification()
+    event = make_event(reference, customer)
+    signature_v2 = hashlib.sha256(api_secret.encode()).hexdigest()
+    raw = json.dumps(event, separators=(",", ":")).encode()
+
+    response = client.post(
+        "/api/v1/webhooks/dojah",
+        content=raw,
+        headers={
+            "Content-Type": "application/json",
+            "x-dojah-signature-v2": signature_v2,
+        },
+    )
+
+    assert response.status_code == 200
+    assert get_record_by_reference(reference).status == VerificationStatus.APPROVED
+
+
+def test_dojah_document_upload_step_cannot_replace_government_data(client):
+    _, reference, customer = create_verification()
+    event = make_event(reference, customer)
+    event["data"].pop("government_data")
+    event["data"]["id"] = {"status": True, "data": {"id_data": {}}}
+
+    response = signed_webhook(client, event)
+
+    assert response.status_code == 200
+    record = get_record_by_reference(reference)
+    assert record.status == VerificationStatus.PENDING_REVIEW
+    assert record.liveness_status == LivenessStatus.PENDING_REVIEW
+    assert record.failure_reason_code == "incomplete_provider_evidence"
