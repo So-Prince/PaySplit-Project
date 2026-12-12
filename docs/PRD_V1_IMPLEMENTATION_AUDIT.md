@@ -57,7 +57,7 @@
 | FR-21 | Customer dashboard | Not present in inspected backend | Financial summary APIs exist, but no customer UI/dashboard repository is present in the inspected tree. Verify frontend displays period labels, expected-vs-confirmed and ledger-consistent values. |
 | FR-22 | Transaction history | Implemented foundation | Unified transaction APIs, filters, pagination and tests exist. Verify all types including failed, pending, retrying, fee, refund and reversal. |
 | FR-23 | Transaction details/receipts/statements | Implemented foundation | Receipt/detail APIs, CSV export, PDF statements and tests exist. Verify share/download UX and each receipt's PRD-required fields. |
-| FR-24 | Notification preferences and transactional email | Partial | In-app notification inbox and email outbox/worker foundations exist. Full welcome, verification result, salary, each successful disbursement, failed-transfer and monthly summary email delivery/preferences are not evidenced as complete. |
+| FR-24 | Notification preferences and transactional email | Backend implementation added; external delivery/scheduling acceptance pending | Authenticated optional-email preferences, mandatory notice classification, transactional email outbox templates for all PRD email events, signed Dojah final-result notification, salary-receipt email, successful-disbursement receipt, definitive failed-transfer alert and monthly summary generator are implemented with tests. SMTP sandbox delivery and monthly scheduler deployment still require operational verification. |
 | FR-25 | Profile, salary account and settings | Partial | User/profile and salary-account APIs exist. Verify expected salary date, sensitive-change confirmation, account closure and complete settings UI. |
 | FR-26 | Data protection/access controls | Implemented foundation | User-scoped APIs, eligibility, encrypted salary-account details and webhook protections exist. Requires formal object-level authorization, secrets/logging, retention and threat-model audit. |
 | FR-27 | Double-entry ledger | Implemented foundation | Journal/ledger models, posting, balances, reversals and PostgreSQL trigger integration tests exist. Complete independent accounting review and end-to-end statement/provider reconciliation. |
@@ -172,19 +172,16 @@
 
 ## Phase 8 — Notifications, receipts and statements
 
-**Already present:** in-app notification inbox, event dedupe, email outbox/worker foundation, transaction detail/receipt APIs, CSV export and PDF account statements.
+**Implemented in the backend:** authenticated optional-email preference APIs; in-app notification and email outbox event deduplication; mandatory security/compliance/service notice classification; welcome/email-verification and password-reset auth emails; final Dojah verification-result notice; salary-received email; successful-disbursement receipt; definitive failed-transfer and reversal alerts; and an idempotent monthly split-summary generator. See `docs/NOTIFICATION_OPERATIONS.md` for event mapping, preference behavior and monthly command.
 
 **Remaining implementation/validation:**
-- Confirm and implement transactional email templates/delivery for welcome + verification, verification result, salary received, each successful disbursement, failed transfer and monthly split summary.
-- Implement optional channel preferences while preserving mandatory security/legal/service notices.
-- Ensure duplicate/out-of-order events do not send duplicate notifications.
-- Ensure pending/unknown transactions do not generate success messages.
-- Verify delivery retries, dead-letter/manual review, provider outage and bounce handling.
-- Verify receipt fields and availability for each eligible completed transaction.
+- Run the configured SMTP sandbox against the new templates and confirm real inbox rendering/delivery. Mailtrap Sandbox configuration alone does not prove end-user delivery.
+- Configure an approved monthly scheduler to invoke `python -m app.workers.monthly_split_summaries` after each month closes. This PR intentionally does not create a paid Render Cron service or alter deployment infrastructure.
+- Verify delivery retries, dead-letter/manual review, provider outage and bounce handling; bounce webhooks and a customer-visible email-delivery status API are not implemented.
 - Verify CSV/PDF fields, inclusive date boundaries, opening/running/closing balances and ledger reconciliation.
 - Confirm sensitive identity/account data is masked in notifications, logs and downloadable files.
 
-**Exit evidence:** template/content review, delivery-provider sandbox tests, notification dedupe tests, receipt/statement coverage matrix and ledger-reconciled statement tests.
+**Exit evidence:** template/content review, SMTP sandbox delivery evidence, notification dedupe tests, monthly scheduler run evidence, receipt/statement coverage matrix and ledger-reconciled statement tests.
 
 ## Phase 9 — Security, privacy and performance audit
 
@@ -512,3 +509,25 @@ See `docs/PHASE_2_DOJAH_KYC_SETUP.md` for setup, test matrix and production gate
 The expected salary day and month-end calculation were already present in the salary settings model, service and authenticated GET/PUT API. This follow-up closes the missing clear operation with authenticated `DELETE /api/v1/salary-account/settings`. Clearing deletes only the user's `salary_settings` preference row; it does not mutate salary accounts, incoming payment events, ledger journals, split rules or split executions. The route is user-scoped and requires an active account and verified email, consistent with the existing salary-settings access policy.
 
 Automated regression coverage includes clearing and subsequent retrieval, cross-user isolation, unauthenticated rejection, and the existing day 1–31, current-day, next-month, February and leap-year date calculations. No database migration is required because `salary_settings.expected_salary_day` and its 1–31 database constraint were introduced by the existing salary-account migration.
+
+
+### FR-24 transactional notification implementation — 2026-12-12
+
+Branch: `feat/transactional-notification-coverage`
+
+Backend changes:
+- Added `notification_preferences` with three customer-controlled optional email settings: salary received, successful disbursement receipts and monthly split summaries. Defaults are enabled for customers with no saved preference row.
+- Added authenticated `GET` and `PUT /api/v1/notifications/preferences`. Mandatory email categories are returned as read-only metadata and cannot be disabled through these settings.
+- Extended the existing transactional email outbox and application-lifespan worker to consume notification email events as well as auth verification/password-reset events. Existing authenticated SMTP, staging/production STARTTLS, retry/backoff and payload-clearing behavior is retained.
+- Final mapped Dojah verification states create an in-app notification and mandatory email in the same database transaction as the verified webhook state transition. Raw identity identifiers and provider payloads are not included.
+- Confirmed salary receipts queue optional salary-received email.
+- Corrected an existing payout accounting notification defect: successful payout settlement had been emitting a “transfer reversed” notification. It now emits a successful-disbursement notification and receipt; definitive failed payouts and provider-confirmed reversals emit distinct mandatory service notices.
+- Successful disbursement receipts include internal transaction reference, amount/currency, beneficiary display name, bank, masked account last four digits, provider reference where available, recorded provider fee and confirmation timestamp. Full account numbers and raw provider failure messages are excluded.
+- Added an idempotent monthly summary generator using posted salary-receipt ledger credits, persisted split execution totals and payouts whose current status is successful. It creates an in-app summary and optional email outbox event once per user/currency/month.
+- Added `docs/NOTIFICATION_OPERATIONS.md` with endpoint contract, event mapping, preference policy, worker behavior and monthly command.
+
+Remaining deployment/acceptance requirements:
+- SMTP sandbox delivery and rendering for each new template have not yet been externally verified.
+- An approved monthly scheduler must invoke `python -m app.workers.monthly_split_summaries` after month close. No new paid Render Cron service or deployment setting was created.
+- Push/SMS channels, bounce webhooks and customer-visible email delivery status are not implemented; only email and in-app notifications are currently supported.
+- CI must pass before this branch is considered ready for merge. Passing automated tests does not establish external email delivery acceptance.
