@@ -219,3 +219,36 @@ def test_monnify_reversal_does_not_reuse_original_transfer_reference():
     result = provider.verify_transfer(reference="paysplit-transfer-123")
     assert result.status == "reversed"
     assert result.provider_code is None
+
+
+
+def test_monnify_resends_otp_only_for_the_requested_transfer():
+    class FakeClient:
+        def resend_single_transfer_otp(self, *, reference):
+            assert reference == "paysplit_transfer_reference_01"
+            return {"reference": reference, "status": "PENDING_AUTHORIZATION"}
+
+        def close(self):
+            pass
+
+    provider = MonnifyPayoutProvider(client=FakeClient())
+    provider.resend_transfer_otp(reference="paysplit_transfer_reference_01")
+
+
+def test_monnify_otp_email_delivery_failure_is_not_mapped_as_authorized():
+    class FakeClient:
+        def get_single_transfer_summary(self, *, reference):
+            return {
+                "reference": reference,
+                "status": "OTP_EMAIL_DISPATCH_FAILED",
+                "amount": "100.00",
+                "currency": "NGN",
+                "fee": "0.00",
+            }
+
+        def close(self):
+            pass
+
+    provider = MonnifyPayoutProvider(client=FakeClient())
+    result = provider.verify_transfer(reference="paysplit_transfer_reference_01")
+    assert result.status == "otp_delivery_failed"
