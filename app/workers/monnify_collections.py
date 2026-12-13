@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import hashlib
 import json
 import logging
@@ -247,6 +248,36 @@ def run_monnify_collection_verification_batch(db: Session, *, provider, limit: i
             db.commit()
             counts["failed"] += 1
     return counts
+
+
+def _run_worker_cycle(provider) -> dict[str, int]:
+    db = SessionLocal()
+    try:
+        return run_monnify_collection_verification_batch(db, provider=provider)
+    finally:
+        db.close()
+
+
+async def run_monnify_collection_worker() -> None:
+    """Continuously process verified collection events in the API process."""
+    if settings.payment_webhook_provider != "monnify":
+        return
+    try:
+        provider = _client_from_settings()
+    except Exception:
+        logger.exception("Monnify collection worker could not start; check sandbox configuration.")
+        return
+    try:
+        while True:
+            try:
+                result = await asyncio.to_thread(_run_worker_cycle, provider)
+                if result.get("claimed"):
+                    logger.info("Monnify collection worker cycle: %s", result)
+            except Exception:
+                logger.exception("Monnify collection worker cycle failed.")
+            await asyncio.sleep(5)
+    finally:
+        provider.close()
 
 
 def main() -> None:
