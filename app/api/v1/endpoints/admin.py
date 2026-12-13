@@ -717,6 +717,7 @@ def resend_monnify_payout_otp(
         raise HTTPException(status_code=404, detail="Monnify payout transfer not found.")
 
     from app.services.payout_providers import get_payout_provider, PayoutProviderError
+    from app.services.payout_reconciliation import apply_verified_transfer, PayoutReconciliationError
 
     provider = get_payout_provider()
     try:
@@ -725,6 +726,9 @@ def resend_monnify_payout_otp(
             raise HTTPException(status_code=409, detail="Monnify has not reported an OTP delivery failure.")
         provider.resend_transfer_otp(reference=payout.transfer_reference)
         refreshed = provider.verify_transfer(reference=payout.transfer_reference)
+        apply_verified_transfer(
+            db, payout_transfer_id=payout.id, provider_transfer=refreshed
+        )
         record_admin_audit(
             db, admin_id=admin.id, action="admin.payout.monnify_otp_resent",
             purpose_code="payout_authorization", outcome="success",
@@ -742,7 +746,7 @@ def resend_monnify_payout_otp(
     except HTTPException:
         db.rollback()
         raise
-    except PayoutProviderError as exc:
+    except (PayoutProviderError, PayoutReconciliationError) as exc:
         db.rollback()
         record_admin_audit(
             db, admin_id=admin.id, action="admin.payout.monnify_otp_resent",
