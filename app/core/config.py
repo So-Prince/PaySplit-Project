@@ -125,6 +125,14 @@ class Settings(BaseSettings):
             or not self.monnify_disbursement_account_number.isdigit()
         ):
             raise ValueError("MONNIFY_DISBURSEMENT_ACCOUNT_NUMBER must contain 10 digits.")
+        if self.payout_sandbox_dispatch_enabled and (
+            payout_provider != "monnify"
+            or not self.monnify_disbursement_account_number
+            or self.monnify_env != "sandbox"
+            or self.monnify_base_url != "https://sandbox.monnify.com"
+            or environment in {"production", "prod", "demo"}
+        ):
+            raise ValueError("Sandbox payout dispatch requires Monnify Sandbox, a merchant wallet account, and a non-production environment.")
         if environment in {"production", "prod"} and (
             provider == "monnify"
             or payout_provider == "monnify"
