@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.workers import payouts
+from app.services.payout_worker import payout_dispatch_enabled
 
 
 class FakeSession:
@@ -193,3 +194,30 @@ def test_worker_rejects_invalid_poll_interval():
             poll_interval_seconds=0,
             config=_config(),
         )
+
+
+
+def test_sandbox_dispatch_requires_explicit_opt_in_and_never_live():
+    safe = SimpleNamespace(
+        payout_provider="monnify",
+        payout_sandbox_dispatch_enabled=True,
+        monnify_env="sandbox",
+        monnify_base_url="https://sandbox.monnify.com",
+        app_env="staging",
+        payout_live_enabled=False,
+        payout_funding_confirmed=False,
+        monnify_disbursement_account_number="9999999999",
+    )
+    assert payout_dispatch_enabled(safe) is True
+    assert payout_dispatch_enabled(SimpleNamespace(**{
+        **safe.__dict__, "payout_live_enabled": True,
+    })) is False
+    assert payout_dispatch_enabled(SimpleNamespace(**{
+        **safe.__dict__, "payout_funding_confirmed": True,
+    })) is False
+    assert payout_dispatch_enabled(SimpleNamespace(**{
+        **safe.__dict__, "app_env": "production",
+    })) is False
+    assert payout_dispatch_enabled(SimpleNamespace(**{
+        **safe.__dict__, "payout_sandbox_dispatch_enabled": False,
+    })) is False
