@@ -28,7 +28,7 @@ def process_payout_dispatch_outbox_item(
     db: Session, *, outbox_event_id: int, provider: PayoutProvider, config=settings,
 ) -> str:
     if not payout_dispatch_enabled(config):
-        raise PayoutDispatchWorkerError("Monnify Sandbox payout dispatch is disabled by configuration.")
+        raise PayoutDispatchWorkerError("Monnify payout dispatch is disabled by Sandbox configuration.")
     outbox = db.scalar(select(OutboxEvent).where(OutboxEvent.id == outbox_event_id).with_for_update())
     if outbox is None or outbox.status != OutboxEventStatus.PROCESSING:
         raise PayoutDispatchWorkerError("A claimed payout-dispatch outbox row is required.")
