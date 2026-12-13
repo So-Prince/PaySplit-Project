@@ -53,6 +53,16 @@ def _paid_at(value: object) -> datetime:
     return parsed.astimezone(timezone.utc)
 
 
+def _verified_reserved_account_matches(verified: dict, expected_reference: str) -> bool:
+    product = verified.get("product")
+    return bool(
+        isinstance(product, dict)
+        and product.get("type") == "RESERVED_ACCOUNT"
+        and isinstance(product.get("reference"), str)
+        and product.get("reference") == expected_reference
+    )
+
+
 def _client_from_settings() -> MonnifyClient:
     if not settings.monnify_api_key or not settings.monnify_secret_key:
         raise RuntimeError("Monnify Sandbox credentials are not configured.")
@@ -108,17 +118,7 @@ def process_monnify_collection_outbox_event(db: Session, *, event_id: int, provi
         db.commit()
         return "failed"
 
-    verified_product = verified.get("product")
-    verified_account_reference = (
-        verified_product.get("reference")
-        if isinstance(verified_product, dict) else None
-    )
-    if (
-        not isinstance(verified_product, dict)
-        or verified_product.get("type") != "RESERVED_ACCOUNT"
-        or not isinstance(verified_account_reference, str)
-        or verified_account_reference != account_reference
-    ):
+    if not _verified_reserved_account_matches(verified, account_reference):
         outbox.status = OutboxEventStatus.FAILED
         outbox.locked_at = None
         outbox.last_error = (
