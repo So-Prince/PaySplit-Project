@@ -54,6 +54,7 @@ class DojahSDKSessionResponse(BaseModel):
     public_key: str
     widget_id: str
     reference_id: str
+    verification_url: str
     email: str
     metadata: dict[str, str]
     sandbox: bool
