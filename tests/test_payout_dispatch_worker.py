@@ -139,3 +139,33 @@ def test_sandbox_dispatch_marks_uncertain_provider_outcome_without_retrying_post
         assert attempt.status == PayoutAttemptStatus.UNKNOWN
     finally:
         db.close()
+
+
+
+def test_sandbox_dispatch_releases_reserved_funds_if_beneficiary_snapshot_changed(client, monkeypatch):
+    from app.models.destinations import Beneficiary
+    from app.models.payout import PayoutTransfer, PayoutTransferStatus
+    from app.services.ledger_balances import get_ledger_account_balance
+    from tests.test_payout_accounting import _reserve
+
+    monkeypatch.setattr("app.services.payout_dispatch_worker.decrypt_value", lambda _: "0123456789")
+    db = TestingSessionLocal()
+    try:
+        payout_id, user_id, salary_ledger_id = _reserve(db)
+        payout = db.get(PayoutTransfer, payout_id)
+        beneficiary = db.get(Beneficiary, payout.beneficiary_id)
+        beneficiary.bank_code = "999"
+        db.commit()
+
+        result = run_payout_dispatch_batch(
+            db,
+            provider=FakeProvider(),
+            config=_sandbox_config(),
+        )
+        payout = db.get(PayoutTransfer, payout_id)
+        balance = get_ledger_account_balance(db, salary_ledger_id, user_id=user_id)
+        assert result["rejected"] == 1
+        assert payout.status == PayoutTransferStatus.FAILED
+        assert balance.balance_minor == 25_000_000
+    finally:
+        db.close()
