@@ -12,6 +12,7 @@ from app.core.config import settings
 from app.services import product_analytics as _product_analytics  # noqa: F401
 from app.workers.emails import run_email_worker_once, validate_email_worker_configuration
 from app.workers.monthly_split_summaries import run_previous_month_summary_once
+from app.workers.monnify_collections import run_monnify_collection_worker
 
 
 # Configure application logging.
@@ -69,15 +70,19 @@ async def lifespan(application: FastAPI):
     """Start and stop the email outbox consumer with the API process."""
     email_worker_task = asyncio.create_task(run_transactional_email_worker())
     summary_scheduler_task = asyncio.create_task(run_monthly_summary_scheduler())
+    collection_worker_task = asyncio.create_task(run_monnify_collection_worker())
     try:
         yield
     finally:
         email_worker_task.cancel()
         summary_scheduler_task.cancel()
+        collection_worker_task.cancel()
         with suppress(asyncio.CancelledError):
             await email_worker_task
         with suppress(asyncio.CancelledError):
             await summary_scheduler_task
+        with suppress(asyncio.CancelledError):
+            await collection_worker_task
 
 
 def create_application() -> FastAPI:
