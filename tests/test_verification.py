@@ -537,6 +537,10 @@ def test_dojah_sdk_session_returns_public_config_and_persists_correlation(client
     assert body["public_key"] == "test-public-key"
     assert body["widget_id"] == BVN_WIDGET
     assert len(body["reference_id"]) >= 32
+    assert body["verification_url"] == (
+        "https://identity.dojah.io/?widget_id="
+        f"{BVN_WIDGET}&reference_id={body['reference_id']}"
+    )
     assert body["metadata"] == {"customer_id": body["reference_id"]}
     assert body["sandbox"] is True
     assert "secret" not in body
