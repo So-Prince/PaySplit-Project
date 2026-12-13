@@ -129,6 +129,7 @@ class Settings(BaseSettings):
             provider == "monnify"
             or payout_provider == "monnify"
             or any(monnify_credentials)
+            or self.payout_sandbox_dispatch_enabled
         ):
             raise ValueError("Monnify Sandbox cannot be enabled or configured in production.")
         if self.payout_live_enabled or self.payout_funding_confirmed:
@@ -165,6 +166,8 @@ class Settings(BaseSettings):
                 raise ValueError("The demo environment only permits a disabled or simulated salary-account provider.")
             if payout_provider != "disabled":
                 raise ValueError("The demo environment requires PAYOUT_PROVIDER=disabled.")
+            if self.payout_sandbox_dispatch_enabled:
+                raise ValueError("The demo environment must keep Sandbox payout dispatch disabled.")
             if any((self.payout_live_enabled, self.payout_funding_confirmed)):
                 raise ValueError("Live financial safety gates must remain false in the demo environment.")
             configured_secrets = (
