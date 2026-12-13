@@ -47,6 +47,7 @@ class PayoutProvider(Protocol):
     def create_recipient(self, *, name: str, account_number: str, bank_code: str, currency_code: str) -> ProviderRecipient: ...
     def initiate_transfer(self, *, amount_minor: int, recipient_code: str, reference: str, reason: str, currency_code: str, account_number: str | None = None, account_name: str | None = None, bank_code: str | None = None) -> ProviderTransfer: ...
     def authorize_transfer(self, *, reference: str, authorization_code: str) -> ProviderTransfer: ...
+    def resend_transfer_otp(self, *, reference: str) -> None: ...
     def verify_transfer(self, *, reference: str) -> ProviderTransfer: ...
     def get_balance_minor(self, *, currency_code: str) -> int: ...
 
@@ -195,7 +196,7 @@ class MonnifyPayoutProvider:
             "SUCCESS": "success", "COMPLETED": "success", "FAILED": "failed",
             "REVERSED": "reversed", "PENDING": "pending",
             "AWAITING_PROCESSING": "pending", "IN_PROGRESS": "pending",
-            "PENDING_AUTHORIZATION": "otp", "OTP_EMAIL_DISPATCH_FAILED": "otp",
+            "PENDING_AUTHORIZATION": "otp", "OTP_EMAIL_DISPATCH_FAILED": "otp_delivery_failed",
             "RECEIVED": "received", "QUEUED": "queued",
         }
         raw_status = str(body.get("status") or body.get("transactionStatus") or "").upper()
@@ -215,6 +216,18 @@ class MonnifyPayoutProvider:
             currency_code=currency,
             fee_minor=fee,
         )
+
+    def resend_transfer_otp(self, *, reference: str) -> None:
+        if not reference.strip():
+            raise PayoutProviderError("A transfer reference is required.", code="invalid_reference")
+        try:
+            self._client.resend_single_transfer_otp(reference=reference)
+        except (MonnifyError, ValueError) as exc:
+            raise PayoutProviderError(
+                "Monnify could not resend the transfer OTP.",
+                code=getattr(exc, "code", "otp_resend_failed"),
+                retryable=bool(getattr(exc, "retryable", False)),
+            ) from exc
 
     def verify_transfer(self, *, reference: str) -> ProviderTransfer:
         try:
