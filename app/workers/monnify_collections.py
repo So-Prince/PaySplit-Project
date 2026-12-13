@@ -77,10 +77,9 @@ def process_monnify_collection_outbox_event(db: Session, *, event_id: int, provi
         db.commit()
         return "failed"
 
-    # Sandbox notifications have no signature. We still verify the transaction
-    # server-to-server, but the unsigned account association can never qualify
-    # for automatic salary credit.
-    signature_verified = payload.get("signature_verified") is True
+    # The webhook is only a trigger. Sandbox notifications may be unsigned;
+    # the authenticated server-to-server query below is the source of truth.
+    # We must match the verified reserved-account reference before crediting.
 
     transaction_reference = payload.get("transaction_reference")
     account_reference = payload.get("account_reference")
@@ -107,6 +106,25 @@ def process_monnify_collection_outbox_event(db: Session, *, event_id: int, provi
         outbox.last_error = "Webhook and verified Monnify payment references do not match."
         db.commit()
         return "failed"
+
+    verified_product = verified.get("product")
+    verified_account_reference = (
+        verified_product.get("reference")
+        if isinstance(verified_product, dict) else None
+    )
+    if (
+        not isinstance(verified_product, dict)
+        or verified_product.get("type") != "RESERVED_ACCOUNT"
+        or not isinstance(verified_account_reference, str)
+        or verified_account_reference != account_reference
+    ):
+        outbox.status = OutboxEventStatus.FAILED
+        outbox.locked_at = None
+        outbox.last_error = (
+            "Verified Monnify transaction is not linked to the webhook's reserved account."
+        )
+        db.commit()
+        return "needs_review"
 
     payment_status = str(verified.get("paymentStatus") or "").upper()
     if payment_status in {"PENDING", "PROCESSING", "IN_PROGRESS"}:
@@ -158,7 +176,7 @@ def process_monnify_collection_outbox_event(db: Session, *, event_id: int, provi
         settlement_status="settled",
         payment_category=(
             "salary"
-            if signature_verified and zero_fee_confirmed and supported_currency
+            if zero_fee_confirmed and supported_currency
             else "unknown"
         ),
         settled_at=paid_at,
@@ -181,12 +199,7 @@ def process_monnify_collection_outbox_event(db: Session, *, event_id: int, provi
             separators=(",", ":"),
         ).encode("utf-8"),
     )
-    if not signature_verified:
-        record.processing_error = (
-            "Unsigned Monnify Sandbox webhook cannot authenticate the reserved-account "
-            "association; transaction was verified but salary credit is held for review."
-        )
-    elif not zero_fee_confirmed:
+    if not zero_fee_confirmed:
         record.processing_error = (
             "Monnify amountPaid and settlementAmount differ. Fee treatment has "
             "not been approved; salary credit is held for finance review."
