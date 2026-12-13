@@ -88,9 +88,10 @@ The webhook endpoint verifies the HMAC-SHA256 `x-dojah-signature` against the ex
 - [ ] Invalid signature returns 401.
 - [ ] Valid event updates the correct verification record.
 - [ ] Completed-but-failed or incomplete steps never approve KYC.
-- [ ] Explicit AML `status: true` is present before automatic approval.
-- [ ] AML `status: false` remains pending for compliance review.
-- [ ] Missing/unknown AML evidence remains pending and never auto-approves.
+- [ ] Sandbox: successful identity and selfie/liveness steps approve KYC regardless of AML response, while `aml_status` is persisted as `not_tested`.
+- [ ] Production: explicit AML `status: true` is required before automatic approval.
+- [ ] Production: AML `status: false` remains pending for compliance review.
+- [ ] Production: missing/unknown AML evidence remains pending and never auto-approves.
 - [ ] Duplicate delivery does not duplicate notifications or regress state.
 - [ ] Financial operations remain blocked for all non-approved states.
 
