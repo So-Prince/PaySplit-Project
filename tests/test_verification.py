@@ -401,7 +401,7 @@ def test_dojah_completed_with_failed_selfie_does_not_approve(client):
     assert record.liveness_status == LivenessStatus.REJECTED
 
 
-def test_dojah_completed_with_failed_aml_check_does_not_approve(client):
+def test_dojah_sandbox_completed_with_failed_aml_records_not_tested_and_approves_core_checks(client):
     _, reference, customer = create_verification()
     event = make_event(reference, customer)
     event["aml"] = {"status": False}
@@ -410,8 +410,22 @@ def test_dojah_completed_with_failed_aml_check_does_not_approve(client):
 
     assert response.status_code == 200
     record = get_record_by_reference(reference)
-    assert record.status != VerificationStatus.APPROVED
-    assert record.liveness_status != LivenessStatus.APPROVED
+    assert record.status == VerificationStatus.APPROVED
+    assert record.liveness_status == LivenessStatus.APPROVED
+    assert record.aml_status == "not_tested"
+
+
+def test_dojah_completed_with_failed_aml_does_not_approve_in_production(client, monkeypatch):
+    monkeypatch.setattr(settings, "dojah_env", "production")
+    _, reference, customer = create_verification()
+    event = make_event(reference, customer)
+    event["aml"] = {"status": False}
+    response = signed_webhook(client, event)
+    assert response.status_code == 200
+    record = get_record_by_reference(reference)
+    assert record.status == VerificationStatus.PENDING_REVIEW
+    assert record.aml_status == "failed"
+    assert record.failure_reason_code == "aml_screening_review_required"
 
 
 def test_dojah_completed_with_failed_government_check_does_not_approve(client):

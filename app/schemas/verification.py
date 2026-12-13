@@ -24,6 +24,7 @@ class VerificationRecordResponse(BaseModel):
     status: VerificationStatus
     provider_name: str | None
     provider_status: str | None
+    aml_status: str
     failure_reason_code: str | None
     action_required_reason: str | None
     liveness_required: bool

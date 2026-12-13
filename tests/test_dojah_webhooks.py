@@ -84,6 +84,7 @@ def test_final_dojah_approval_creates_in_app_and_mandatory_email(client, monkeyp
     try:
         record = db.get(VerificationRecord, record_id)
         assert record.status == VerificationStatus.APPROVED
+        assert record.aml_status == "not_tested"
         notice = db.scalar(select(Notification).where(
             Notification.user_id == user_id,
             Notification.notification_type == "verification_result",
@@ -112,6 +113,50 @@ def test_final_dojah_approval_creates_in_app_and_mandatory_email(client, monkeyp
     assert replay.status_code == 200
     assert replay.json()["duplicate"] is True
 
+
+
+def test_sandbox_aml_false_does_not_block_successful_bvn_and_liveness(client, monkeypatch):
+    _, record_id = _seed_pending_bvn()
+    monkeypatch.setattr(settings, "dojah_env", "sandbox")
+    monkeypatch.setattr(
+        settings,
+        "dojah_webhook_secret",
+        SecretStr("dojah-notification-test-secret"),
+    )
+    monkeypatch.setattr(
+        settings,
+        "dojah_bvn_widget_id",
+        "bvn-widget-notification-test",
+    )
+    payload = {
+        "reference_id": "dojah-session-notification-1",
+        "verification_status": "Completed",
+        "status": True,
+        "id_type": "bvn",
+        "widget_id": "bvn-widget-notification-test",
+        "data": {
+            "id": {"status": True},
+            "selfie": {"status": True},
+        },
+        "aml": {"status": False},
+    }
+    raw, signature = _signed_payload(payload)
+    response = client.post(
+        "/api/v1/webhooks/dojah",
+        content=raw,
+        headers={"x-dojah-signature": signature, "content-type": "application/json"},
+    )
+    assert response.status_code == 200
+
+    db = TestingSessionLocal()
+    try:
+        record = db.get(VerificationRecord, record_id)
+        assert record.status == VerificationStatus.APPROVED
+        assert record.liveness_status == LivenessStatus.APPROVED
+        assert record.aml_status == "not_tested"
+        assert record.failure_reason_code is None
+    finally:
+        db.close()
 
 def test_signed_dojah_event_is_not_rejected_for_optional_metadata_mismatch(client, monkeypatch):
     _, record_id = _seed_pending_bvn()
@@ -149,8 +194,9 @@ def test_signed_dojah_event_is_not_rejected_for_optional_metadata_mismatch(clien
         db.close()
 
 
-def test_completed_dojah_event_with_negative_aml_requires_manual_review(client, monkeypatch):
+def test_completed_dojah_event_with_negative_aml_requires_manual_review_in_production(client, monkeypatch):
     _, record_id = _seed_pending_bvn()
+    monkeypatch.setattr(settings, "dojah_env", "production")
     monkeypatch.setattr(
         settings,
         "dojah_webhook_secret",
@@ -195,6 +241,7 @@ def test_completed_dojah_event_with_negative_aml_requires_manual_review(client, 
         assert record.status == VerificationStatus.PENDING_REVIEW
         assert record.liveness_status == LivenessStatus.PENDING_REVIEW
         assert record.failure_reason_code == "aml_screening_review_required"
+        assert record.aml_status == "failed"
         assert record.provider_status == "Completed"
         notice = db.scalar(select(Notification).where(
             Notification.notification_type == "verification_result",
@@ -205,8 +252,9 @@ def test_completed_dojah_event_with_negative_aml_requires_manual_review(client, 
         db.close()
 
 
-def test_completed_dojah_event_without_explicit_aml_pass_stays_pending(client, monkeypatch):
+def test_completed_dojah_event_without_explicit_aml_pass_stays_pending_in_production(client, monkeypatch):
     _, record_id = _seed_pending_bvn()
+    monkeypatch.setattr(settings, "dojah_env", "production")
     monkeypatch.setattr(
         settings,
         "dojah_webhook_secret",
@@ -246,6 +294,7 @@ def test_completed_dojah_event_without_explicit_aml_pass_stays_pending(client, m
         record = db.get(VerificationRecord, record_id)
         assert record.status == VerificationStatus.PENDING_REVIEW
         assert record.failure_reason_code == "aml_screening_evidence_missing"
+        assert record.aml_status == "not_tested"
     finally:
         db.close()
 

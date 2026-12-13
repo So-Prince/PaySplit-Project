@@ -228,26 +228,36 @@ async def receive_dojah_webhook(
             if isinstance(step, dict) and "status" in step
         )
         aml_result = event.get("aml")
+        aml_screening_passed = (
+            isinstance(aml_result, dict) and aml_result.get("status") is True
+        )
         aml_screening_failed = (
             isinstance(aml_result, dict) and aml_result.get("status") is False
         )
-        aml_screening_unknown = not (
-            isinstance(aml_result, dict) and aml_result.get("status") is True
+        is_sandbox = (
+            settings.dojah_env == "sandbox"
+            and settings.app_env.lower() not in {"production", "prod"}
         )
 
-        # A negative AML result must never be treated as a successful KYC.
-        # Keep the account in manual review; only an authorised compliance
-        # decision may resolve a potential match.
-        if aml_screening_failed:
-            record.status = VerificationStatus.PENDING_REVIEW
-            record.liveness_status = LivenessStatus.PENDING_REVIEW
-            record.failure_reason_code = "aml_screening_review_required"
-        elif (
+        # Sandbox AML is deliberately recorded as NOT_TESTED. It is not
+        # represented as a pass, and cannot change production behaviour.
+        # Production remains fail-closed: explicit AML pass is required;
+        # negative or missing evidence goes to compliance review.
+        if is_sandbox:
+            record.aml_status = "not_tested"
+        elif aml_screening_passed:
+            record.aml_status = "passed"
+        elif aml_screening_failed:
+            record.aml_status = "failed"
+        else:
+            record.aml_status = "not_tested"
+
+        if (
             event.get("status") is True
             and identity_check_succeeded
             and selfie_check_succeeded
             and configured_steps_succeeded
-            and not aml_screening_unknown
+            and (is_sandbox or aml_screening_passed)
         ):
             record.status = VerificationStatus.APPROVED
             record.liveness_status = LivenessStatus.APPROVED
@@ -259,11 +269,12 @@ async def receive_dojah_webhook(
         else:
             record.status = VerificationStatus.PENDING_REVIEW
             record.liveness_status = LivenessStatus.PENDING_REVIEW
-            record.failure_reason_code = (
-                "aml_screening_evidence_missing"
-                if aml_screening_unknown
-                else "incomplete_provider_evidence"
-            )
+            if not is_sandbox and aml_screening_failed:
+                record.failure_reason_code = "aml_screening_review_required"
+            elif not is_sandbox and not aml_screening_passed:
+                record.failure_reason_code = "aml_screening_evidence_missing"
+            else:
+                record.failure_reason_code = "incomplete_provider_evidence"
 
     else:
         record.status = VerificationStatus.PENDING_REVIEW
