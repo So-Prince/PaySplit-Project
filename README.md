@@ -30,7 +30,7 @@ See [docs/MONNIFY_SANDBOX_ACCEPTANCE.md](docs/MONNIFY_SANDBOX_ACCEPTANCE.md) for
 
 ## Identity verification
 
-PaySplit uses Dojah EasyOnboard for Nigerian BVN/NIN verification with selfie/liveness. Development uses `https://sandbox.dojah.io`; production uses `https://api.dojah.io` with separate credentials. PaySplit approves KYC only after a valid signed `kyc_widget` webhook confirms the selected government-data and selfie/liveness checks. Browser redirects are not authoritative. See `docs/PHASE_2_DOJAH_KYC_SETUP.md`.
+PaySplit uses Dojah EasyOnboard for Nigerian BVN verification with selfie/liveness. The authenticated `POST /api/v1/verification/sdk-session?identity_type=bvn` endpoint returns the public SDK configuration, an opaque `reference_id`, and a ready-to-open `verification_url` in the form `https://identity.dojah.io/?widget_id=<widget_id>&reference_id=<reference_id>`. The URL is built from the configured BVN widget and the same reference persisted for webhook correlation. The Dojah secret key is never returned. PaySplit approves KYC only after a valid signed `kyc_widget` webhook confirms the required government-data and selfie/liveness checks. Sandbox AML is recorded as `not_tested`; production AML remains fail-closed. Browser redirects are not authoritative. See `docs/PHASE_2_DOJAH_KYC_SETUP.md` and `docs/dojah-easyonboard-sandbox-test.md`.
 
 ## Architecture at a glance
 
@@ -176,7 +176,7 @@ An importable Postman collection is provided at `postman/PaySplit-Backend.postma
 
 - Authentication, email verification, password reset and refresh-session lifecycle.
 - User profile and onboarding status.
-- Nigerian BVN/NIN hosted identity verification through Dojah EasyOnboard, with signed webhook processing.
+- Nigerian BVN identity verification through Dojah EasyOnboard, with a generated hosted verification URL, opaque reference correlation and signed webhook processing.
 - Monnify Sandbox reserved-account provisioning; incoming-payment webhook verification is a subsequent integration milestone.
 - Provider verification before qualifying incoming credits are posted.
 - Configurable split rules, allocation calculations and split execution records.
