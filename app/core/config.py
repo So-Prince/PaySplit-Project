@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     payment_webhook_provider: str = "disabled"
     payment_webhook_secret: SecretStr | None = None
     payout_provider: str = "disabled"
+    payout_sandbox_dispatch_enabled: bool = False
     payout_live_enabled: bool = False
     payout_funding_confirmed: bool = False
 
