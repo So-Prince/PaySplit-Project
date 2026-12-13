@@ -7,6 +7,7 @@ from app.core.encryption import decrypt_value
 from app.models.destinations import Beneficiary
 from app.models.payout import OutboxEvent, OutboxEventStatus, PayoutTransfer, PayoutTransferStatus
 from app.services.payout_attempts import record_payout_attempt_unknown, start_payout_attempt
+from app.services.payout_accounting import fail_reserved_payout
 from app.services.payout_outbox import claim_outbox_events, complete_outbox_event, retry_outbox_event
 from app.services.payout_providers import PayoutProvider, PayoutProviderError, get_payout_provider
 from app.services.payout_reconciliation import PayoutReconciliationError, apply_verified_transfer
@@ -22,6 +23,18 @@ class PayoutDispatchWorkerError(Exception):
 def _empty_counts(claimed: int = 0) -> dict[str, int]:
     return {"claimed": claimed, "accepted": 0, "rejected": 0,
             "needs_reconciliation": 0, "already_handled": 0, "failed": 0}
+
+
+def _fail_local_preflight(db: Session, *, payout: PayoutTransfer, outbox: OutboxEvent, code: str, message: str) -> str:
+    fail_reserved_payout(
+        db,
+        payout_transfer_id=payout.id,
+        failure_code=code,
+        failure_message=message,
+    )
+    complete_outbox_event(db, event_id=outbox.id)
+    db.commit()
+    return "rejected"
 
 
 def process_payout_dispatch_outbox_item(
@@ -41,10 +54,16 @@ def process_payout_dispatch_outbox_item(
         db.commit()
         return "failed"
     payout = db.scalar(select(PayoutTransfer).where(PayoutTransfer.id == payout_id).with_for_update())
-    if payout is None or payout.provider != provider.name:
+    if payout is None:
         complete_outbox_event(db, event_id=outbox.id)
         db.commit()
         return "failed"
+    if payout.provider != provider.name:
+        return _fail_local_preflight(
+            db, payout=payout, outbox=outbox,
+            code="payout_provider_mismatch",
+            message="Configured payout provider does not match the reserved payout.",
+        )
     if payout.status not in {PayoutTransferStatus.CREATED, PayoutTransferStatus.QUEUED}:
         complete_outbox_event(db, event_id=outbox.id)
         db.commit()
@@ -63,14 +82,25 @@ def process_payout_dispatch_outbox_item(
             or beneficiary.bank_name != payout.bank_name_snapshot
             or beneficiary.bank_code != payout.bank_code_snapshot
             or beneficiary.account_number_last4 != payout.account_number_last4_snapshot):
-        complete_outbox_event(db, event_id=outbox.id)
-        db.commit()
-        return "failed"
-    account_number = decrypt_value(beneficiary.account_number_encrypted)
+        return _fail_local_preflight(
+            db, payout=payout, outbox=outbox,
+            code="beneficiary_snapshot_mismatch",
+            message="Beneficiary details changed or are no longer verified; no transfer was sent.",
+        )
+    try:
+        account_number = decrypt_value(beneficiary.account_number_encrypted)
+    except Exception as exc:
+        return _fail_local_preflight(
+            db, payout=payout, outbox=outbox,
+            code="beneficiary_decryption_failed",
+            message="Beneficiary account could not be safely decrypted; no transfer was sent.",
+        )
     if len(account_number) != 10 or not account_number.isdigit():
-        complete_outbox_event(db, event_id=outbox.id)
-        db.commit()
-        return "failed"
+        return _fail_local_preflight(
+            db, payout=payout, outbox=outbox,
+            code="beneficiary_account_invalid",
+            message="Beneficiary account number is invalid; no transfer was sent.",
+        )
 
     snapshot = {
         "payout_id": payout.id, "amount_minor": payout.amount_minor,
@@ -119,8 +149,8 @@ def process_payout_dispatch_outbox_item(
         return "needs_reconciliation"
 
     try:
-        apply_verified_transfer(db, payout_transfer_id=snapshot["payout_id"],
-                                provider_transfer=initiated)
+        reconciled = apply_verified_transfer(db, payout_transfer_id=snapshot["payout_id"],
+                                             provider_transfer=initiated)
     except PayoutReconciliationError:
         db.rollback()
         record_payout_attempt_unknown(
@@ -133,7 +163,7 @@ def process_payout_dispatch_outbox_item(
 
     complete_outbox_event(db, event_id=outbox_event_id)
     db.commit()
-    return "accepted"
+    return "rejected" if reconciled.status == PayoutTransferStatus.FAILED else "accepted"
 
 
 def run_payout_dispatch_batch(
@@ -158,7 +188,8 @@ def run_payout_dispatch_batch(
                 outcome = process_payout_dispatch_outbox_item(
                     db, outbox_event_id=event_id, provider=active_provider, config=config,
                 )
-                key = {"accepted": "accepted", "needs_reconciliation": "needs_reconciliation",
+                key = {"accepted": "accepted", "rejected": "rejected",
+                       "needs_reconciliation": "needs_reconciliation",
                        "already_handled": "already_handled"}.get(outcome, "failed")
                 counts[key] += 1
             except Exception:
