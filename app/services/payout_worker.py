@@ -8,8 +8,17 @@ DISPATCH_EVENT_TYPE = "payout.dispatch_requested"
 
 
 def payout_dispatch_enabled(config=settings) -> bool:
-    """Payout dispatch stays disabled until the Monnify adapter is accepted."""
-    return False
+    """Permit only explicitly enabled Monnify Sandbox dispatch; never live money movement."""
+    return bool(
+        getattr(config, "payout_sandbox_dispatch_enabled", False)
+        and getattr(config, "payout_provider", "disabled") == "monnify"
+        and getattr(config, "monnify_env", "sandbox") == "sandbox"
+        and getattr(config, "monnify_base_url", "") == "https://sandbox.monnify.com"
+        and getattr(config, "app_env", "development").lower() not in {"production", "prod", "demo"}
+        and not getattr(config, "payout_live_enabled", True)
+        and not getattr(config, "payout_funding_confirmed", True)
+        and bool(getattr(config, "monnify_disbursement_account_number", None))
+    )
 
 
 def claim_payout_dispatch_batch(
