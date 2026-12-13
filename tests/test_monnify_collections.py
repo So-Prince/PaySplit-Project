@@ -62,6 +62,10 @@ def _verified_response(*, amount="250000.00", settlement="250000.00", status="PA
         "settlementAmount": settlement,
         "currencyCode": "NGN",
         "paidOn": "2026-12-12T10:30:00.000+0000",
+        "product": {
+            "type": "RESERVED_ACCOUNT",
+            "reference": "ps_dva_owner_123456789",
+        },
     }
 
 
@@ -123,7 +127,7 @@ def test_monnify_collection_with_unverified_fee_is_held_for_review(client, monke
         db.close()
 
 
-def test_unsigned_sandbox_webhook_never_credits_salary(client, monkeypatch):
+def test_unsigned_sandbox_webhook_is_credited_only_after_server_verification(client, monkeypatch):
     monkeypatch.setattr(settings, "payment_webhook_provider", "monnify")
     db = TestingSessionLocal()
     try:
@@ -137,15 +141,14 @@ def test_unsigned_sandbox_webhook_never_credits_salary(client, monkeypatch):
         verifier = FakeMonnifyVerifier(_verified_response())
 
         result = run_monnify_collection_verification_batch(db, provider=verifier)
-        assert result["needs_review"] == 1
+        assert result["posted"] == 1
         assert verifier.references == ["MNFY|SANDBOX|COLLECTION|1001"]
         record = db.scalar(select(IncomingPaymentEvent).where(
             IncomingPaymentEvent.provider_name == "monnify"
         ))
         assert record is not None
-        assert record.processing_status == PaymentEventStatus.NEEDS_REVIEW
-        assert "Unsigned Monnify Sandbox webhook" in record.processing_error
-        assert db.query(JournalTransaction).filter_by(source_system="monnify").count() == 0
+        assert record.processing_status == PaymentEventStatus.POSTED
+        assert db.query(JournalTransaction).filter_by(source_system="monnify").count() == 1
         db.refresh(outbox)
         assert outbox.status == OutboxEventStatus.COMPLETED
     finally:
