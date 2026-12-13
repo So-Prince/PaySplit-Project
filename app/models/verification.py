@@ -82,6 +82,8 @@ class VerificationRecord(Base):
     provider_customer_reference: Mapped[str | None] = mapped_column(String(64), nullable=True)
     provider_event_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     provider_status: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # AML disposition is distinct from identity/liveness. Sandbox runs are not AML-screened for approval.
+    aml_status: Mapped[str] = mapped_column(String(30), default="not_tested", nullable=False)
     # Only a protected/tokenized provider reference may be stored here.
     identity_reference: Mapped[str | None] = mapped_column(String(255), nullable=True)
     failure_reason_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
