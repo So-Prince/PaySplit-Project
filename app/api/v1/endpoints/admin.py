@@ -548,6 +548,7 @@ def authorize_monnify_payout_otp(
     request: Request,
     admin: AdminUser = Depends(require_admin_roles("operations", "finance", "super_admin")),
     db: Session = Depends(get_db),
+    _otp_rate_limit: None = Depends(rate_limit("monnify_payout_otp", limit=5, window_seconds=300)),
 ):
     """Authorize a pending Monnify Sandbox payout; OTP is never stored or audited."""
     if (
