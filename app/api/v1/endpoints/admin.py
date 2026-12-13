@@ -554,6 +554,7 @@ def authorize_monnify_payout_otp(
         settings.monnify_env != "sandbox"
         or settings.monnify_base_url != "https://sandbox.monnify.com"
         or settings.payout_provider != "monnify"
+        or not settings.payout_sandbox_dispatch_enabled
         or settings.payout_live_enabled
         or settings.payout_funding_confirmed
     ):
@@ -623,6 +624,67 @@ def authorize_monnify_payout_otp(
         )
         db.commit()
         raise HTTPException(status_code=502, detail="Monnify could not confirm OTP authorization. Reconcile by transfer reference before retrying.") from exc
+    finally:
+        close = getattr(provider, "close", None)
+        if close:
+            close()
+\n
+
+@router.post("/payouts/{payout_transfer_id}/reconcile-monnify")
+def reconcile_monnify_payout(
+    payout_transfer_id: int,
+    request: Request,
+    admin: AdminUser = Depends(require_admin_roles("operations", "finance", "super_admin")),
+    db: Session = Depends(get_db),
+):
+    """Re-query Monnify by merchant reference; webhook data is never settlement evidence."""
+    if (
+        settings.monnify_env != "sandbox"
+        or settings.monnify_base_url != "https://sandbox.monnify.com"
+        or settings.payout_provider != "monnify"
+        or not settings.payout_sandbox_dispatch_enabled
+        or settings.payout_live_enabled
+        or settings.payout_funding_confirmed
+    ):
+        raise HTTPException(status_code=409, detail="Monnify Sandbox payout reconciliation is not enabled.")
+
+    payout = db.scalar(select(PayoutTransfer).where(PayoutTransfer.id == payout_transfer_id))
+    if payout is None or payout.provider != "monnify":
+        raise HTTPException(status_code=404, detail="Monnify payout transfer not found.")
+
+    from app.services.payout_providers import get_payout_provider, PayoutProviderError
+    from app.services.payout_reconciliation import apply_verified_transfer, PayoutReconciliationError
+
+    provider = get_payout_provider()
+    try:
+        verified = provider.verify_transfer(reference=payout.transfer_reference)
+        apply_verified_transfer(db, payout_transfer_id=payout.id, provider_transfer=verified)
+        record_admin_audit(
+            db, admin_id=admin.id, action="admin.payout.monnify_reconciled",
+            purpose_code="payout_reconciliation", outcome="success",
+            target_type="payout_transfer", target_id=str(payout.id),
+            request_id=request.headers.get("x-request-id"),
+            metadata={"role": admin.role, "resource": "monnify_payout"},
+        )
+        db.commit()
+        db.refresh(payout)
+        return {
+            "payout_transfer_id": payout.id,
+            "status": payout.status.value,
+            "transfer_reference": payout.transfer_reference,
+            "message": "Transfer status verified directly with Monnify.",
+        }
+    except (PayoutProviderError, PayoutReconciliationError) as exc:
+        db.rollback()
+        record_admin_audit(
+            db, admin_id=admin.id, action="admin.payout.monnify_reconciled",
+            purpose_code="payout_reconciliation", outcome="failed",
+            target_type="payout_transfer", target_id=str(payout.id),
+            request_id=request.headers.get("x-request-id"),
+            metadata={"role": admin.role, "resource": "monnify_payout"},
+        )
+        db.commit()
+        raise HTTPException(status_code=502, detail="Monnify status could not be verified. Funds remain reserved pending reconciliation.") from exc
     finally:
         close = getattr(provider, "close", None)
         if close:
