@@ -1,6 +1,6 @@
 # Phase 2 — Dojah BVN/NIN KYC setup
 
-**Provider:** Dojah EasyOnboard. **Current scope:** BVN only. **Code status:** BVN hosted-session and signed-webhook integration implemented; real sandbox acceptance remains outstanding. **NIN:** disabled until a separate NIN widget is correctly configured and published. **Production:** not approved.
+**Provider:** Dojah EasyOnboard. **Current scope:** BVN only. **Code status:** BVN SDK-session configuration, hosted verification URL and signed-webhook integration implemented; sandbox acceptance has been exercised successfully. **NIN:** disabled until a separate NIN widget is correctly configured and published. **Production:** not approved.
 
 ## Dashboard prerequisites
 1. Create an app in Dojah Developers → Configuration; retrieve sandbox App ID and secret key.
@@ -29,7 +29,7 @@ KYC_LIVENESS_REQUIRED=true
 Dojah REST authentication is `Authorization: <secret>` and `AppId: <app-id>`; no Bearer prefix. Never expose secrets in frontend code or commit them.
 
 ## PaySplit flow
-Authenticated, active, email-verified Nigerian users with completed profiles call `POST /api/v1/verification/hosted-link?identity_type=bvn`. The API schema rejects `nin` until the NIN widget is ready. If a previous initiation was rejected with HTTP 401/403 (or is the legacy `initiation_unknown` record with no provider reference), the user may explicitly retry that same record with `retry_existing=true`. This reuses its verification ID and customer reference; it does not create a second audit record. Do not use this option for timeouts or ambiguous provider responses where Dojah may have created a session. PaySplit initiates `POST /api/v1/kyc/verification/initiate` and returns `https://identity.dojah.io/verify/{ucode}`. Dojah posts a `kyc_widget` event to `POST /api/v1/webhooks/dojah`. PaySplit verifies `x-dojah-signature` as HMAC-SHA256 of the exact raw body using the subscription secret. Browser callbacks and redirects are not authoritative.
+Authenticated, active, email-verified Nigerian users with completed profiles call `POST /api/v1/verification/sdk-session?identity_type=bvn`. The API schema rejects `nin` until the NIN widget is ready. The response includes `app_id`, `public_key`, `widget_id`, `reference_id`, `email`, `metadata`, `sandbox`, and `verification_url`. The hosted URL is assembled as `https://identity.dojah.io/?widget_id=<configured BVN widget ID>&reference_id=<generated reference ID>`; it uses the same opaque reference persisted on the verification record and expected in Dojah's webhook. The client can open `verification_url` directly or use the returned public SDK configuration with Dojah's generated Web SDK snippet. The Dojah secret key is never returned to the client. Dojah posts a `kyc_widget` event to `POST /api/v1/webhooks/dojah`. PaySplit verifies `x-dojah-signature` as HMAC-SHA256 of the exact raw body using the subscription secret. Browser callbacks and redirects are not authoritative.
 
 Approval requires Completed, top-level success, matching reference/customer correlation and identity type, successful selected ID step and selfie/liveness step, and successful status for every other configured step. If the webhook includes a widget ID, it must match the configured widget. A Completed status alone is not approval.
 
@@ -43,7 +43,8 @@ Existing records created by the retired Ninja integration are preserved for audi
 - Mismatch/failure, Pending, Failed, Abandoned and upstream-unavailable outcomes.
 - Invalid HMAC, unknown reference, wrong widget/type/correlation.
 - Duplicate and out-of-order webhook deliveries.
-- Completed event with failed/missing ID, selfie/liveness, any configured step, or a failed AML result never approves.
+- Completed event with failed/missing ID, selfie/liveness, or any configured step never approves.
+- Sandbox records AML as `not_tested` and does not make AML a sandbox approval gate; production requires explicit AML success and remains fail-closed.
 - Financial eligibility remains blocked until approved KYC.
 - Confirm sandbox-tagged sessions and webhook deliveries in Dojah dashboard.
 

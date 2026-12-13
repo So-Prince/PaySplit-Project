@@ -175,12 +175,18 @@ def create_dojah_sdk_session(
                 detail="The existing KYC session cannot be resumed. Contact support.",
             )
 
+    verification_url = (
+        "https://identity.dojah.io/?"
+        f"widget_id={widget_id}&reference_id={customer_reference}"
+    )
+
     return DojahSDKSessionResponse(
         verification=VerificationRecordResponse.model_validate(record),
         app_id=app_id,
         public_key=public_key,
         widget_id=widget_id,
         reference_id=customer_reference,
+        verification_url=verification_url,
         email=user.email,
         metadata={"customer_id": customer_reference},
         sandbox=settings.dojah_env == "sandbox",
