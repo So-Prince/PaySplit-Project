@@ -252,7 +252,7 @@ class MonnifyPayoutProvider:
             "AWAITING_PROCESSING": "pending",
             "IN_PROGRESS": "pending",
             "PENDING_AUTHORIZATION": "otp",
-            "OTP_EMAIL_DISPATCH_FAILED": "otp",
+            "OTP_EMAIL_DISPATCH_FAILED": "otp_delivery_failed",
             "RECEIVED": "received",
             "QUEUED": "queued",
         }
