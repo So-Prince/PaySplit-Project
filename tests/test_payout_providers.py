@@ -62,17 +62,67 @@ def test_monnify_name_enquiry_rejects_mismatched_response():
     assert exc.value.code == "account_verification_failed"
 
 
-def test_monnify_disbursement_adapter_stays_disabled():
-    provider = MonnifyPayoutProvider(client=type("FakeClient", (), {"close": lambda self: None})())
-    with pytest.raises(PayoutProviderError) as exc:
-        provider.initiate_transfer(
-            amount_minor=10000,
-            reference="paysplit_transfer_reference_01",
-            recipient_code="not-used",
-            reason="PaySplit",
-            currency_code="NGN",
-        )
-    assert exc.value.code == "payout_dispatch_disabled"
+def test_monnify_initiates_sandbox_transfer_with_verified_beneficiary(monkeypatch):
+    monkeypatch.setattr("app.services.payout_providers.settings.monnify_disbursement_account_number", "9999999999")
+
+    class FakeClient:
+        def initiate_single_transfer(self, **kwargs):
+            assert kwargs["amount"] == "100.00"
+            assert kwargs["reference"] == "paysplit_transfer_reference_01"
+            assert kwargs["destination_account_number"] == "0123456789"
+            assert kwargs["destination_account_name"] == "Ada Example"
+            assert kwargs["destination_bank_code"] == "058"
+            assert kwargs["source_account_number"] == "9999999999"
+            return {
+                "reference": kwargs["reference"],
+                "amount": "100.00",
+                "currency": "NGN",
+                "status": "PENDING_AUTHORIZATION",
+                "totalFee": "10.75",
+            }
+
+        def close(self):
+            pass
+
+    provider = MonnifyPayoutProvider(client=FakeClient())
+    result = provider.initiate_transfer(
+        amount_minor=10000,
+        reference="paysplit_transfer_reference_01",
+        recipient_code="not-used",
+        reason="PaySplit",
+        currency_code="NGN",
+        account_number="0123456789",
+        account_name="Ada Example",
+        bank_code="058",
+    )
+    assert result.status == "otp"
+    assert result.amount_minor == 10000
+    assert result.fee_minor == 1075
+
+
+def test_monnify_authorizes_transfer_with_otp_without_persisting_code():
+    class FakeClient:
+        def validate_single_transfer_otp(self, *, reference, authorization_code):
+            assert reference == "paysplit_transfer_reference_01"
+            assert authorization_code == "654321"
+            return {
+                "reference": reference,
+                "amount": "100.00",
+                "currency": "NGN",
+                "status": "PENDING",
+                "transactionReference": "MFDS-TEST-001",
+            }
+
+        def close(self):
+            pass
+
+    provider = MonnifyPayoutProvider(client=FakeClient())
+    result = provider.authorize_transfer(
+        reference="paysplit_transfer_reference_01",
+        authorization_code="654321",
+    )
+    assert result.status == "pending"
+    assert result.provider_code == "MFDS-TEST-001"
 
 
 
@@ -169,3 +219,36 @@ def test_monnify_reversal_does_not_reuse_original_transfer_reference():
     result = provider.verify_transfer(reference="paysplit-transfer-123")
     assert result.status == "reversed"
     assert result.provider_code is None
+
+
+
+def test_monnify_resends_otp_only_for_the_requested_transfer():
+    class FakeClient:
+        def resend_single_transfer_otp(self, *, reference):
+            assert reference == "paysplit_transfer_reference_01"
+            return {"reference": reference, "status": "PENDING_AUTHORIZATION"}
+
+        def close(self):
+            pass
+
+    provider = MonnifyPayoutProvider(client=FakeClient())
+    provider.resend_transfer_otp(reference="paysplit_transfer_reference_01")
+
+
+def test_monnify_otp_email_delivery_failure_is_not_mapped_as_authorized():
+    class FakeClient:
+        def get_single_transfer_summary(self, *, reference):
+            return {
+                "reference": reference,
+                "status": "OTP_EMAIL_DISPATCH_FAILED",
+                "amount": "100.00",
+                "currency": "NGN",
+                "fee": "0.00",
+            }
+
+        def close(self):
+            pass
+
+    provider = MonnifyPayoutProvider(client=FakeClient())
+    result = provider.verify_transfer(reference="paysplit_transfer_reference_01")
+    assert result.status == "otp_delivery_failed"

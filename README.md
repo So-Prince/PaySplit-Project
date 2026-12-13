@@ -2,7 +2,7 @@
 
 PaySplit is a backend platform that helps users allocate incoming salary across savings and beneficiary destinations using configurable split rules. The backend exposes versioned APIs for separate web and mobile clients.
 
-> **Project status:** Development / technical demonstration. PaySplit is **not approved for production financial use**. Monnify integration is restricted to Sandbox; live funding and payout dispatch remain disabled. Do not use real customer identity or financial data in a demo.
+> **Project status:** Development / technical demonstration. PaySplit is **not approved for production financial use**. Monnify integration is restricted to Sandbox; live funding and live payout dispatch remain disabled. Sandbox beneficiary dispatch is opt-in and off by default. Do not use real customer identity or financial data in a demo.
 
 ## Product overview
 
@@ -26,7 +26,7 @@ The backend is designed around financial correctness: provider events are authen
 
 ## Monnify Sandbox acceptance
 
-See [docs/MONNIFY_SANDBOX_ACCEPTANCE.md](docs/MONNIFY_SANDBOX_ACCEPTANCE.md) for the current provider boundaries, worker commands, signature limitations, fee policy and acceptance gates. In particular, unsigned Sandbox webhook notifications cannot automatically credit salary ledgers, and payout dispatch remains disabled.
+See [docs/MONNIFY_SANDBOX_ACCEPTANCE.md](docs/MONNIFY_SANDBOX_ACCEPTANCE.md) for provider boundaries, worker commands, collection verification, Sandbox payout opt-in, merchant-email OTP authorization, reconciliation and acceptance gates.
 
 ## Identity verification
 

@@ -27,6 +27,7 @@ _PENDING_PROVIDER_STATUSES = {
     "otp",
     "pending_authorization",
     "otp_email_dispatch_failed",
+    "otp_delivery_failed",
     "awaiting_processing",
     "in_progress",
     "received",

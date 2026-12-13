@@ -136,6 +136,15 @@ class MonnifyClient:
             json_body={"reference": reference, "authorizationCode": authorization_code},
         )
 
+    def resend_single_transfer_otp(self, *, reference: str) -> dict:
+        if not reference.strip():
+            raise ValueError("A Monnify transfer reference is required.")
+        return self._request(
+            "POST",
+            "/api/v2/disbursements/single/resend-otp",
+            json_body={"reference": reference},
+        )
+
     def get_single_transfer_summary(self, *, reference: str) -> dict:
         if not reference.strip():
             raise ValueError("A Monnify transfer reference is required.")

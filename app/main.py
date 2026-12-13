@@ -13,6 +13,7 @@ from app.services import product_analytics as _product_analytics  # noqa: F401
 from app.workers.emails import run_email_worker_once, validate_email_worker_configuration
 from app.workers.monthly_split_summaries import run_previous_month_summary_once
 from app.workers.monnify_collections import run_monnify_collection_worker
+from app.workers.payouts import run_payout_worker_once, validate_worker_configuration
 
 
 # Configure application logging.
@@ -51,6 +52,27 @@ async def run_transactional_email_worker() -> None:
 
 
 
+
+async def run_payout_processing_worker() -> None:
+    """Process Monnify payout notifications and explicitly enabled Sandbox dispatch."""
+    if settings.payout_provider != "monnify":
+        return
+    try:
+        validate_worker_configuration(settings)
+    except RuntimeError as exc:
+        logger.warning("Monnify payout worker is not configured: %s", exc)
+        return
+
+    while True:
+        try:
+            result = await asyncio.to_thread(run_payout_worker_once, config=settings)
+            if result["provider_events"].get("claimed") or result["dispatch"].get("claimed"):
+                logger.info("Monnify payout worker cycle: %s", result)
+        except Exception:
+            logger.exception("Monnify payout worker cycle failed")
+        await asyncio.sleep(5)
+
+
 async def run_monthly_summary_scheduler() -> None:
     """Run the previous-month summary batch daily without a separate paid cron service."""
     if settings.app_env.lower() not in {"staging", "production", "prod"}:
@@ -71,18 +93,22 @@ async def lifespan(application: FastAPI):
     email_worker_task = asyncio.create_task(run_transactional_email_worker())
     summary_scheduler_task = asyncio.create_task(run_monthly_summary_scheduler())
     collection_worker_task = asyncio.create_task(run_monnify_collection_worker())
+    payout_worker_task = asyncio.create_task(run_payout_processing_worker())
     try:
         yield
     finally:
         email_worker_task.cancel()
         summary_scheduler_task.cancel()
         collection_worker_task.cancel()
+        payout_worker_task.cancel()
         with suppress(asyncio.CancelledError):
             await email_worker_task
         with suppress(asyncio.CancelledError):
             await summary_scheduler_task
         with suppress(asyncio.CancelledError):
             await collection_worker_task
+        with suppress(asyncio.CancelledError):
+            await payout_worker_task
 
 
 def create_application() -> FastAPI:

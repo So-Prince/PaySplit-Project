@@ -45,13 +45,15 @@ class PayoutProvider(Protocol):
     def list_banks(self) -> list[dict[str, str]]: ...
     def resolve_account(self, *, account_number: str, bank_code: str) -> ResolvedBankAccount: ...
     def create_recipient(self, *, name: str, account_number: str, bank_code: str, currency_code: str) -> ProviderRecipient: ...
-    def initiate_transfer(self, *, amount_minor: int, recipient_code: str, reference: str, reason: str, currency_code: str) -> ProviderTransfer: ...
+    def initiate_transfer(self, *, amount_minor: int, recipient_code: str, reference: str, reason: str, currency_code: str, account_number: str | None = None, account_name: str | None = None, bank_code: str | None = None) -> ProviderTransfer: ...
+    def authorize_transfer(self, *, reference: str, authorization_code: str) -> ProviderTransfer: ...
+    def resend_transfer_otp(self, *, reference: str) -> None: ...
     def verify_transfer(self, *, reference: str) -> ProviderTransfer: ...
     def get_balance_minor(self, *, currency_code: str) -> int: ...
 
 
 class MonnifyPayoutProvider:
-    """Monnify bank directory and name enquiry; disbursement remains disabled."""
+    """Monnify bank validation and Sandbox single-disbursement adapter."""
 
     name = "monnify"
 
@@ -126,12 +128,106 @@ class MonnifyPayoutProvider:
             code="recipient_provisioning_not_required",
         )
 
-    def initiate_transfer(self, **kwargs) -> ProviderTransfer:
-        raise PayoutProviderError(
-            "Monnify disbursement is disabled pending OTP, funding and reconciliation acceptance.",
-            code="payout_dispatch_disabled",
-            retryable=False,
+    def initiate_transfer(
+        self,
+        *,
+        amount_minor: int,
+        recipient_code: str,
+        reference: str,
+        reason: str,
+        currency_code: str,
+        account_number: str | None = None,
+        account_name: str | None = None,
+        bank_code: str | None = None,
+    ) -> ProviderTransfer:
+        # Monnify single transfers use verified bank coordinates, not recipient objects.
+        source_account = settings.monnify_disbursement_account_number
+        if not source_account:
+            raise PayoutProviderError(
+                "Monnify disbursement wallet account is not configured.",
+                code="payout_balance_unavailable",
+            )
+        if not account_number or len(account_number) != 10 or not account_number.isdigit():
+            raise PayoutProviderError("Verified beneficiary account is required.", code="invalid_recipient")
+        if not account_name or not account_name.strip() or not bank_code:
+            raise PayoutProviderError("Verified beneficiary name and bank code are required.", code="invalid_recipient")
+        if not isinstance(amount_minor, int) or isinstance(amount_minor, bool) or amount_minor <= 0:
+            raise PayoutProviderError("Transfer amount must be positive minor units.", code="invalid_amount")
+        if currency_code.upper() != "NGN":
+            raise PayoutProviderError("Only NGN transfers are supported.", code="unsupported_currency")
+        try:
+            body = self._client.initiate_single_transfer(
+                amount=f"{Decimal(amount_minor) / Decimal(100):.2f}",
+                reference=reference,
+                narration=(reason or "PaySplit beneficiary payout")[:140],
+                destination_bank_code=bank_code,
+                destination_account_number=account_number,
+                destination_account_name=account_name.strip(),
+                currency="NGN",
+                source_account_number=source_account,
+            )
+            return self._transfer_from_body(body, expected_reference=reference)
+        except (MonnifyError, ValueError) as exc:
+            raise PayoutProviderError(
+                "Monnify could not confirm the transfer initiation outcome.",
+                code=getattr(exc, "code", "outcome_unknown"),
+                retryable=True,
+            ) from exc
+
+    def authorize_transfer(self, *, reference: str, authorization_code: str) -> ProviderTransfer:
+        if not reference.strip() or not authorization_code.strip():
+            raise PayoutProviderError("Transfer reference and OTP are required.", code="invalid_authorization")
+        try:
+            body = self._client.validate_single_transfer_otp(
+                reference=reference,
+                authorization_code=authorization_code,
+            )
+            return self._transfer_from_body(body, expected_reference=reference)
+        except (MonnifyError, ValueError) as exc:
+            raise PayoutProviderError(
+                "Monnify could not confirm OTP authorization.",
+                code=getattr(exc, "code", "authorization_outcome_unknown"),
+                retryable=bool(getattr(exc, "retryable", False)),
+            ) from exc
+
+    def _transfer_from_body(self, body: dict, *, expected_reference: str) -> ProviderTransfer:
+        returned_reference = str(body.get("reference") or "")
+        status_map = {
+            "SUCCESS": "success", "COMPLETED": "success", "FAILED": "failed",
+            "REVERSED": "reversed", "PENDING": "pending",
+            "AWAITING_PROCESSING": "pending", "IN_PROGRESS": "pending",
+            "PENDING_AUTHORIZATION": "otp", "OTP_EMAIL_DISPATCH_FAILED": "otp_delivery_failed",
+            "RECEIVED": "received", "QUEUED": "queued",
+        }
+        raw_status = str(body.get("status") or body.get("transactionStatus") or "").upper()
+        currency = str(body.get("currency") or "NGN").upper()
+        try:
+            amount = self._to_minor(body.get("amount"), allow_zero=False)
+            fee = self._to_minor(body.get("totalFee", body.get("fee", 0)), allow_zero=True)
+        except ValueError as exc:
+            raise PayoutProviderError("Monnify returned invalid transfer amounts.", code="invalid_transfer_response") from exc
+        if returned_reference != expected_reference or currency != "NGN" or raw_status not in status_map:
+            raise PayoutProviderError("Monnify transfer response did not match the requested transfer.", code="invalid_transfer_response")
+        return ProviderTransfer(
+            reference=returned_reference,
+            provider_code=str(body.get("transactionReference") or "") or None,
+            status=status_map[raw_status],
+            amount_minor=amount,
+            currency_code=currency,
+            fee_minor=fee,
         )
+
+    def resend_transfer_otp(self, *, reference: str) -> None:
+        if not reference.strip():
+            raise PayoutProviderError("A transfer reference is required.", code="invalid_reference")
+        try:
+            self._client.resend_single_transfer_otp(reference=reference)
+        except (MonnifyError, ValueError) as exc:
+            raise PayoutProviderError(
+                "Monnify could not resend the transfer OTP.",
+                code=getattr(exc, "code", "otp_resend_failed"),
+                retryable=bool(getattr(exc, "retryable", False)),
+            ) from exc
 
     def verify_transfer(self, *, reference: str) -> ProviderTransfer:
         try:
@@ -156,7 +252,7 @@ class MonnifyPayoutProvider:
             "AWAITING_PROCESSING": "pending",
             "IN_PROGRESS": "pending",
             "PENDING_AUTHORIZATION": "otp",
-            "OTP_EMAIL_DISPATCH_FAILED": "otp",
+            "OTP_EMAIL_DISPATCH_FAILED": "otp_delivery_failed",
             "RECEIVED": "received",
             "QUEUED": "queued",
         }

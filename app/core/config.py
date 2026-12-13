@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     payment_webhook_provider: str = "disabled"
     payment_webhook_secret: SecretStr | None = None
     payout_provider: str = "disabled"
+    payout_sandbox_dispatch_enabled: bool = False
     payout_live_enabled: bool = False
     payout_funding_confirmed: bool = False
 
@@ -124,10 +125,19 @@ class Settings(BaseSettings):
             or not self.monnify_disbursement_account_number.isdigit()
         ):
             raise ValueError("MONNIFY_DISBURSEMENT_ACCOUNT_NUMBER must contain 10 digits.")
+        if self.payout_sandbox_dispatch_enabled and (
+            payout_provider != "monnify"
+            or not self.monnify_disbursement_account_number
+            or self.monnify_env != "sandbox"
+            or self.monnify_base_url != "https://sandbox.monnify.com"
+            or environment in {"production", "prod", "demo"}
+        ):
+            raise ValueError("Sandbox payout dispatch requires Monnify Sandbox, a merchant wallet account, and a non-production environment.")
         if environment in {"production", "prod"} and (
             provider == "monnify"
             or payout_provider == "monnify"
             or any(monnify_credentials)
+            or self.payout_sandbox_dispatch_enabled
         ):
             raise ValueError("Monnify Sandbox cannot be enabled or configured in production.")
         if self.payout_live_enabled or self.payout_funding_confirmed:
@@ -164,6 +174,8 @@ class Settings(BaseSettings):
                 raise ValueError("The demo environment only permits a disabled or simulated salary-account provider.")
             if payout_provider != "disabled":
                 raise ValueError("The demo environment requires PAYOUT_PROVIDER=disabled.")
+            if self.payout_sandbox_dispatch_enabled:
+                raise ValueError("The demo environment must keep Sandbox payout dispatch disabled.")
             if any((self.payout_live_enabled, self.payout_funding_confirmed)):
                 raise ValueError("Live financial safety gates must remain false in the demo environment.")
             configured_secrets = (

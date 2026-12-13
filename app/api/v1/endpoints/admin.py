@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 import ipaddress
 
 import jwt
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import func, select
@@ -535,3 +536,228 @@ def list_reconciliation_exceptions(
         limit=limit,
         offset=offset,
     )
+
+class MonnifyPayoutOTPRequest(BaseModel):
+    authorization_code: str = Field(pattern=r"^[0-9]{4,10}$")
+
+
+@router.post("/payouts/{payout_transfer_id}/authorize-monnify-otp")
+def authorize_monnify_payout_otp(
+    payout_transfer_id: int,
+    payload: MonnifyPayoutOTPRequest,
+    request: Request,
+    admin: AdminUser = Depends(require_admin_roles("operations", "finance", "super_admin")),
+    db: Session = Depends(get_db),
+    _otp_rate_limit: None = Depends(rate_limit("monnify_payout_otp", limit=5, window_seconds=300)),
+):
+    """Authorize a pending Monnify Sandbox payout; OTP is never stored or audited."""
+    if (
+        settings.monnify_env != "sandbox"
+        or settings.monnify_base_url != "https://sandbox.monnify.com"
+        or settings.payout_provider != "monnify"
+        or not settings.payout_sandbox_dispatch_enabled
+        or settings.payout_live_enabled
+        or settings.payout_funding_confirmed
+    ):
+        raise HTTPException(status_code=409, detail="Monnify Sandbox payout authorization is not enabled.")
+
+    payout = db.scalar(
+        select(PayoutTransfer).where(PayoutTransfer.id == payout_transfer_id)
+    )
+    if payout is None or payout.provider != "monnify":
+        raise HTTPException(status_code=404, detail="Monnify payout transfer not found.")
+
+    from app.services.payout_providers import get_payout_provider, PayoutProviderError
+    from app.services.payout_reconciliation import apply_verified_transfer, PayoutReconciliationError
+
+    provider = get_payout_provider()
+    try:
+        # Confirm the provider is waiting for OTP before accepting a code.
+        before = provider.verify_transfer(reference=payout.transfer_reference)
+        if before.status != "otp":
+            raise HTTPException(status_code=409, detail="This transfer is not awaiting OTP authorization.")
+
+        provider.authorize_transfer(
+            reference=payout.transfer_reference,
+            authorization_code=payload.authorization_code,
+        )
+        # Never trust the OTP response alone as settlement evidence.
+        verified = provider.verify_transfer(reference=payout.transfer_reference)
+        apply_verified_transfer(
+            db,
+            payout_transfer_id=payout.id,
+            provider_transfer=verified,
+        )
+        record_admin_audit(
+            db,
+            admin_id=admin.id,
+            action="admin.payout.monnify_otp_authorized",
+            purpose_code="payout_authorization",
+            outcome="success",
+            target_type="payout_transfer",
+            target_id=str(payout.id),
+            request_id=request.headers.get("x-request-id"),
+            metadata={"role": admin.role, "resource": "monnify_payout"},
+        )
+        db.commit()
+        db.refresh(payout)
+        return {
+            "payout_transfer_id": payout.id,
+            "status": payout.status.value,
+            "transfer_reference": payout.transfer_reference,
+            "message": "OTP submitted. Transfer status was re-queried with Monnify.",
+        }
+    except HTTPException:
+        db.rollback()
+        raise
+    except (PayoutProviderError, PayoutReconciliationError) as exc:
+        db.rollback()
+        record_admin_audit(
+            db,
+            admin_id=admin.id,
+            action="admin.payout.monnify_otp_authorized",
+            purpose_code="payout_authorization",
+            outcome="failed",
+            target_type="payout_transfer",
+            target_id=str(payout.id),
+            request_id=request.headers.get("x-request-id"),
+            metadata={"role": admin.role, "resource": "monnify_payout"},
+        )
+        db.commit()
+        raise HTTPException(status_code=502, detail="Monnify could not confirm OTP authorization. Reconcile by transfer reference before retrying.") from exc
+    finally:
+        close = getattr(provider, "close", None)
+        if close:
+            close()
+
+
+@router.post("/payouts/{payout_transfer_id}/reconcile-monnify")
+def reconcile_monnify_payout(
+    payout_transfer_id: int,
+    request: Request,
+    admin: AdminUser = Depends(require_admin_roles("operations", "finance", "super_admin")),
+    db: Session = Depends(get_db),
+):
+    """Re-query Monnify by merchant reference; webhook data is never settlement evidence."""
+    if (
+        settings.monnify_env != "sandbox"
+        or settings.monnify_base_url != "https://sandbox.monnify.com"
+        or settings.payout_provider != "monnify"
+        or not settings.payout_sandbox_dispatch_enabled
+        or settings.payout_live_enabled
+        or settings.payout_funding_confirmed
+    ):
+        raise HTTPException(status_code=409, detail="Monnify Sandbox payout reconciliation is not enabled.")
+
+    payout = db.scalar(select(PayoutTransfer).where(PayoutTransfer.id == payout_transfer_id))
+    if payout is None or payout.provider != "monnify":
+        raise HTTPException(status_code=404, detail="Monnify payout transfer not found.")
+
+    from app.services.payout_providers import get_payout_provider, PayoutProviderError
+    from app.services.payout_reconciliation import apply_verified_transfer, PayoutReconciliationError
+
+    provider = get_payout_provider()
+    try:
+        verified = provider.verify_transfer(reference=payout.transfer_reference)
+        apply_verified_transfer(db, payout_transfer_id=payout.id, provider_transfer=verified)
+        record_admin_audit(
+            db, admin_id=admin.id, action="admin.payout.monnify_reconciled",
+            purpose_code="payout_reconciliation", outcome="success",
+            target_type="payout_transfer", target_id=str(payout.id),
+            request_id=request.headers.get("x-request-id"),
+            metadata={"role": admin.role, "resource": "monnify_payout"},
+        )
+        db.commit()
+        db.refresh(payout)
+        return {
+            "payout_transfer_id": payout.id,
+            "status": payout.status.value,
+            "transfer_reference": payout.transfer_reference,
+            "message": "Transfer status verified directly with Monnify.",
+        }
+    except (PayoutProviderError, PayoutReconciliationError) as exc:
+        db.rollback()
+        record_admin_audit(
+            db, admin_id=admin.id, action="admin.payout.monnify_reconciled",
+            purpose_code="payout_reconciliation", outcome="failed",
+            target_type="payout_transfer", target_id=str(payout.id),
+            request_id=request.headers.get("x-request-id"),
+            metadata={"role": admin.role, "resource": "monnify_payout"},
+        )
+        db.commit()
+        raise HTTPException(status_code=502, detail="Monnify status could not be verified. Funds remain reserved pending reconciliation.") from exc
+    finally:
+        close = getattr(provider, "close", None)
+        if close:
+            close()
+
+
+
+@router.post("/payouts/{payout_transfer_id}/resend-monnify-otp")
+def resend_monnify_payout_otp(
+    payout_transfer_id: int,
+    request: Request,
+    admin: AdminUser = Depends(require_admin_roles("operations", "finance", "super_admin")),
+    db: Session = Depends(get_db),
+    _otp_rate_limit: None = Depends(rate_limit("monnify_payout_otp", limit=5, window_seconds=300)),
+):
+    """Resend a failed Monnify merchant-email OTP without exposing the code."""
+    if (
+        settings.monnify_env != "sandbox"
+        or settings.monnify_base_url != "https://sandbox.monnify.com"
+        or settings.payout_provider != "monnify"
+        or not settings.payout_sandbox_dispatch_enabled
+        or settings.payout_live_enabled
+        or settings.payout_funding_confirmed
+    ):
+        raise HTTPException(status_code=409, detail="Monnify Sandbox OTP resend is not enabled.")
+
+    payout = db.scalar(select(PayoutTransfer).where(PayoutTransfer.id == payout_transfer_id))
+    if payout is None or payout.provider != "monnify":
+        raise HTTPException(status_code=404, detail="Monnify payout transfer not found.")
+
+    from app.services.payout_providers import get_payout_provider, PayoutProviderError
+    from app.services.payout_reconciliation import apply_verified_transfer, PayoutReconciliationError
+
+    provider = get_payout_provider()
+    try:
+        current = provider.verify_transfer(reference=payout.transfer_reference)
+        if current.status != "otp_delivery_failed":
+            raise HTTPException(status_code=409, detail="Monnify has not reported an OTP delivery failure.")
+        provider.resend_transfer_otp(reference=payout.transfer_reference)
+        refreshed = provider.verify_transfer(reference=payout.transfer_reference)
+        apply_verified_transfer(
+            db, payout_transfer_id=payout.id, provider_transfer=refreshed
+        )
+        record_admin_audit(
+            db, admin_id=admin.id, action="admin.payout.monnify_otp_resent",
+            purpose_code="payout_authorization", outcome="success",
+            target_type="payout_transfer", target_id=str(payout.id),
+            request_id=request.headers.get("x-request-id"),
+            metadata={"role": admin.role, "resource": "monnify_payout"},
+        )
+        db.commit()
+        return {
+            "payout_transfer_id": payout.id,
+            "provider_status": refreshed.status,
+            "transfer_reference": payout.transfer_reference,
+            "message": "OTP resend requested. Check the Monnify merchant account email.",
+        }
+    except HTTPException:
+        db.rollback()
+        raise
+    except (PayoutProviderError, PayoutReconciliationError) as exc:
+        db.rollback()
+        record_admin_audit(
+            db, admin_id=admin.id, action="admin.payout.monnify_otp_resent",
+            purpose_code="payout_authorization", outcome="failed",
+            target_type="payout_transfer", target_id=str(payout.id),
+            request_id=request.headers.get("x-request-id"),
+            metadata={"role": admin.role, "resource": "monnify_payout"},
+        )
+        db.commit()
+        raise HTTPException(status_code=502, detail="Monnify could not resend the OTP. Reconcile by transfer reference.") from exc
+    finally:
+        close = getattr(provider, "close", None)
+        if close:
+            close()
