@@ -629,7 +629,7 @@ def authorize_monnify_payout_otp(
         close = getattr(provider, "close", None)
         if close:
             close()
-\n
+
 
 @router.post("/payouts/{payout_transfer_id}/reconcile-monnify")
 def reconcile_monnify_payout(
