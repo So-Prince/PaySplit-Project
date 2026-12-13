@@ -234,7 +234,10 @@ async def receive_dojah_webhook(
         aml_screening_failed = (
             isinstance(aml_result, dict) and aml_result.get("status") is False
         )
-        is_sandbox = settings.dojah_env == "sandbox"
+        is_sandbox = (
+            settings.dojah_env == "sandbox"
+            and settings.app_env.lower() not in {"production", "prod"}
+        )
 
         # Sandbox AML is deliberately recorded as NOT_TESTED. It is not
         # represented as a pass, and cannot change production behaviour.
