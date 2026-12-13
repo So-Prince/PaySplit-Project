@@ -57,7 +57,12 @@ def process_payout_dispatch_outbox_item(
     ))
     if (beneficiary is None or beneficiary.account_validation_status != "verified"
             or beneficiary.account_verified_at is None or beneficiary.payout_provider != "monnify"
-            or not beneficiary.bank_code or not beneficiary.account_name):
+            or not beneficiary.bank_code or not beneficiary.account_name
+            or beneficiary.name != payout.beneficiary_name_snapshot
+            or beneficiary.account_name != payout.account_name_snapshot
+            or beneficiary.bank_name != payout.bank_name_snapshot
+            or beneficiary.bank_code != payout.bank_code_snapshot
+            or beneficiary.account_number_last4 != payout.account_number_last4_snapshot):
         complete_outbox_event(db, event_id=outbox.id)
         db.commit()
         return "failed"
