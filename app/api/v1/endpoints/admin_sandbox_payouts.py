@@ -74,6 +74,12 @@ def retry_dispatch_disabled_allocation(
     if allocation is None:
         raise HTTPException(status_code=404, detail="Allocation not found.")
 
+    # The allocation-derived key is stable across retries and matches the
+    # payout reservation service's persisted idempotency key.
+    expected_idempotency_key = f"beneficiary-allocation:{allocation.id}"
+    if idempotency_key != expected_idempotency_key:
+        raise HTTPException(status_code=409, detail="Idempotency-Key must match this allocation recovery operation.")
+
     # A retry after a successful reservation returns the same payout instruction.
     existing_payout = db.scalar(
         select(PayoutTransfer).where(
