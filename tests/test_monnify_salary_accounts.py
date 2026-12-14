@@ -397,3 +397,81 @@ def test_monnify_reserved_account_parser_does_not_activate_non_active_accounts(s
     assert MonnifySalaryAccountProvider._extract_details(
         body, "ps_dva_test_pending", "NGN"
     ) is None
+
+
+@pytest.mark.parametrize(
+    "body,expected_reason",
+    [
+        ({}, "reference_mismatch"),
+        (
+            {"accountReference": "expected", "currencyCode": "USD", "status": "ACTIVE"},
+            "currency_mismatch",
+        ),
+        (
+            {"accountReference": "expected", "currencyCode": "NGN", "accounts": []},
+            "status_missing",
+        ),
+        (
+            {"accountReference": "expected", "currencyCode": "NGN", "status": "PENDING"},
+            "status_not_active",
+        ),
+        (
+            {"accountReference": "expected", "currencyCode": "NGN", "status": "ACTIVE", "accounts": []},
+            "accounts_missing",
+        ),
+        (
+            {
+                "accountReference": "expected",
+                "currencyCode": "NGN",
+                "status": "ACTIVE",
+                "accounts": [{"accountNumber": "bad", "bankName": "Bank"}],
+            },
+            "no_valid_account_entry",
+        ),
+    ],
+)
+def test_monnify_reserved_account_inspection_returns_safe_reason(body, expected_reason):
+    _, diagnostic = MonnifySalaryAccountProvider._inspect_details(
+        body, "expected", "NGN"
+    )
+    assert diagnostic["reason"] == expected_reason
+    assert set(diagnostic) == {
+        "reason",
+        "reference_matches",
+        "currency_matches",
+        "account_status",
+        "account_count",
+        "valid_account_details",
+    }
+
+
+def test_monnify_reconciliation_logs_diagnostics_without_customer_data(caplog):
+    class FakeClient:
+        def get_reserved_account(self, reference):
+            return {
+                "accountReference": reference,
+                "currencyCode": "NGN",
+                "status": "ACTIVE",
+                "customerEmail": "private@example.test",
+                "customerName": "Private Customer",
+                "accounts": [{
+                    "accountNumber": "1234567890",
+                    "bankName": "Private Bank",
+                    "accountName": "Private Customer",
+                }],
+            }
+
+    provider = MonnifySalaryAccountProvider(client=FakeClient())
+    result = provider.reconcile_reserved_account("private-reference", "NGN")
+
+    assert result.status == ProviderProvisioningStatus.SUCCEEDED
+    assert "reason=valid" in caplog.text
+    assert "account_count=1" in caplog.text
+    for sensitive_value in (
+        "1234567890",
+        "private@example.test",
+        "Private Customer",
+        "Private Bank",
+        "private-reference",
+    ):
+        assert sensitive_value not in caplog.text
