@@ -49,6 +49,7 @@ from app.services.product_analytics import record_product_event
 from app.services.salary_provisioning import (
     create_salary_provisioning_request,
     get_provisioning_request,
+    reconcile_monnify_salary_provisioning_request,
 )
 
 
@@ -352,6 +353,54 @@ def get_provisioning_request_status(
         )
 
     return provisioning_request_response_data(request_record)
+
+
+@router.post(
+    "/provisioning-requests/{request_id}/reconcile",
+    response_model=SalaryProvisioningRequestResponse,
+)
+def reconcile_salary_provisioning_request_endpoint(
+    request_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Perform a read-only Monnify lookup for the authenticated user's
+    unresolved salary-account provisioning request.
+
+    This endpoint never creates or retries a reserved account.
+    """
+    request_record = get_provisioning_request(
+        db=db,
+        user_id=current_user.id,
+        request_id=request_id,
+    )
+
+    if request_record is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Provisioning request not found.",
+        )
+
+    if (
+        request_record.provider_name != "monnify"
+        or not request_record.requires_reconciliation
+    ):
+        return provisioning_request_response_data(request_record)
+
+    try:
+        reconciled = reconcile_monnify_salary_provisioning_request(
+            db,
+            request_id=request_id,
+        )
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The provisioning request could not be reconciled safely.",
+        ) from exc
+
+    return provisioning_request_response_data(reconciled)
 
 @router.get("/statement.pdf")
 def download_salary_account_statement(
