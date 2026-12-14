@@ -91,6 +91,7 @@ def retry_dispatch_disabled_allocation(
             existing_payout.amount_minor != allocation.requested_minor
             or existing_payout.currency_code != "NGN"
             or existing_payout.provider != "monnify"
+            or existing_payout.idempotency_key != expected_idempotency_key
         ):
             raise HTTPException(status_code=409, detail="Existing payout does not match this allocation.")
         return {
