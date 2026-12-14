@@ -19,6 +19,10 @@ from app.models.provider_funding_reconciliation import (
     ProviderFundingStatementLineStatus,
 )
 from app.models.product_event import ProductEvent
+from app.models.payment_event import IncomingPaymentEvent
+from app.models.salary_account import SalaryAccount, SalaryAccountStatus
+from app.schemas.payment_event import ProviderPaymentEventRequest
+from app.services.incoming_payments import receive_and_process_payment_event
 from app.models.user import User
 from app.schemas.admin import (
     AdminAuditPage, AdminLoginRequest, AdminMessageResponse, AdminOverviewResponse,
@@ -761,3 +765,157 @@ def resend_monnify_payout_otp(
         close = getattr(provider, "close", None)
         if close:
             close()
+
+
+class StagingSalaryCreditRequest(BaseModel):
+    """Controlled synthetic salary credit; never represents provider evidence."""
+
+    user_id: int = Field(gt=0)
+    amount_minor: int = Field(gt=0, le=100_000_000, strict=True)
+    simulation_reference: str = Field(
+        min_length=8,
+        max_length=64,
+        pattern=r"^[A-Za-z0-9_-]+$",
+    )
+
+
+@router.post("/sandbox/salary-credits", status_code=status.HTTP_201_CREATED)
+def create_staging_salary_credit(
+    payload: StagingSalaryCreditRequest,
+    request: Request,
+    admin: AdminUser = Depends(
+        require_admin_roles("operations", "finance", "super_admin")
+    ),
+    db: Session = Depends(get_db),
+    _simulation_rate_limit: None = Depends(
+        rate_limit("staging_salary_credit", limit=5, window_seconds=300)
+    ),
+):
+    """
+    Post a clearly-labelled synthetic salary receipt in staging only.
+    It reuses the normal ledger and split engine, but never calls a bank.
+    """
+    if (
+        settings.app_env.strip().lower() != "staging"
+        or not settings.staging_salary_credit_simulation_enabled
+        or settings.payout_sandbox_dispatch_enabled
+        or settings.payout_live_enabled
+        or settings.payout_funding_confirmed
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Staging salary-credit simulation is unavailable.",
+        )
+
+    salary_account = db.scalar(
+        select(SalaryAccount)
+        .where(
+            SalaryAccount.user_id == payload.user_id,
+            SalaryAccount.status == SalaryAccountStatus.ACTIVE,
+        )
+        .with_for_update()
+    )
+    if salary_account is None or not salary_account.provider_account_reference:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="An active salary collection account was not found.",
+        )
+    if salary_account.currency_code != "NGN":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The staging simulator only supports NGN.",
+        )
+
+    provider_name = "paysplit_staging_simulator"
+    payment_reference = f"stg_salary:{payload.simulation_reference}"
+    event_reference = f"stg_event:{payload.simulation_reference}"
+    duplicate = db.scalar(
+        select(IncomingPaymentEvent).where(
+            IncomingPaymentEvent.provider_name == provider_name,
+            IncomingPaymentEvent.event_reference == event_reference,
+        )
+    )
+    if duplicate is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This simulation reference has already been used.",
+        )
+
+    now = datetime.now(timezone.utc)
+    event = ProviderPaymentEventRequest(
+        event_reference=event_reference,
+        event_type="payment.settled",
+        payment_reference=payment_reference,
+        account_reference=salary_account.provider_account_reference,
+        amount_minor=payload.amount_minor,
+        currency_code="NGN",
+        settlement_status="settled",
+        payment_category="salary",
+        settled_at=now,
+    )
+    synthetic_record = (
+        f"staging-simulator|{payload.user_id}|{payload.amount_minor}|"
+        f"{payload.simulation_reference}"
+    ).encode("utf-8")
+
+    try:
+        record, _ = receive_and_process_payment_event(
+            db,
+            provider_name=provider_name,
+            event=event,
+            raw_body=synthetic_record,
+        )
+        record_admin_audit(
+            db,
+            admin_id=admin.id,
+            action="admin.staging.salary_credit.simulated",
+            purpose_code="staging_financial_test",
+            outcome=(
+                "posted"
+                if record.processing_status == "posted"
+                else str(record.processing_status)
+            ),
+            target_type="user",
+            target_id=str(payload.user_id),
+            request_id=request.headers.get("x-request-id"),
+            metadata={
+                "role": admin.role,
+                "amount_minor": payload.amount_minor,
+                "currency_code": "NGN",
+                "simulation_reference": payload.simulation_reference,
+                "simulated": True,
+                "external_payout_dispatch": False,
+            },
+        )
+        db.commit()
+        db.refresh(record)
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The staging salary credit could not be posted safely.",
+        ) from exc
+
+    return {
+        "simulated": True,
+        "provider": provider_name,
+        "event_id": record.id,
+        "processing_status": (
+            record.processing_status.value
+            if hasattr(record.processing_status, "value")
+            else str(record.processing_status)
+        ),
+        "salary_receipt_transaction_id": record.journal_transaction_id,
+        "amount_minor": payload.amount_minor,
+        "currency_code": "NGN",
+        "simulation_reference": payload.simulation_reference,
+        "external_payout_dispatch": False,
+        "message": (
+            "Synthetic staging credit processed through the normal salary "
+            "ledger and split engine. No bank funds were received and no "
+            "external payout was dispatched."
+        ),
+    }
