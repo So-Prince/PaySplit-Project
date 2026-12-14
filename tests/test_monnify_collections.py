@@ -173,3 +173,102 @@ def test_pending_monnify_collection_is_retried_without_ledger_posting(client, mo
         assert outbox.status == OutboxEventStatus.PENDING
     finally:
         db.close()
+
+
+
+def test_webhook_to_verified_salary_credit_is_idempotent_end_to_end(
+    client, monkeypatch
+):
+    """Exercise webhook intake, provider verification, ledger posting and split trigger."""
+    import json
+
+    from app.models.ledger import LedgerAccount, LedgerAccountType
+    from app.models.split_execution import SplitExecution
+    from app.models.journal import LedgerEntry, LedgerEntryDirection
+
+    monkeypatch.setattr(settings, "payment_webhook_provider", "monnify")
+    monkeypatch.setattr(settings, "monnify_env", "sandbox")
+
+    db = TestingSessionLocal()
+    try:
+        user, salary_account = make_owner(db)
+        salary_account.provider_name = "monnify"
+        salary_account.provider_account_reference = "ps_dva_owner_123456789"
+        db.commit()
+
+        webhook_payload = {
+            "eventType": "SUCCESSFUL_TRANSACTION",
+            "eventData": {
+                "product": {
+                    "type": "RESERVED_ACCOUNT",
+                    "reference": salary_account.provider_account_reference,
+                },
+                "transactionReference": "MNFY|SANDBOX|E2E|1001",
+                "paymentReference": "MNFY|SANDBOX|E2E|PAY|1001",
+            },
+        }
+        body = json.dumps(webhook_payload, separators=(",", ":")).encode()
+        first = client.post(
+            "/api/v1/webhooks/payments/monnify",
+            content=body,
+            headers={"content-type": "application/json"},
+        )
+        duplicate = client.post(
+            "/api/v1/webhooks/payments/monnify",
+            content=body,
+            headers={"content-type": "application/json"},
+        )
+
+        assert first.status_code == 200
+        assert first.json()["verification_queued"] is True
+        assert duplicate.status_code == 200
+        assert duplicate.json()["duplicate_event"] is True
+        assert db.query(OutboxEvent).filter(
+            OutboxEvent.event_type == "monnify.successful_transaction"
+        ).count() == 1
+    finally:
+        db.close()
+
+    verifier = FakeMonnifyVerifier(_verified_response())
+    db = TestingSessionLocal()
+    try:
+        result = run_monnify_collection_verification_batch(db, provider=verifier)
+        assert result["posted"] == 1
+        assert verifier.references == ["MNFY|SANDBOX|E2E|1001"]
+
+        records = db.scalars(select(IncomingPaymentEvent)).all()
+        assert len(records) == 1
+        record = records[0]
+        assert record.user_id == user.id
+        assert record.processing_status == PaymentEventStatus.POSTED
+
+        journals = db.scalars(select(JournalTransaction)).all()
+        assert len(journals) == 1
+        entries = db.scalars(
+            select(LedgerEntry).where(
+                LedgerEntry.journal_transaction_id == journals[0].id
+            )
+        ).all()
+        assert len(entries) == 2
+        assert sum(
+            entry.amount_minor for entry in entries
+            if entry.direction == LedgerEntryDirection.DEBIT
+        ) == 25_000_000
+        assert sum(
+            entry.amount_minor for entry in entries
+            if entry.direction == LedgerEntryDirection.CREDIT
+        ) == 25_000_000
+        assert db.query(LedgerAccount).filter(
+            LedgerAccount.salary_account_id == salary_account.id,
+            LedgerAccount.account_type == LedgerAccountType.CUSTOMER_SALARY,
+        ).count() == 1
+        executions = db.scalars(
+            select(SplitExecution).where(
+                SplitExecution.salary_receipt_transaction_id == journals[0].id
+            )
+        ).all()
+        assert len(executions) == 1
+        assert executions[0].user_id == user.id
+        assert executions[0].original_salary_minor == 25_000_000
+    finally:
+        db.close()
