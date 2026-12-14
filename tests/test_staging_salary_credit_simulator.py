@@ -1,5 +1,3 @@
-from datetime import datetime, timezone
-
 import pytest
 from fastapi import HTTPException
 from starlette.requests import Request
@@ -8,7 +6,6 @@ from app.core.config import settings
 from app.models.admin import AdminUser, AdminAuditLog
 from app.models.journal import JournalTransaction, JournalTransactionType
 from app.models.payment_event import IncomingPaymentEvent, PaymentEventStatus
-from app.schemas.payment_event import ProviderPaymentEventRequest
 from app.api.v1.endpoints.admin import (
     StagingSalaryCreditRequest,
     create_staging_salary_credit,
@@ -56,7 +53,7 @@ def test_staging_simulator_posts_salary_through_existing_ledger_and_split_engine
     _enable_staging_simulator(monkeypatch)
     db = TestingSessionLocal()
     try:
-        user, salary_account = make_owner(db)
+        user, _ = make_owner(db)
         admin = _admin(db)
         result = create_staging_salary_credit(
             StagingSalaryCreditRequest(
