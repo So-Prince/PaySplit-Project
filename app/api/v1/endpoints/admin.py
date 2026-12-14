@@ -428,6 +428,78 @@ def list_admin_audit_logs(
     )
 
 
+@router.get("/operations/monnify-wallet-balance")
+def read_monnify_wallet_balance(
+    request: Request,
+    admin: AdminUser = Depends(require_admin_roles("operations", "finance", "super_admin")),
+    db: Session = Depends(get_db),
+):
+    """Read the configured Monnify Sandbox disbursement wallet balance."""
+    if (
+        settings.app_env.strip().lower() in {"production", "prod", "demo"}
+        or settings.monnify_env != "sandbox"
+        or settings.monnify_base_url != "https://sandbox.monnify.com"
+        or settings.payout_provider != "monnify"
+        or not settings.monnify_disbursement_account_number
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Monnify Sandbox wallet balance is not available in this environment.",
+        )
+
+    from app.services.payout_providers import get_payout_provider, PayoutProviderError
+
+    provider = None
+    try:
+        provider = get_payout_provider()
+        balance_minor = provider.get_balance_minor(currency_code="NGN")
+        if not isinstance(balance_minor, int) or isinstance(balance_minor, bool) or balance_minor < 0:
+            raise PayoutProviderError(
+                "Monnify returned an invalid wallet balance.",
+                code="invalid_balance_response",
+            )
+        record_admin_audit(
+            db,
+            admin_id=admin.id,
+            action="admin.operations.monnify_wallet_balance.read",
+            purpose_code="payout_operations",
+            outcome="success",
+            request_id=request.headers.get("x-request-id"),
+            metadata={"role": admin.role, "provider": "monnify", "currency_code": "NGN"},
+        )
+        db.commit()
+        return {
+            "provider": "monnify",
+            "environment": "sandbox",
+            "currency_code": "NGN",
+            "available_balance_minor": balance_minor,
+            "available_balance": f"{balance_minor // 100}.{balance_minor % 100:02d}",
+            "account_number_last4": settings.monnify_disbursement_account_number[-4:],
+            "read_only": True,
+            "fetched_at": datetime.now(timezone.utc).isoformat(),
+        }
+    except PayoutProviderError as exc:
+        db.rollback()
+        record_admin_audit(
+            db,
+            admin_id=admin.id,
+            action="admin.operations.monnify_wallet_balance.read",
+            purpose_code="payout_operations",
+            outcome="failed",
+            request_id=request.headers.get("x-request-id"),
+            metadata={"role": admin.role, "provider": "monnify", "error_code": exc.code},
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Monnify Sandbox wallet balance could not be verified.",
+        ) from exc
+    finally:
+        close = getattr(provider, "close", None)
+        if close:
+            close()
+
+
 @router.get("/operations/payouts", response_model=AdminPayoutQueuePage)
 def list_payout_operations(
     request: Request,
