@@ -242,7 +242,7 @@ def test_webhook_to_verified_salary_credit_is_idempotent_end_to_end(
         records = db.scalars(select(IncomingPaymentEvent)).all()
         assert len(records) == 1
         record = records[0]
-        assert record.user_id == user.id
+        assert record.salary_account_id == salary_account.id
         assert record.processing_status == PaymentEventStatus.POSTED
 
         journals = db.scalars(select(JournalTransaction)).all()
