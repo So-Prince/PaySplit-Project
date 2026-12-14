@@ -354,13 +354,20 @@ def test_verified_monnify_salary_allocates_fixed_and_percentage_wallet_rules(
             ),
         ])
         beneficiary, _ = _create_monnify_beneficiary_rule(db, user.id)
-        _create_collection_outbox(
+        outbox = _create_collection_outbox(
             db, salary_account.provider_account_reference
         )
+        outbox.payload = {
+            **outbox.payload,
+            "transaction_reference": "MNFY|SANDBOX|ALLOC|1001",
+            "payment_reference": "MNFY|SANDBOX|ALLOC|PAY|1001",
+        }
+        db.commit()
 
         verified = _verified_response()
         verified["transactionReference"] = "MNFY|SANDBOX|ALLOC|1001"
         verified["paymentReference"] = "MNFY|SANDBOX|ALLOC|PAY|1001"
+        verified["product"]["reference"] = salary_account.provider_account_reference
         verifier = FakeMonnifyVerifier(verified)
 
         result = run_monnify_collection_verification_batch(
