@@ -21,8 +21,10 @@ from app.models.provider_funding_reconciliation import (
 from app.models.product_event import ProductEvent
 from app.models.payment_event import IncomingPaymentEvent
 from app.models.salary_account import SalaryAccount, SalaryAccountStatus
+from app.models.split_execution import SplitExecution
 from app.schemas.payment_event import ProviderPaymentEventRequest
 from app.services.incoming_payments import receive_and_process_payment_event
+from app.services.split_execution import execution_response_data
 from app.models.user import User
 from app.schemas.admin import (
     AdminAuditPage, AdminLoginRequest, AdminMessageResponse, AdminOverviewResponse,
@@ -899,6 +901,20 @@ def create_staging_salary_credit(
             detail="The staging salary credit could not be posted safely.",
         ) from exc
 
+    split_execution = None
+    if record.journal_transaction_id is not None:
+        execution = db.scalar(
+            select(SplitExecution)
+            .where(
+                SplitExecution.salary_receipt_transaction_id
+                == record.journal_transaction_id
+            )
+            .order_by(SplitExecution.id.desc())
+            .limit(1)
+        )
+        if execution is not None:
+            split_execution = execution_response_data(db, execution)
+
     return {
         "simulated": True,
         "provider": provider_name,
@@ -912,6 +928,7 @@ def create_staging_salary_credit(
         "amount_minor": payload.amount_minor,
         "currency_code": "NGN",
         "simulation_reference": payload.simulation_reference,
+        "split_execution": split_execution,
         "external_payout_dispatch": False,
         "message": (
             "Synthetic staging credit processed through the normal salary "
