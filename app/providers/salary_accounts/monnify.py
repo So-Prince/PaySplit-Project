@@ -4,13 +4,13 @@ import logging
 
 from app.core.config import settings
 from app.providers.monnify import MonnifyClient, MonnifyError
-logger = logging.getLogger("paysplit.providers.monnify_salary_accounts")
-
 from app.providers.salary_accounts.base import (
     ProviderProvisioningStatus,
     SalaryAccountProvisioningRequest,
     SalaryAccountProviderResult,
 )
+
+logger = logging.getLogger("paysplit.providers.monnify_salary_accounts")
 
 
 class MonnifyProvisioningOutcomeUnknown(RuntimeError):
