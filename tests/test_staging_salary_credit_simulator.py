@@ -6,6 +6,7 @@ from app.core.config import settings
 from app.models.admin import AdminUser, AdminAuditLog
 from app.models.journal import JournalTransaction, JournalTransactionType
 from app.models.payment_event import IncomingPaymentEvent, PaymentEventStatus
+from app.models.split_execution import SplitExecution
 from app.api.v1.endpoints.admin import (
     StagingSalaryCreditRequest,
     create_staging_salary_credit,
@@ -77,6 +78,10 @@ def test_staging_simulator_posts_salary_through_existing_ledger_and_split_engine
         ).all()
         assert len(receipts) == 1
         assert receipts[0].status.value == "posted"
+        assert db.query(SplitExecution).filter(
+            SplitExecution.salary_receipt_transaction_id == receipts[0].id
+        ).count() == 1
+        assert result["split_execution"]["original_salary_minor"] == 25_000_000
 
         events = db.query(IncomingPaymentEvent).filter(
             IncomingPaymentEvent.provider_name == "paysplit_staging_simulator"
