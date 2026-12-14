@@ -275,3 +275,159 @@ def test_webhook_to_verified_salary_credit_is_idempotent_end_to_end(
         assert executions[0].original_salary_minor == 25_000_000
     finally:
         db.close()
+
+
+
+def test_verified_monnify_salary_allocates_fixed_and_percentage_wallet_rules(
+    client, monkeypatch
+):
+    """A verified collection credits salary, allocates wallets, and holds beneficiary payout."""
+    from decimal import Decimal
+
+    from app.models.destinations import Wallet, WalletCategory
+    from app.models.ledger import LedgerAccount, LedgerAccountType
+    from app.models.payout import PayoutTransfer
+    from app.models.split_execution import (
+        SplitAllocation,
+        SplitAllocationStatus,
+        SplitExecution,
+        SplitExecutionStatus,
+    )
+    from app.models.split_rule import AllocationType, SplitRule, SplitRuleStatus
+    from app.services.financial_visibility import (
+        get_salary_account_financial_summary,
+        get_wallet_financial_summary,
+    )
+    from app.services import split_execution as split_execution_service
+    from tests.test_incoming_payments import _create_monnify_beneficiary_rule
+
+    monkeypatch.setattr(settings, "payment_webhook_provider", "monnify")
+    monkeypatch.setattr(settings, "monnify_env", "sandbox")
+    monkeypatch.setattr(
+        split_execution_service,
+        "payout_dispatch_enabled",
+        lambda config=None: False,
+    )
+
+    db = TestingSessionLocal()
+    try:
+        user, salary_account = make_owner(db)
+        salary_account.provider_name = "monnify"
+        salary_account.provider_account_reference = "ps_dva_owner_alloc_123456"
+        db.flush()
+
+        percentage_wallet = Wallet(
+            user_id=user.id,
+            name="Emergency savings",
+            category=WalletCategory.SAVINGS,
+            currency_code="NGN",
+        )
+        fixed_wallet = Wallet(
+            user_id=user.id,
+            name="Rent savings",
+            category=WalletCategory.RENT,
+            currency_code="NGN",
+        )
+        db.add_all([percentage_wallet, fixed_wallet])
+        db.flush()
+
+        db.add_all([
+            SplitRule(
+                user_id=user.id,
+                name="Save ten percent",
+                wallet_id=percentage_wallet.id,
+                beneficiary_id=None,
+                allocation_type=AllocationType.PERCENTAGE,
+                allocation_value=Decimal("10"),
+                priority=2,
+                status=SplitRuleStatus.ACTIVE,
+            ),
+            SplitRule(
+                user_id=user.id,
+                name="Save fixed rent amount",
+                wallet_id=fixed_wallet.id,
+                beneficiary_id=None,
+                allocation_type=AllocationType.FIXED,
+                allocation_value=Decimal("50000.00"),
+                priority=3,
+                status=SplitRuleStatus.ACTIVE,
+            ),
+        ])
+        beneficiary, _ = _create_monnify_beneficiary_rule(db, user.id)
+        _create_collection_outbox(
+            db, salary_account.provider_account_reference
+        )
+
+        verified = _verified_response()
+        verified["transactionReference"] = "MNFY|SANDBOX|ALLOC|1001"
+        verified["paymentReference"] = "MNFY|SANDBOX|ALLOC|PAY|1001"
+        verifier = FakeMonnifyVerifier(verified)
+
+        result = run_monnify_collection_verification_batch(
+            db, provider=verifier
+        )
+        assert result["posted"] == 1
+
+        receipt = db.query(JournalTransaction).filter_by(
+            source_system="monnify",
+            source_reference="MNFY|SANDBOX|ALLOC|PAY|1001",
+        ).one()
+        execution = db.query(SplitExecution).filter_by(
+            salary_receipt_transaction_id=receipt.id,
+        ).one()
+        allocations = db.query(SplitAllocation).filter_by(
+            split_execution_id=execution.id,
+        ).all()
+        by_destination = {
+            (item.destination_type, item.destination_id_snapshot): item
+            for item in allocations
+        }
+
+        percentage_allocation = by_destination[("wallet", percentage_wallet.id)]
+        fixed_allocation = by_destination[("wallet", fixed_wallet.id)]
+        beneficiary_allocation = by_destination[("beneficiary", beneficiary.id)]
+
+        assert percentage_allocation.status == SplitAllocationStatus.ALLOCATED
+        assert percentage_allocation.requested_minor == 2_500_000
+        assert percentage_allocation.allocated_minor == 2_500_000
+        assert fixed_allocation.status == SplitAllocationStatus.ALLOCATED
+        assert fixed_allocation.requested_minor == 5_000_000
+        assert fixed_allocation.allocated_minor == 5_000_000
+
+        assert beneficiary_allocation.status == SplitAllocationStatus.SKIPPED
+        assert beneficiary_allocation.skip_reason == "payout_dispatch_disabled"
+        assert beneficiary_allocation.allocated_minor == 0
+        assert db.query(PayoutTransfer).filter_by(
+            beneficiary_id=beneficiary.id
+        ).count() == 0
+
+        assert execution.status == SplitExecutionStatus.PARTIALLY_COMPLETED
+        assert execution.original_salary_minor == 25_000_000
+        assert execution.available_minor == 25_000_000
+        assert execution.allocated_minor == 7_500_000
+        assert execution.remaining_minor == 17_500_000
+
+        percentage_summary = get_wallet_financial_summary(
+            db, percentage_wallet
+        )
+        fixed_summary = get_wallet_financial_summary(db, fixed_wallet)
+        assert percentage_summary["balance"] == Decimal("25000.00")
+        assert percentage_summary["balance_status"] == "available"
+        assert fixed_summary["balance"] == Decimal("50000.00")
+        assert fixed_summary["balance_status"] == "available"
+
+        salary_summary = get_salary_account_financial_summary(
+            db, user_id=user.id
+        )
+        assert salary_summary["balance_minor"] == 17_500_000
+        assert salary_summary["balance_status"] == "available"
+        assert salary_summary["total_received_minor"] == 25_000_000
+        assert salary_summary["receipt_count"] == 1
+
+        # Wallet destinations each have their own customer ledger account.
+        assert db.query(LedgerAccount).filter(
+            LedgerAccount.user_id == user.id,
+            LedgerAccount.account_type == LedgerAccountType.CUSTOMER_WALLET,
+        ).count() == 2
+    finally:
+        db.close()
