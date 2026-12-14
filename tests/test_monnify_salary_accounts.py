@@ -67,6 +67,7 @@ def test_monnify_provider_creates_then_reads_back_reserved_account(monkeypatch):
             return {
                 "accountReference": reference,
                 "currencyCode": "NGN",
+                "status": "ACTIVE",
                 "accounts": [{
                     "accountNumber": "1234567890",
                     "bankName": "Monnify Sandbox Bank",
@@ -311,3 +312,88 @@ def test_monnify_disbursement_client_builds_required_single_transfer_payload():
     finally:
         client.close()
         http.close()
+
+
+def test_monnify_reserved_account_parser_accepts_documented_active_response():
+    body = {
+        "accountReference": "ps_dva_test_123",
+        "currencyCode": "NGN",
+        "status": "ACTIVE",
+        "accountName": "PaySplit Customer",
+        "accounts": [
+            {
+                "accountNumber": "1234567890",
+                "bankName": "Wema Bank",
+                "accountName": "PaySplit Customer",
+            },
+            {
+                "accountNumber": "0987654321",
+                "bankName": "Sterling Bank",
+                "accountName": "PaySplit Customer",
+            },
+        ],
+    }
+
+    details = MonnifySalaryAccountProvider._extract_details(
+        body, "ps_dva_test_123", "NGN"
+    )
+
+    assert details == ("1234567890", "Wema Bank", "PaySplit Customer")
+
+
+def test_monnify_reserved_account_parser_uses_parent_account_name_when_needed():
+    body = {
+        "accountReference": "ps_dva_test_456",
+        "currencyCode": "NGN",
+        "status": "ACTIVE",
+        "accountName": "PaySplit Customer",
+        "accounts": [
+            {
+                "accountNumber": "1234567890",
+                "bankName": "Wema Bank",
+            },
+        ],
+    }
+
+    details = MonnifySalaryAccountProvider._extract_details(
+        body, "ps_dva_test_456", "NGN"
+    )
+
+    assert details == ("1234567890", "Wema Bank", "PaySplit Customer")
+
+
+def test_monnify_reserved_account_parser_accepts_single_top_level_account():
+    body = {
+        "accountReference": "ps_dva_test_789",
+        "currencyCode": "NGN",
+        "status": "ACTIVE",
+        "accountNumber": "1234567890",
+        "bankName": "Wema Bank",
+        "accountName": "PaySplit Customer",
+    }
+
+    details = MonnifySalaryAccountProvider._extract_details(
+        body, "ps_dva_test_789", "NGN"
+    )
+
+    assert details == ("1234567890", "Wema Bank", "PaySplit Customer")
+
+
+@pytest.mark.parametrize("status", ["PENDING", "INACTIVE", ""])
+def test_monnify_reserved_account_parser_does_not_activate_non_active_accounts(status):
+    body = {
+        "accountReference": "ps_dva_test_pending",
+        "currencyCode": "NGN",
+        "status": status,
+        "accounts": [
+            {
+                "accountNumber": "1234567890",
+                "bankName": "Wema Bank",
+                "accountName": "PaySplit Customer",
+            },
+        ],
+    }
+
+    assert MonnifySalaryAccountProvider._extract_details(
+        body, "ps_dva_test_pending", "NGN"
+    ) is None
