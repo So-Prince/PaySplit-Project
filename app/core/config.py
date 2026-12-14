@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     salary_account_currency_code: str = "NGN"
     payment_webhook_provider: str = "disabled"
     payment_webhook_secret: SecretStr | None = None
+    staging_salary_credit_simulation_enabled: bool = False
     payout_provider: str = "disabled"
     payout_sandbox_dispatch_enabled: bool = False
     payout_live_enabled: bool = False
@@ -142,6 +143,16 @@ class Settings(BaseSettings):
             raise ValueError("Monnify Sandbox cannot be enabled or configured in production.")
         if self.payout_live_enabled or self.payout_funding_confirmed:
             raise ValueError("Live payouts and payout funding must remain disabled during the Sandbox phase.")
+        if self.staging_salary_credit_simulation_enabled and (
+            environment != "staging"
+            or self.payout_sandbox_dispatch_enabled
+            or self.payout_live_enabled
+            or self.payout_funding_confirmed
+        ):
+            raise ValueError(
+                "Staging salary-credit simulation requires APP_ENV=staging "
+                "and all external payout dispatch/live-money gates disabled."
+            )
         self.dojah_env = self.dojah_env.strip().lower()
         self.dojah_base_url = self.dojah_base_url.rstrip("/")
         hosts = {"sandbox": "https://sandbox.dojah.io", "production": "https://api.dojah.io"}
