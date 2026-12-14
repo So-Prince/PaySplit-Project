@@ -36,20 +36,39 @@ class MonnifySalaryAccountProvider:
 
     @staticmethod
     def _extract_details(body: dict, reference: str, currency: str):
+        """Normalize Monnify reserved-account responses without trusting partial data.
+
+        Monnify documents account details under accounts and returns
+        the reserved-account status at the response-body level. Some
+        account lookup responses may expose a single account at the top
+        level, so support both forms while requiring an ACTIVE status.
+        """
         if str(body.get("accountReference") or "") != reference:
             raise MonnifyError("Reserved-account reference did not match.", code="response_mismatch")
         if str(body.get("currencyCode") or "").upper() != currency.upper():
             raise MonnifyError("Reserved-account currency did not match.", code="response_mismatch")
-        accounts = body.get("accounts")
-        if not isinstance(accounts, list):
+
+        account_status = str(body.get("status") or body.get("accountStatus") or "").strip().upper()
+        if account_status != "ACTIVE":
             return None
-        for item in accounts:
+
+        accounts = body.get("accounts")
+        candidates = accounts if isinstance(accounts, list) else []
+        if not candidates and any(
+            body.get(key) for key in ("accountNumber", "bankName", "accountName")
+        ):
+            candidates = [body]
+
+        # Monnify's reserved-account name is also present at the parent
+        # level; use it only when an individual bank account omits its name.
+        parent_account_name = str(body.get("accountName") or "").strip()
+        for item in candidates:
             if not isinstance(item, dict):
                 continue
-            number = str(item.get("accountNumber") or "")
-            bank = str(item.get("bankName") or "")
-            name = str(item.get("accountName") or "")
-            if len(number) == 10 and number.isdigit() and bank.strip() and name.strip():
+            number = str(item.get("accountNumber") or "").strip()
+            bank = str(item.get("bankName") or body.get("bankName") or "").strip()
+            name = str(item.get("accountName") or parent_account_name).strip()
+            if len(number) == 10 and number.isdigit() and bank and name:
                 return number, bank, name
         return None
 
