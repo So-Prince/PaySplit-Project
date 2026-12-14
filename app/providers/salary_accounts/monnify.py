@@ -1,5 +1,6 @@
 """Monnify Sandbox reserved-account provisioning adapter."""
 import hashlib
+import logging
 
 from app.core.config import settings
 from app.providers.monnify import MonnifyClient, MonnifyError
@@ -8,6 +9,8 @@ from app.providers.salary_accounts.base import (
     SalaryAccountProvisioningRequest,
     SalaryAccountProviderResult,
 )
+
+logger = logging.getLogger("paysplit.providers.monnify_salary_accounts")
 
 
 class MonnifyProvisioningOutcomeUnknown(RuntimeError):
@@ -35,47 +38,97 @@ class MonnifySalaryAccountProvider:
         self._client.close()
 
     @staticmethod
-    def _extract_details(body: dict, reference: str, currency: str):
-        """Normalize Monnify reserved-account responses without trusting partial data.
+    def _inspect_details(body: dict, reference: str, currency: str):
+        """Return normalized details and privacy-safe diagnostics."""
+        if not isinstance(body, dict):
+            return None, {
+                "reason": "invalid_response_body",
+                "reference_matches": False,
+                "currency_matches": False,
+                "account_status": "UNKNOWN",
+                "account_count": 0,
+                "valid_account_details": False,
+            }
 
-        Monnify documents account details under accounts and returns
-        the reserved-account status at the response-body level. Some
-        account lookup responses may expose a single account at the top
-        level, so support both forms while requiring an ACTIVE status.
-        """
-        if str(body.get("accountReference") or "") != reference:
-            raise MonnifyError("Reserved-account reference did not match.", code="response_mismatch")
-        if str(body.get("currencyCode") or "").upper() != currency.upper():
-            raise MonnifyError("Reserved-account currency did not match.", code="response_mismatch")
-
-        account_status = str(body.get("status") or body.get("accountStatus") or "").strip().upper()
-        if account_status != "ACTIVE":
-            return None
-
+        reference_matches = str(body.get("accountReference") or "") == reference
+        currency_matches = str(body.get("currencyCode") or "").strip().upper() == currency.upper()
+        raw_status = str(body.get("status") or body.get("accountStatus") or "").strip().upper()
+        account_status = raw_status if raw_status in {"ACTIVE", "PENDING", "INACTIVE", "SUSPENDED", "CLOSED"} else "UNKNOWN"
         accounts = body.get("accounts")
         candidates = accounts if isinstance(accounts, list) else []
-        if not candidates and any(
-            body.get(key) for key in ("accountNumber", "bankName", "accountName")
-        ):
+        if not candidates and any(body.get(key) for key in ("accountNumber", "bankName", "accountName")):
             candidates = [body]
 
-        # Monnify's reserved-account name is also present at the parent
-        # level; use it only when an individual bank account omits its name.
+        if not reference_matches:
+            reason = "reference_mismatch"
+        elif not currency_matches:
+            reason = "currency_mismatch"
+        elif account_status != "ACTIVE":
+            reason = "status_missing" if not raw_status else "status_not_active"
+        else:
+            reason = "accounts_missing" if not candidates else "no_valid_account_entry"
+
         parent_account_name = str(body.get("accountName") or "").strip()
-        for item in candidates:
-            if not isinstance(item, dict):
-                continue
-            number = str(item.get("accountNumber") or "").strip()
-            bank = str(item.get("bankName") or body.get("bankName") or "").strip()
-            name = str(item.get("accountName") or parent_account_name).strip()
-            if len(number) == 10 and number.isdigit() and bank and name:
-                return number, bank, name
-        return None
+        details = None
+        if reason == "no_valid_account_entry":
+            for item in candidates:
+                if not isinstance(item, dict):
+                    continue
+                number = str(item.get("accountNumber") or "").strip()
+                bank = str(item.get("bankName") or body.get("bankName") or "").strip()
+                name = str(item.get("accountName") or parent_account_name).strip()
+                if len(number) == 10 and number.isdigit() and bank and name:
+                    details = (number, bank, name)
+                    reason = "valid"
+                    break
+
+        return details, {
+            "reason": reason,
+            "reference_matches": reference_matches,
+            "currency_matches": currency_matches,
+            "account_status": account_status,
+            "account_count": len(candidates),
+            "valid_account_details": details is not None,
+        }
+
+    @staticmethod
+    def _extract_details(body: dict, reference: str, currency: str):
+        """Normalize documented Monnify reserved-account response shapes."""
+        details, diagnostic = MonnifySalaryAccountProvider._inspect_details(
+            body, reference, currency
+        )
+        if diagnostic["reason"] == "reference_mismatch":
+            raise MonnifyError("Reserved-account reference did not match.", code="response_mismatch")
+        if diagnostic["reason"] == "currency_mismatch":
+            raise MonnifyError("Reserved-account currency did not match.", code="response_mismatch")
+        return details
 
     def reconcile_reserved_account(self, reference: str, currency_code: str) -> SalaryAccountProviderResult | None:
         """Read an existing reserved account without creating or mutating it."""
-        body = self._client.get_reserved_account(reference)
-        details = self._extract_details(body, reference, currency_code)
+        try:
+            body = self._client.get_reserved_account(reference)
+        except MonnifyError as exc:
+            safe_code = exc.code if exc.code in {
+                "outcome_unknown", "provider_unavailable", "invalid_response",
+                "response_mismatch", "http_401", "http_403", "http_404",
+                "http_429", "http_500", "http_502", "http_503", "http_504",
+            } else "provider_error"
+            logger.warning(
+                "Monnify reserved-account lookup failed: reason=provider_lookup_error provider_code=%s",
+                safe_code,
+            )
+            raise
+        details, diagnostic = self._inspect_details(body, reference, currency_code)
+        logger.info(
+            "Monnify reserved-account reconciliation: reason=%s reference_matches=%s "
+            "currency_matches=%s account_status=%s account_count=%d valid_account_details=%s",
+            diagnostic["reason"],
+            diagnostic["reference_matches"],
+            diagnostic["currency_matches"],
+            diagnostic["account_status"],
+            diagnostic["account_count"],
+            diagnostic["valid_account_details"],
+        )
         if details is None:
             return None
         number, bank, account_name = details
