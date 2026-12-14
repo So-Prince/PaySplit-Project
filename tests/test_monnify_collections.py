@@ -229,7 +229,10 @@ def test_webhook_to_verified_salary_credit_is_idempotent_end_to_end(
     finally:
         db.close()
 
-    verifier = FakeMonnifyVerifier(_verified_response())
+    verified = _verified_response()
+    verified["transactionReference"] = "MNFY|SANDBOX|E2E|1001"
+    verified["paymentReference"] = "MNFY|SANDBOX|E2E|PAY|1001"
+    verifier = FakeMonnifyVerifier(verified)
     db = TestingSessionLocal()
     try:
         result = run_monnify_collection_verification_batch(db, provider=verifier)
