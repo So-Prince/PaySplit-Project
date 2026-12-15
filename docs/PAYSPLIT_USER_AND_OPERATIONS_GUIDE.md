@@ -75,7 +75,35 @@ A webhook is a notification, not proof of payment. A split allocation is not a b
 
 Code and tests do not prove provider approval, settlement, production readiness or regulatory compliance.
 
-## 3. Start locally
+## 3. Deployed API and external service links
+
+Use these links when working with the shared staging deployment:
+
+| Service | URL | Purpose |
+|---|---|---|
+| PaySplit staging API | https://paysplit-dojah-staging-api-r9ql.onrender.com | Deployed backend |
+| Swagger UI | https://paysplit-dojah-staging-api-r9ql.onrender.com/docs | Interactive API documentation and endpoint testing |
+| Render service dashboard | https://dashboard.render.com/web/srv-dcdskqvf3r2c73eeipe0 | Service settings, deploy history, logs and environment variables |
+| Monnify Sandbox API | https://sandbox.monnify.com | Configured Sandbox payment-provider API host |
+| Monnify API documentation | https://developers.monnify.com/api | Official payment integration documentation |
+| Mailtrap | https://mailtrap.io | Email testing and SMTP inbox dashboard |
+
+### Email delivery configuration
+
+PaySplit uses generic SMTP environment variables. To use Mailtrap for development or staging email testing, create or select a Mailtrap inbox and copy its generated SMTP host, port, username and password into the private Render environment (or local `.env`):
+
+- `SMTP_HOST`
+- `SMTP_PORT`
+- `SMTP_USERNAME`
+- `SMTP_PASSWORD`
+- `SMTP_FROM_EMAIL`
+- `SMTP_USE_STARTTLS`
+
+Mailtrap's SMTP host and credentials are specific to the inbox and integration configuration; retrieve them from the Mailtrap dashboard rather than copying guessed values from this guide. Do not put credentials in source control, documentation, screenshots or support messages.
+
+The deployed API URL is a staging endpoint, not a customer-facing web application. This repository contains a backend API; use its Swagger UI or the Postman collection to navigate API functionality. Monnify remains Sandbox-only, and Sandbox requests do not demonstrate live settlement.
+
+## 4. Start locally
 
 ### Prerequisites
 - Ubuntu/Linux, macOS or Windows with WSL
