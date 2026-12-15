@@ -9,6 +9,19 @@ PaySplit is a salary-allocation backend. Users define rules that route eligible 
 
 **New to PaySplit? Read the [User and Operations Guide](docs/PAYSPLIT_USER_AND_OPERATIONS_GUIDE.md).** It explains setup, Swagger/Postman navigation, onboarding, salary processing, split rules, beneficiaries, payouts, OTP authorization, reconciliation and troubleshooting.
 
+## Deployed service and provider links
+
+| Service | URL | Use |
+|---|---|---|
+| PaySplit staging API | https://paysplit-dojah-staging-api-r9ql.onrender.com | Deployed backend API |
+| PaySplit staging Swagger UI | https://paysplit-dojah-staging-api-r9ql.onrender.com/docs | Explore and test deployed API endpoints |
+| PaySplit Render service dashboard | https://dashboard.render.com/web/srv-dcdskqvf3r2c73eeipe0 | Deployment, logs, environment and service settings |
+| Monnify Sandbox API | https://sandbox.monnify.com | Payment collections and Sandbox disbursement API host |
+| Monnify API documentation | https://developers.monnify.com/api | Payment provider integration reference |
+| Mailtrap | https://mailtrap.io | Email testing and SMTP inbox management |
+
+**Environment note:** PaySplit currently integrates with Monnify Sandbox. Do not use the Sandbox host as evidence of live payment capability or settlement. The application accepts generic SMTP settings (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_FROM_EMAIL`). Mailtrap is the email testing service/dashboard; copy the SMTP host, port and credentials generated for your Mailtrap inbox into the private deployment environment. The SMTP host and credentials are inbox-specific, so they are intentionally not hard-coded here. Never commit credentials or API secrets.
+
 ## Product flow
 
 ~~~text
