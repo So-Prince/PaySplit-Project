@@ -800,8 +800,17 @@ def resend_monnify_payout_otp(
     provider = get_payout_provider()
     try:
         current = provider.verify_transfer(reference=payout.transfer_reference)
-        if current.status != "otp_delivery_failed":
-            raise HTTPException(status_code=409, detail="Monnify has not reported an OTP delivery failure.")
+        # Monnify may report PENDING_AUTHORIZATION while the previously
+        # emailed OTP has expired. Resend is safe for the existing immutable
+        # transfer reference and must not initiate a second payout.
+        if current.status not in {"otp", "otp_delivery_failed"}:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Monnify is not awaiting OTP authorization or reporting "
+                    "OTP delivery failure; no OTP was resent."
+                ),
+            )
         provider.resend_transfer_otp(reference=payout.transfer_reference)
         refreshed = provider.verify_transfer(reference=payout.transfer_reference)
         apply_verified_transfer(
@@ -817,9 +826,10 @@ def resend_monnify_payout_otp(
         db.commit()
         return {
             "payout_transfer_id": payout.id,
-            "provider_status": refreshed.status,
+            "provider_status_before": current.status,
+            "provider_status_after": refreshed.status,
             "transfer_reference": payout.transfer_reference,
-            "message": "OTP resend requested. Check the Monnify merchant account email.",
+            "message": "A fresh OTP resend was requested for the existing transfer. Check the Monnify merchant account email.",
         }
     except HTTPException:
         db.rollback()
